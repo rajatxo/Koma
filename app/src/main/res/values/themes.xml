@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Icho" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Koma" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/icho_ink</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

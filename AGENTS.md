@@ -1,7 +1,10 @@
-# Icho — project rules
+# Koma — project rules
 
 A calm focus app for Android. Kotlin + Jetpack Compose, single `app` module.
-The app name is **Icho** everywhere in code and comments.
+The app name is **Koma** — that is what the user sees (`app_name`, theme,
+accessibility label, release notes). The app was previously called Icho, so the
+package `com.rajatxo.icho`, the `Icho*` class names and the APK/release asset
+names still say `icho`; leave those alone unless a full rename is asked for.
 
 ## Layout laws
 
