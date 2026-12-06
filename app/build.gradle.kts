@@ -26,8 +26,8 @@ android {
         applicationId = "com.rajatxo.icho"
         minSdk = 29
         targetSdk = 36
-        versionCode = 106
-        versionName = "0.1.6"
+        versionCode = 107
+        versionName = "0.1.7"
     }
 
     signingConfigs {
