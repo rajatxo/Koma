@@ -19,11 +19,11 @@ plugins {
 }
 
 android {
-    namespace = "com.rajatxo.icho"
+    namespace = "com.rajatxo.koma"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.rajatxo.icho"
+        applicationId = "com.rajatxo.koma"
         minSdk = 29
         targetSdk = 36
         versionCode = 122

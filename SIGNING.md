@@ -1,16 +1,16 @@
 # Release signing — do not change
 
-Icho has **one** release key. It lives only in this repo's GitHub Actions
+Koma has **one** release key. It lives only in this repo's GitHub Actions
 secrets and is never committed. Every AI or agent must leave it alone.
 
 | | |
 |---|---|
-| Key | RSA 4096, alias `icho`, subject `CN=Icho, O=Icho, C=IN` |
+| Key | RSA 4096, alias `icho`, subject `CN=Icho, O=Icho, C=IN` (frozen from the Icho era — do not reissue) |
 | Certificate SHA-256 | `CA:2F:4A:4C:AB:36:DB:96:22:19:3D:2A:0B:3A:35:1F:8E:91:AA:D5:B2:24:92:30:BC:5E:9B:38:98:75:4A:FA` |
 | Secrets | `ICHO_KEYSTORE_BASE64`, `ICHO_STORE_PASSWORD`, `ICHO_KEY_ALIAS`, `ICHO_KEY_PASSWORD` |
 | Workflow | `.github/workflows/build.yml` |
-| Published APK | `icho-release.apk` in the `latest` release |
-| Install URL | https://github.com/rajatxo/Icho/releases/latest/download/icho-release.apk |
+| Published APK | `koma-release.apk` in the `latest` release |
+| Install URL | https://github.com/rajatxo/Koma/releases/latest/download/koma-release.apk |
 
 ## Rules
 
@@ -34,8 +34,8 @@ key generated per CI run. That is exactly what this file prevents.
 
 ## Prompt for another AI
 
-> Read `SIGNING.md` before touching the build. Icho's release key is fixed in
+> Read `SIGNING.md` before touching the build. Koma's release key is fixed in
 > the GitHub Actions secrets (`ICHO_*`). Never generate or rotate a keystore,
 > never change the signing config or the workflow signing steps, and never
 > publish a debug-signed APK. Build only through GitHub Actions and publish
-> `icho-release.apk`.
+> `koma-release.apk`.

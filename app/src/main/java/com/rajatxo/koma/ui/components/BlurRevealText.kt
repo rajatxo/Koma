@@ -1,4 +1,4 @@
-package com.rajatxo.icho.ui.components
+package com.rajatxo.koma.ui.components
 
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rajatxo.icho.ui.theme.CalSansFamily
+import com.rajatxo.koma.ui.theme.CalSansFamily
 import kotlinx.coroutines.delay
 
 /**

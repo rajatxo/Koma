@@ -1,4 +1,4 @@
-package com.rajatxo.icho.ui.screens
+package com.rajatxo.koma.ui.screens
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -78,19 +78,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.rajatxo.icho.R
-import com.rajatxo.icho.ui.components.BlurRevealText
-import com.rajatxo.icho.ui.components.IchoBackground
-import com.rajatxo.icho.ui.theme.IchoColors
-import com.rajatxo.icho.ui.theme.CalSansFamily
+import com.rajatxo.koma.R
+import com.rajatxo.koma.ui.components.BlurRevealText
+import com.rajatxo.koma.ui.components.KomaBackground
+import com.rajatxo.koma.ui.theme.KomaColors
+import com.rajatxo.koma.ui.theme.CalSansFamily
 import kotlinx.coroutines.delay
 
 /**
- * First-run onboarding — Icho's welcome, told the way Lutea tells its name.
+ * First-run onboarding — Koma's welcome, told the way Lutea tells its name.
  *
  * The page is one continuous reveal, matching Lutea's NameCard choreography:
  *
- *   t=0      wordmark "Icho" blur-reveals (per-char, the [BlurRevealText] mechanic)
+ *   t=0      wordmark "Koma" blur-reveals (per-char, the [BlurRevealText] mechanic)
  *   ~3.2s    Line 1 — "A quieter place to focus." — reveals, then
  *            smoke-dissolves (blur spreads, scale expands, letters drift apart,
  *            alpha fades, drifts up) exactly like Lutea's S1
@@ -103,7 +103,7 @@ import kotlinx.coroutines.delay
  * accessibility. Each row opens the right system screen and state is re-read
  * on resume, so returning from Settings updates the row without a reload.
  *
- * Fitting follows the Icho layout laws: [BoxWithConstraints], sizes as
+ * Fitting follows the Koma layout laws: [BoxWithConstraints], sizes as
  * fractions of maxWidth/maxHeight, status + navigation bar padding, edge-to-
  * edge set once in MainActivity (not here). The lower half scrolls so the
  * cards never clip on small screens.
@@ -225,7 +225,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
     )
     val line3BlurPx = with(LocalDensity.current) { (12.dp * line3Blur).toPx() }
 
-    IchoBackground(modifier = Modifier.fillMaxSize()) {
+    KomaBackground(modifier = Modifier.fillMaxSize()) {
         val width = maxWidth
         val height = maxHeight
         val gutters = width * 0.07f
@@ -246,11 +246,11 @@ fun PermissionScreen(onComplete: () -> Unit) {
             // ── Wordmark ──
             Spacer(Modifier.height(height * 0.025f))
             BlurRevealText(
-                text = "Icho",
+                text = "Koma",
                 modifier = Modifier.clearAndSetSemantics {
-                    contentDescription = "Icho"
+                    contentDescription = "Koma"
                 },
-                color = IchoColors.Cream,
+                color = KomaColors.Cream,
                 fontSize = (width.value * 0.165f).toInt(),
                 fontFamily = CalSansFamily,
                 letterSpacing = -0.5f,
@@ -276,7 +276,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
                 ) {
                     BlurRevealText(
                         text = "A quieter place to focus.",
-                        color = IchoColors.Cream,
+                        color = KomaColors.Cream,
                         fontSize = (width.value * 0.06f).toInt(),
                         fontWeight = FontWeight.Normal,
                         fontFamily = CalSansFamily,
@@ -293,7 +293,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
                     if (line1Dismissing) {
                         Text(
                             text = "A quieter place to focus.",
-                            color = IchoColors.Cream,
+                            color = KomaColors.Cream,
                             fontSize = (width.value * 0.06f).sp,
                             fontWeight = FontWeight.Normal,
                             fontFamily = CalSansFamily,
@@ -325,7 +325,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
                     ) {
                         BlurRevealText(
                             text = "To sit quietly in the background,",
-                            color = IchoColors.Cream,
+                            color = KomaColors.Cream,
                             fontSize = (width.value * 0.055f).toInt(),
                             fontWeight = FontWeight.Normal,
                             fontFamily = CalSansFamily,
@@ -342,7 +342,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
                         if (line2Dismissing) {
                             Text(
                                 text = "To sit quietly in the background,",
-                                color = IchoColors.Cream,
+                                color = KomaColors.Cream,
                                 fontSize = (width.value * 0.055f).sp,
                                 fontWeight = FontWeight.Normal,
                                 fontFamily = CalSansFamily,
@@ -377,7 +377,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
                 if (line3Shown) {
                     Text(
                         text = "I need a few permissions.",
-                        color = IchoColors.Cream,
+                        color = KomaColors.Cream,
                         fontSize = (width.value * 0.062f).sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = CalSansFamily,
@@ -417,8 +417,8 @@ fun PermissionScreen(onComplete: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = "Three permissions let Icho sit quietly in the background. Nothing leaves your phone.",
-                            color = IchoColors.Muted,
+                            text = "Three permissions let Koma sit quietly in the background. Nothing leaves your phone.",
+                            color = KomaColors.Muted,
                             fontSize = (width.value * 0.033f).sp,
                             lineHeight = (width.value * 0.051f).sp,
                             fontFamily = CalSansFamily,
@@ -446,7 +446,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
                             PermissionRow(
                                 icon = R.drawable.ic_overlay,
                                 title = "Display over other apps",
-                                description = "Lets Icho rest above the apps that distract you.",
+                                description = "Lets Koma rest above the apps that distract you.",
                                 granted = overlay,
                                 width = width,
                                 onGrant = { openOverlaySettings(context) },
@@ -454,7 +454,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
                             PermissionRow(
                                 icon = R.drawable.ic_accessibility,
                                 title = "Accessibility",
-                                description = "Lets Icho notice when you open an app you chose to pause.",
+                                description = "Lets Koma notice when you open an app you chose to pause.",
                                 granted = accessibility,
                                 width = width,
                                 onGrant = {
@@ -478,7 +478,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
 
                         Text(
                             text = "You can change these anytime in Settings.",
-                            color = IchoColors.Muted.copy(alpha = 0.7f),
+                            color = KomaColors.Muted.copy(alpha = 0.7f),
                             fontSize = (width.value * 0.028f).sp,
                             fontFamily = CalSansFamily,
                             fontWeight = FontWeight.Light,
@@ -492,7 +492,7 @@ fun PermissionScreen(onComplete: () -> Unit) {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Permission surface — rows + Continue, unchanged logic, Icho styling kept.
+// Permission surface — rows + Continue, unchanged logic, Koma styling kept.
 // ────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -510,10 +510,10 @@ private fun PermissionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (granted) IchoColors.Sage.copy(alpha = 0.07f) else IchoColors.Card)
+            .background(if (granted) KomaColors.Sage.copy(alpha = 0.07f) else KomaColors.Card)
             .border(
                 width = 1.dp,
-                color = if (granted) IchoColors.Sage.copy(alpha = 0.28f) else IchoColors.Line,
+                color = if (granted) KomaColors.Sage.copy(alpha = 0.28f) else KomaColors.Line,
                 shape = shape,
             )
             .clickable(
@@ -529,14 +529,14 @@ private fun PermissionRow(
                 .size(width * 0.095f)
                 .clip(CircleShape)
                 .background(
-                    if (granted) IchoColors.Sage.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.05f)
+                    if (granted) KomaColors.Sage.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.05f)
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = if (granted) IchoColors.Sage else IchoColors.Cream.copy(alpha = 0.8f),
+                tint = if (granted) KomaColors.Sage else KomaColors.Cream.copy(alpha = 0.8f),
                 modifier = Modifier.size(width * 0.048f),
             )
         }
@@ -546,7 +546,7 @@ private fun PermissionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = IchoColors.Cream,
+                color = KomaColors.Cream,
                 fontSize = (width.value * 0.038f).sp,
                 fontFamily = CalSansFamily,
                 fontWeight = FontWeight.Medium,
@@ -554,7 +554,7 @@ private fun PermissionRow(
             Spacer(Modifier.height(width * 0.007f))
             Text(
                 text = description,
-                color = IchoColors.Muted,
+                color = KomaColors.Muted,
                 fontSize = (width.value * 0.030f).sp,
                 lineHeight = (width.value * 0.043f).sp,
                 fontFamily = CalSansFamily,
@@ -568,13 +568,13 @@ private fun PermissionRow(
             Icon(
                 painter = painterResource(R.drawable.ic_check),
                 contentDescription = "Granted",
-                tint = IchoColors.Sage,
+                tint = KomaColors.Sage,
                 modifier = Modifier.size(width * 0.045f),
             )
         } else {
             Text(
                 text = "Set up",
-                color = IchoColors.Sage,
+                color = KomaColors.Sage,
                 fontSize = (width.value * 0.030f).sp,
                 fontFamily = CalSansFamily,
                 fontWeight = FontWeight.Medium,
@@ -600,7 +600,7 @@ private fun ContinuePill(
             .height(width * 0.13f)
             .scale(scale)
             .clip(CircleShape)
-            .background(if (enabled) IchoColors.Cream else IchoColors.CardRaised)
+            .background(if (enabled) KomaColors.Cream else KomaColors.CardRaised)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -612,7 +612,7 @@ private fun ContinuePill(
     ) {
         Text(
             text = "Continue",
-            color = if (enabled) IchoColors.Ink else IchoColors.Muted,
+            color = if (enabled) KomaColors.Ink else KomaColors.Muted,
             fontSize = (width.value * 0.042f).sp,
             fontFamily = CalSansFamily,
             fontWeight = FontWeight.Medium,

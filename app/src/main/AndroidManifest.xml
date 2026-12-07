@@ -29,7 +29,7 @@
         <!-- Declared so the accessibility permission can be granted on the
              onboarding page. Event handling arrives with focus blocking. -->
         <service
-            android:name=".service.IchoAccessibilityService"
+            android:name=".service.KomaAccessibilityService"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

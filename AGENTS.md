@@ -1,10 +1,11 @@
 # Koma — project rules
 
 A calm focus app for Android. Kotlin + Jetpack Compose, single `app` module.
-The app name is **Koma** — that is what the user sees (`app_name`, theme,
-accessibility label, release notes). The app was previously called Icho, so the
-package `com.rajatxo.icho`, the `Icho*` class names and the APK/release asset
-names still say `icho`; leave those alone unless a full rename is asked for.
+The app name is **Koma** everywhere: `app_name`, theme, package
+`com.rajatxo.koma`, class names, accessibility service, APK and release asset
+names. The only things still spelled `icho` are frozen signing material — the
+key alias `icho`, the certificate subject `CN=Icho` and the `ICHO_*` repo
+secrets. Never rename those; the release key cannot be reissued.
 
 ## Layout laws
 
@@ -21,7 +22,7 @@ names still say `icho`; leave those alone unless a full rename is asked for.
 The user often pastes code produced by other AIs (e.g. Claude, which isn't
 told these rules) or modified versions of files already in this repo. Standing rule:
 
-1. **Apply it, but re-adapt it to these project rules** — app name Icho, layout
+1. **Apply it, but re-adapt it to these project rules** — app name Koma, layout
    laws, CalSans, signing (`SIGNING.md`), the rest of this file. Other tools
    don't know this repo's rules.
 2. **Do not change Claude's core structure, naming, logic, values or order** —

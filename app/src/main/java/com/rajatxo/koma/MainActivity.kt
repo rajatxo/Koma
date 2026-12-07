@@ -1,12 +1,12 @@
-package com.rajatxo.icho
+package com.rajatxo.koma
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.rajatxo.icho.ui.IchoRoot
-import com.rajatxo.icho.ui.theme.IchoTheme
+import com.rajatxo.koma.ui.KomaRoot
+import com.rajatxo.koma.ui.theme.KomaTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,8 +19,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            IchoTheme {
-                IchoRoot()
+            KomaTheme {
+                KomaRoot()
             }
         }
     }

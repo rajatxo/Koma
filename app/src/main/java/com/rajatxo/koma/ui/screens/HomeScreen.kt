@@ -1,4 +1,4 @@
-package com.rajatxo.icho.ui.screens
+package com.rajatxo.koma.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,10 +27,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.rajatxo.icho.R
-import com.rajatxo.icho.ui.foundation.IchoTab
-import com.rajatxo.icho.ui.foundation.IchoTabCapsule
-import com.rajatxo.icho.ui.theme.IchoColors
+import com.rajatxo.koma.R
+import com.rajatxo.koma.ui.foundation.KomaTab
+import com.rajatxo.koma.ui.foundation.KomaTabCapsule
+import com.rajatxo.koma.ui.theme.KomaColors
 
 /**
  * Home — a near-black canvas with a dark stone standing in the middle, its
@@ -42,11 +42,11 @@ fun HomeScreen() {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(IchoColors.Canvas),
+            .background(KomaColors.Canvas),
     ) {
         val width = maxWidth
         val height = maxHeight
-        var activeTab by remember { mutableStateOf(IchoTab.Home) }
+        var activeTab by remember { mutableStateOf(KomaTab.Home) }
 
         // Kyant liquid glass: capture layer first, fade + nav drawn on top.
         val glassBackdrop = rememberLayerBackdrop(graphicsLayer = rememberGraphicsLayer()) { drawContent() }
@@ -96,8 +96,8 @@ fun HomeScreen() {
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IchoTabCapsule(
-                tabs = IchoTab.entries.toList(),
+            KomaTabCapsule(
+                tabs = KomaTab.entries.toList(),
                 activeTab = activeTab,
                 onTabSelected = { activeTab = it },
                 backdrop = glassBackdrop,

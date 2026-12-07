@@ -1,4 +1,4 @@
-package com.rajatxo.icho.ui.theme
+package com.rajatxo.koma.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalTextStyle
@@ -11,13 +11,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import com.rajatxo.icho.R
+import com.rajatxo.koma.R
 
 /**
- * Icho — a ginkgo-leaf palette. Warm cream type on near-black, one quiet sage
+ * Koma — a ginkgo-leaf palette. Warm cream type on near-black, one quiet sage
  * accent, a little ginkgo gold when something is complete.
  */
-object IchoColors {
+object KomaColors {
     val Ink = Color(0xFF060706)
 
     /** Home canvas — near-black, a touch above Ink so the bottom fade reads. */
@@ -39,19 +39,19 @@ val CalSansFamily = FontFamily(
     Font(R.font.cal_sans_semibold, FontWeight.Bold),
 )
 
-private val IchoScheme = darkColorScheme(
-    primary = IchoColors.Sage,
-    onPrimary = IchoColors.Ink,
-    background = IchoColors.Ink,
-    onBackground = IchoColors.Cream,
-    surface = IchoColors.Card,
-    onSurface = IchoColors.Cream,
+private val KomaScheme = darkColorScheme(
+    primary = KomaColors.Sage,
+    onPrimary = KomaColors.Ink,
+    background = KomaColors.Ink,
+    onBackground = KomaColors.Cream,
+    surface = KomaColors.Card,
+    onSurface = KomaColors.Cream,
 )
 
 @Composable
-fun IchoTheme(content: @Composable () -> Unit) {
+fun KomaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = IchoScheme,
+        colorScheme = KomaScheme,
         content = {
             CompositionLocalProvider(
                 LocalTextStyle provides TextStyle(fontFamily = CalSansFamily),

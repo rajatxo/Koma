@@ -1,4 +1,4 @@
-package com.rajatxo.icho.ui.components
+package com.rajatxo.koma.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -26,15 +26,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
-import com.rajatxo.icho.R
-import com.rajatxo.icho.ui.theme.IchoColors
+import com.rajatxo.koma.R
+import com.rajatxo.koma.ui.theme.KomaColors
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * IchoBackground — the living canvas behind every screen.
+ * KomaBackground — the living canvas behind every screen.
  *
- * A quiet, breathing scene in Icho's own palette: a near-black base, two slow
+ * A quiet, breathing scene in Koma's own palette: a near-black base, two slow
  * sage-and-gold aurora blobs that drift across the sky, a soft cream light
  * that breathes from the top (sun through a leaf), and a handful of ginkgo
  * leaves that fall and turn very slowly. Nothing bright, nothing loud — the
@@ -45,22 +45,22 @@ import kotlin.math.sin
  * host's [BoxWithConstraints] constraints so it fits any screen with no
  * clipping.
  *
- * Usage: `IchoBackground { /* screen content */ }`.
+ * Usage: `KomaBackground { /* screen content */ }`.
  */
 @Composable
-fun IchoBackground(
+fun KomaBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(IchoColors.Ink),
+            .background(KomaColors.Ink),
     ) {
         val w: Dp = maxWidth
         val h: Dp = maxHeight
 
-        val inf = rememberInfiniteTransition(label = "icho_bg")
+        val inf = rememberInfiniteTransition(label = "koma_bg")
 
         // Long, slow loops — this is a focus app; motion must be barely-there.
         val driftA by inf.animateFloat(
@@ -105,13 +105,13 @@ fun IchoBackground(
             val ch = size.height
 
             // Solid near-black base.
-            drawRect(IchoColors.Ink)
+            drawRect(KomaColors.Ink)
 
             // Breathing cream light from the very top (sun through a leaf).
             val topAlpha = 0.045f + 0.02f * breathe
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to IchoColors.Cream.copy(alpha = topAlpha),
+                    0f to KomaColors.Cream.copy(alpha = topAlpha),
                     0.42f to Color.Transparent,
                 ),
                 size = size,
@@ -126,7 +126,7 @@ fun IchoBackground(
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        IchoColors.Sage.copy(alpha = 0.10f + 0.03f * breathe),
+                        KomaColors.Sage.copy(alpha = 0.10f + 0.03f * breathe),
                         Color.Transparent,
                     ),
                     center = sageCenter,
@@ -144,7 +144,7 @@ fun IchoBackground(
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        IchoColors.Gold.copy(alpha = 0.06f + 0.02f * breathe),
+                        KomaColors.Gold.copy(alpha = 0.06f + 0.02f * breathe),
                         Color.Transparent,
                     ),
                     center = goldCenter,
@@ -157,7 +157,7 @@ fun IchoBackground(
             drawRect(
                 brush = Brush.verticalGradient(
                     0.6f to Color.Transparent,
-                    1f to IchoColors.Sage.copy(alpha = 0.05f),
+                    1f to KomaColors.Sage.copy(alpha = 0.05f),
                 ),
                 size = size,
             )

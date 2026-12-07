@@ -1,4 +1,4 @@
-package com.rajatxo.icho.ui
+package com.rajatxo.koma.ui
 
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -7,13 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.rajatxo.icho.ui.screens.HomeScreen
-import com.rajatxo.icho.ui.screens.PermissionScreen
+import com.rajatxo.koma.ui.screens.HomeScreen
+import com.rajatxo.koma.ui.screens.PermissionScreen
 
 @Composable
-fun IchoRoot() {
+fun KomaRoot() {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("icho_prefs", Context.MODE_PRIVATE) }
+    val prefs = remember { context.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE) }
     var onboardingComplete by remember {
         mutableStateOf(prefs.getBoolean("onboarding_complete", false))
     }

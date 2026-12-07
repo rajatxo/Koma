@@ -1,4 +1,4 @@
-name: Build Icho APK
+name: Build Koma APK
 
 on:
   push:
@@ -46,8 +46,8 @@ jobs:
 
     - name: Decode signing keystore
       run: |
-        echo "$ICHO_KEYSTORE_BASE64" | base64 -d > icho-release.jks
-        printf 'storeFile=icho-release.jks\n' > keystore.properties
+        echo "$ICHO_KEYSTORE_BASE64" | base64 -d > koma-release.jks
+        printf 'storeFile=koma-release.jks\n' > keystore.properties
         printf 'storePassword=%s\n' "$ICHO_STORE_PASSWORD" >> keystore.properties
         printf 'keyAlias=%s\n' "$ICHO_KEY_ALIAS" >> keystore.properties
         printf 'keyPassword=%s\n' "$ICHO_KEY_PASSWORD" >> keystore.properties
@@ -65,9 +65,9 @@ jobs:
         sed -i "s/versionCode = .*/versionCode = $NEW_CODE/" app/build.gradle.kts
         sed -i "s/versionName = .*/versionName = \"$NEW_NAME\"/" app/build.gradle.kts
         # Carry the new version into later steps + the release notes.
-        echo "ICHO_VERSION=$NEW_NAME" >> "$GITHUB_ENV"
-        git config user.name "Icho CI"
-        git config user.email "ci@icho.local"
+        echo "KOMA_VERSION=$NEW_NAME" >> "$GITHUB_ENV"
+        git config user.name "Koma CI"
+        git config user.email "ci@koma.local"
         git add app/build.gradle.kts
         git commit -m "chore: auto-bump to v$NEW_NAME" || true
         git push origin main || true
@@ -84,28 +84,28 @@ jobs:
         APKSIGNER="$SDK/build-tools/36.0.0/apksigner"
         "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee /tmp/apk-certs.txt
         if ! grep -qi "ca2f4a4cab36db9622193d2a0b3a351f8e91aad5b2249230bc5e9b3898754afa" /tmp/apk-certs.txt; then
-          echo "::error::APK is not signed with the frozen Icho release key"
+          echo "::error::APK is not signed with the frozen Koma release key"
           exit 1
         fi
 
     - name: Name APK
       run: |
-        VERSION_NAME="${ICHO_VERSION:-unknown}"
-        cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/Icho-v${VERSION_NAME}.apk"
+        VERSION_NAME="${KOMA_VERSION:-unknown}"
+        cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/Koma-v${VERSION_NAME}.apk"
 
     - name: Upload release APK artifact
       uses: actions/upload-artifact@v4
       with:
-        name: icho-release-apk
-        path: app/build/outputs/apk/release/Icho-v*.apk
+        name: koma-release-apk
+        path: app/build/outputs/apk/release/Koma-v*.apk
         retention-days: 30
 
     - name: Publish latest APK
       uses: softprops/action-gh-release@v2
       with:
         tag_name: latest
-        name: Icho — latest build
+        name: Koma — latest build
         body: |
-          Signed release build, v${{ env.ICHO_VERSION }}. Android 10 and newer.
-        files: app/build/outputs/apk/release/Icho-v*.apk
+          Signed release build, v${{ env.KOMA_VERSION }}. Android 10 and newer.
+        files: app/build/outputs/apk/release/Koma-v*.apk
         make_latest: true

@@ -1,4 +1,4 @@
-package com.rajatxo.icho.ui.foundation
+package com.rajatxo.koma.ui.foundation
 
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -47,17 +47,17 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.rajatxo.icho.R
-import com.rajatxo.icho.ui.theme.IchoColors
+import com.rajatxo.koma.R
+import com.rajatxo.koma.ui.theme.KomaColors
 
 /*
  * =============================================================================
- *  IchoTabCapsule.kt  —  TELEGRAM-STYLE FLOATED NAV
+ *  KomaTabCapsule.kt  —  TELEGRAM-STYLE FLOATED NAV
  * =============================================================================
  *  Inspired by the Telegram bottom-nav pattern (the interaction language of a
  *  floating frosted-glass capsule with a sliding highlight) — implemented from
  *  scratch in Jetpack Compose. No Telegram source or assets are used; this is
- *  original code that recreates the well-known UX with Icho's palette.
+ *  original code that recreates the well-known UX with Koma's palette.
  *
  *  BEHAVIOUR
  *   - One floating frosted-glass capsule holding all four tabs in a row.
@@ -74,10 +74,10 @@ import com.rajatxo.icho.ui.theme.IchoColors
  *     back to an opaque tinted gradient so the bar is always legible.
  *
  *  THEME-AWARE
- *   - Glass tint, highlight, ink and rim all read from [IchoColors], so a theme
+ *   - Glass tint, highlight, ink and rim all read from [KomaColors], so a theme
  *     change recolours the whole bar.
  *
- *  FITS ANY SCREEN  (Icho layout laws)
+ *  FITS ANY SCREEN  (Koma layout laws)
  *   - Root is [BoxWithConstraints]; every size is a fraction of maxWidth /
  *     maxHeight. No screenHeightDp, no LocalConfiguration, no fixed sizes.
  *   - No insets here — the caller positions the bar and owns the bottom inset.
@@ -86,24 +86,24 @@ import com.rajatxo.icho.ui.theme.IchoColors
 
 // ----------------------------- tunables --------------------------------------
 
-/** Icon + highlight colour on the glass — warm cream, Icho's foreground. */
-private val NavInk = IchoColors.Cream
+/** Icon + highlight colour on the glass — warm cream, Koma's foreground. */
+private val NavInk = KomaColors.Cream
 
 /** Inactive icon colour — muted, still on-palette. */
-private val NavInkIdle = IchoColors.Muted
+private val NavInkIdle = KomaColors.Muted
 
 /** Glass tint gradient, top → bottom. Lighter sage at the top, deeper below. */
-private val NavGlassTop = IchoColors.Sage.copy(alpha = 0.30f)
-private val NavGlassBottom = IchoColors.Sage.copy(alpha = 0.12f)
+private val NavGlassTop = KomaColors.Sage.copy(alpha = 0.30f)
+private val NavGlassBottom = KomaColors.Sage.copy(alpha = 0.12f)
 
 /** Round highlight behind the selected icon — a brighter sage disc. */
-private val NavHighlight = IchoColors.Sage.copy(alpha = 0.55f)
+private val NavHighlight = KomaColors.Sage.copy(alpha = 0.55f)
 
 /** Background blur radius behind the capsule. */
 private val NavGlassBlur = 18.dp
 
 /** Left → right order of the bar (fixed). */
-private val NavOrder = IchoTab.entries.toList()
+private val NavOrder = KomaTab.entries.toList()
 
 // ------------------------------ brushes --------------------------------------
 
@@ -122,10 +122,10 @@ private val NavSurfaceSheen = Brush.verticalGradient(
 // ------------------------------ public API -----------------------------------
 
 @Composable
-fun IchoTabCapsule(
-    tabs: List<IchoTab>,
-    activeTab: IchoTab,
-    onTabSelected: (IchoTab) -> Unit,
+fun KomaTabCapsule(
+    tabs: List<KomaTab>,
+    activeTab: KomaTab,
+    onTabSelected: (KomaTab) -> Unit,
     modifier: Modifier = Modifier,
     backdrop: LayerBackdrop? = null,
 ) {
@@ -141,7 +141,7 @@ fun IchoTabCapsule(
     val navVibrator = remember {
         context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? Vibrator
     }
-    val select: (IchoTab) -> Unit = { tab ->
+    val select: (KomaTab) -> Unit = { tab ->
         if (tab != activeTab) {
             navVibrator?.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
             onTabSelected(tab)
@@ -232,7 +232,7 @@ class TelegramNavMetrics(
     val iconSize: Dp,
 )
 
-/** Bar metrics as fractions of the available space (Icho layout laws). */
+/** Bar metrics as fractions of the available space (Koma layout laws). */
 fun telegramNavMetrics(maxWidth: Dp, maxHeight: Dp): TelegramNavMetrics {
     // Guard: a parent could (rarely) hand us unbounded space.
     val w = if (maxWidth == Dp.Infinity) 360.dp else maxWidth
@@ -327,7 +327,7 @@ private fun TelegramCapsule(
 
 @Composable
 private fun TelegramNavItem(
-    tab: IchoTab,
+    tab: KomaTab,
     isActive: Boolean,
     metrics: TelegramNavMetrics,
     onClick: () -> Unit,
@@ -386,9 +386,9 @@ private fun TelegramNavItem(
 
 // ------------------------------- helpers -------------------------------------
 
-private fun fluidTabIcon(tab: IchoTab): Int = when (tab) {
-    IchoTab.Home -> R.drawable.ic_home
-    IchoTab.Apps -> R.drawable.ic_apps
-    IchoTab.Timer -> R.drawable.ic_timer
-    IchoTab.Blocker -> R.drawable.ic_blocker
+private fun fluidTabIcon(tab: KomaTab): Int = when (tab) {
+    KomaTab.Home -> R.drawable.ic_home
+    KomaTab.Apps -> R.drawable.ic_apps
+    KomaTab.Timer -> R.drawable.ic_timer
+    KomaTab.Blocker -> R.drawable.ic_blocker
 }
