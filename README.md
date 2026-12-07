@@ -1,3 +1,3 @@
-# Icho
+# Koma
 
 A quieter place to focus. Android app, in development.
