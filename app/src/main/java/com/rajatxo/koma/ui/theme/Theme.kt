@@ -20,8 +20,8 @@ import com.rajatxo.koma.R
 object KomaColors {
     val Ink = Color(0xFF060706)
 
-    /** Home canvas — near-black, a touch above Ink so the bottom fade reads. */
-    val Canvas = Color(0xFF0C0D0C)
+    /** Home canvas — pure black, like Opal's cave. */
+    val Canvas = Color(0xFF000000)
     val Card = Color(0xFF0E100E)
     val CardRaised = Color(0xFF141814)
     val Line = Color(0xFF1E241E)
