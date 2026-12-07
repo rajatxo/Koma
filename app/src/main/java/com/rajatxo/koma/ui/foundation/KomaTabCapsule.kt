@@ -16,7 +16,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -35,7 +34,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
@@ -50,34 +48,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
 import com.rajatxo.koma.R
+import kotlin.math.abs
 
 /*
  * =============================================================================
- *  KomaTabCapsule.kt  —  TELEGRAM-STYLE FLOATING NAV  (dark glass / sage accent)
+ *  KomaTabCapsule.kt  —  FLOATING NAV  (white pill / black ink)
  * =============================================================================
- *  Recreates the interaction language of Telegram's bottom navigation
- *  (floating pill, sliding highlight, icon + label, outline -> filled icon)
- *  from scratch in Jetpack Compose. No Telegram source or assets are used.
+ *  A white capsule holding icon + label tabs. The selected tab sits on a black
+ *  capsule that slides between tabs.
  *
  *  LOOK
- *   - Floating capsule, DARK frosted glass, blurs whatever is behind it.
- *   - Idle icons and labels are warm white; the selected one turns the sage
- *     accent colour and sits on an accent-tinted pill.
- *   - A rounded pill sits behind the selected tab (icon + label).
+ *   - Floating capsule, 95% white, no blur, hairline rim.
+ *   - Idle icons and labels are near-black.
+ *   - The selected tab gets a black capsule with white icon and label.
  *
- *  MOTION (matched to the Telegram screen recording)
- *   - The grey pill SLIDES to the tapped tab on a fast, lightly damped spring
- *     (~250 ms) and stretches a little in the direction of travel mid-flight,
- *     then settles back to its normal width.
+ *  MOTION
+ *   - The black capsule SLIDES to the tapped tab on a fast, lightly damped
+ *     spring (~250 ms) and stretches a little in the direction of travel.
  *   - The icon cross-fades from OUTLINE to FILLED while it gets a quick pop.
- *     (Needs optional drawables ic_home_filled / ic_apps_filled /
- *     ic_timer_filled / ic_blocker_filled. If they are missing, the outline
- *     icon is reused, so the project always compiles and runs.)
  *   - Press-in squish on touch, 25 ms haptic on tab change, swipe the bar
  *     left / right to change tab.
  *
@@ -89,42 +78,21 @@ import com.rajatxo.koma.R
 
 // ----------------------------- tunables --------------------------------------
 
-/** Idle icon + label colour. Warm white, so it reads on the dark glass. */
-private val NavInk = Color(0xFFF4F1E8)
-private val NavInkIdle = NavInk.copy(alpha = 0.72f)
+/** Idle icon + label colour — near-black on the white capsule. */
+private val NavInk = Color(0xFF101010)
 
-/** Selected icon + label colour — the sage accent, Telegram's "filled" look. */
-private val NavInkActive = Color(0xFFA9C7A4)
+/** Selected icon + label colour — white on the black capsule. */
+private val NavInkActive = Color.White
 
-/** Pill behind the selected tab, tinted with the same accent. */
-private val NavHighlight = Color(0xFFA9C7A4).copy(alpha = 0.20f)
+/** The capsule: 95% white, with a hairline rim so it reads on pure black. */
+private val NavSurface = Color.White.copy(alpha = 0.95f)
+private val NavRim = Color.Black.copy(alpha = 0.06f)
 
-/** Dark glass tint, top -> bottom (alpha keeps the blur visible through it). */
-private val NavGlassTop = Color.Black.copy(alpha = 0.58f)
-private val NavGlassBottom = Color.Black.copy(alpha = 0.36f)
-
-/** Hairline rim so the capsule reads on the dark canvas. */
-private val NavRim = Color.White.copy(alpha = 0.10f)
-
-/** Background blur radius behind the capsule. */
-private val NavGlassBlur = 24.dp
+/** The sliding capsule behind the selected tab. */
+private val NavPill = Color(0xFF161616)
 
 /** Left -> right order of the bar (fixed). */
 private val NavOrder = KomaTab.entries.toList()
-
-// ------------------------------ brushes --------------------------------------
-
-/** Fallback surface when no backdrop blur is available — near-opaque dark. */
-private val NavFallbackSurface = Brush.verticalGradient(
-    colors = listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.86f))
-)
-
-/** Soft sheen across the top of the glass. */
-private val NavSurfaceSheen = Brush.verticalGradient(
-    0f to Color.White.copy(alpha = 0.07f),
-    0.55f to Color.Transparent,
-    1f to Color.Transparent,
-)
 
 // ------------------------------ public API -----------------------------------
 
@@ -134,7 +102,6 @@ fun KomaTabCapsule(
     activeTab: KomaTab,
     onTabSelected: (KomaTab) -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: LayerBackdrop? = null,
     showLabels: Boolean = true,
 ) {
     val context = LocalContext.current
@@ -190,8 +157,7 @@ fun KomaTabCapsule(
     ) {
         val m = telegramNavMetrics(maxWidth = maxWidth, maxHeight = maxHeight)
 
-        // Highlight position, animated to the active tab's index.
-        // Fast, lightly damped spring — close to Telegram's ~250 ms slide.
+        // Capsule position, animated to the active tab's index.
         val activeIndex = orderedTabs.indexOf(activeTab).coerceAtLeast(0)
         val highlight = remember { Animatable(activeIndex.toFloat()) }
         LaunchedEffect(activeIndex) {
@@ -206,11 +172,10 @@ fun KomaTabCapsule(
 
         TelegramCapsule(
             metrics = m,
-            backdrop = backdrop,
             highlightFraction = { highlight.value },
             // 0 = parked on a tab, 1 = mid-flight. Drives the pill stretch.
             highlightStretch = {
-                kotlin.math.abs(highlight.value - activeIndex).coerceAtMost(1f)
+                abs(highlight.value - activeIndex).coerceAtMost(1f)
             },
             tabCount = orderedTabs.size,
         ) {
@@ -238,16 +203,17 @@ fun KomaTabCapsule(
 
 /** Every size the bar needs, derived once from the space the caller gives us. */
 class TelegramNavMetrics(
-    /** Height of one tab slot (kept under the old name for existing callers). */
     val diameter: Dp,
     val itemGap: Dp,
     val iconSize: Dp,
     val slotWidth: Dp,
     val slotHeight: Dp,
-    /** Space between the capsule edge and the slots / grey pill. */
+    /** Space between the capsule edge and the slots / black capsule. */
     val padding: Dp,
-    /** Gap between the icon and its label. */
+    /** Gap between an icon and its label. */
     val labelGap: Dp,
+    /** Inset of the black capsule inside its slot. */
+    val pillInset: Dp,
 )
 
 /** Bar metrics as fractions of the available space (Koma layout laws). */
@@ -256,34 +222,33 @@ fun telegramNavMetrics(maxWidth: Dp, maxHeight: Dp): TelegramNavMetrics {
     val w = if (maxWidth == Dp.Infinity) 360.dp else maxWidth
     val h = if (maxHeight == Dp.Infinity) 800.dp else maxHeight
 
-    // One tab slot: ~18.5% of width on phones (clamped), wider on tablets.
-    val slotWidth = if (w >= 600.dp) 84.dp else minOf(76.dp, maxOf(60.dp, w * 0.185f))
-    // Telegram's slot is roughly 0.70 as tall as it is wide; never above 10% of height.
-    val slotHeight = minOf(slotWidth * 0.70f, h * 0.10f).coerceAtLeast(44.dp)
+    // Four slots across ~86% of the width, so icon + label fit side by side.
+    val slotWidth = if (w >= 600.dp) 96.dp else (w * 0.215f).coerceIn(64.dp, 96.dp)
+    // Thinner than a touch target needs to be, but never under 38dp.
+    val slotHeight = minOf(slotWidth * 0.50f, h * 0.075f).coerceAtLeast(38.dp)
 
-    val s = slotHeight / 50.dp
     return TelegramNavMetrics(
         diameter = slotHeight,
         itemGap = 0.dp,
-        iconSize = 24.dp * s,
+        iconSize = slotHeight * 0.44f,
         slotWidth = slotWidth,
         slotHeight = slotHeight,
-        padding = 4.dp * s,
-        labelGap = 1.dp * s,
+        padding = 4.dp,
+        labelGap = slotHeight * 0.14f,
+        pillInset = 3.dp,
     )
 }
 
 // ------------------------------ capsule --------------------------------------
 
 /**
- * One floating white-glass capsule. Measures its [content] (the tab row), paints
- * a single backdrop-blurred surface behind it, plus the grey highlight pill that
- * tracks [highlightFraction] across the tabs.
+ * One floating white capsule. Measures its [content] (the tab row), paints the
+ * white surface behind it, plus the black capsule that tracks
+ * [highlightFraction] across the tabs.
  */
 @Composable
 private fun TelegramCapsule(
     metrics: TelegramNavMetrics,
-    backdrop: LayerBackdrop?,
     /** Animated index of the selected tab (0-based, fractional while sliding). */
     highlightFraction: () -> Float,
     /** 0..1 — how far the pill is from its resting tab (drives the stretch). */
@@ -294,43 +259,30 @@ private fun TelegramCapsule(
     val shape: Shape = CircleShape
     val density = LocalDensity.current
     val padPx = with(density) { metrics.padding.toPx() }
-
-    val surface: Modifier = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = { blur(NavGlassBlur.toPx()) },
-            onDrawSurface = {
-                drawRect(brush = Brush.verticalGradient(colors = listOf(NavGlassTop, NavGlassBottom)))
-                drawRect(brush = NavSurfaceSheen)
-            },
-        )
-    } else {
-        Modifier.background(brush = NavFallbackSurface, shape = shape)
-    }
+    val insetPx = with(density) { metrics.pillInset.toPx() }
 
     Layout(
         content = content,
         modifier = Modifier
-            .then(surface)
+            .background(color = NavSurface, shape = shape)
             .border(width = 0.6.dp, color = NavRim, shape = shape)
             .drawWithContent {
-                // Grey pill sits BEHIND the icons: draw it first, then content.
+                // Black capsule sits BEHIND the icons: draw it first.
                 val count = tabCount.coerceAtLeast(1)
                 val slotW = (size.width - padPx * 2f) / count
                 val slotH = size.height - padPx * 2f
 
-                // Pill is a touch narrower than its slot, like Telegram's.
-                val baseW = slotW * 0.90f
-                // Stretch up to +22% while travelling between tabs.
-                val pillW = baseW + slotW * 0.22f * highlightStretch()
-
+                // Stretch up to +10% while travelling between tabs.
+                val pillW =
+                    (slotW - insetPx * 2f) + slotW * 0.10f * highlightStretch()
                 val cx = padPx + slotW * (0.5f + highlightFraction())
+                val pillH = slotH - insetPx * 2f
+
                 drawRoundRect(
-                    color = NavHighlight,
-                    topLeft = Offset(cx - pillW / 2f, padPx),
-                    size = Size(pillW, slotH),
-                    cornerRadius = CornerRadius(slotH / 2f, slotH / 2f),
+                    color = NavPill,
+                    topLeft = Offset(cx - pillW / 2f, padPx + insetPx),
+                    size = Size(pillW, pillH),
+                    cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
                 )
                 drawContent()
             }
@@ -380,7 +332,7 @@ private fun TelegramNavItem(
     val fill by animateFloatAsState(
         targetValue = if (isActive) 1f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "telegramTabFill",
+        label = "navTabFill",
     )
 
     // Tiny press-in feedback.
@@ -389,15 +341,15 @@ private fun TelegramNavItem(
     val press = animateFloatAsState(
         targetValue = if (pressed) 0.90f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
-        label = "telegramTabPress",
+        label = "navTabPress",
     )
 
     val outlineRes = fluidTabIcon(tab)
     val filledRes = rememberFilledIcon(tab, outlineRes)
-    val tint = if (isActive) NavInkActive else NavInkIdle
+    val tint = if (isActive) NavInkActive else NavInk
+    val labelSize = with(LocalDensity.current) { (metrics.slotHeight * 0.28f).toSp() }
 
-    // Transparent hit target — the glass and grey pill live on the capsule.
-    Column(
+    Row(
         modifier = Modifier
             .size(width = metrics.slotWidth, height = metrics.slotHeight)
             .selectable(
@@ -407,8 +359,8 @@ private fun TelegramNavItem(
                 role = Role.Tab,
                 onClick = onClick,
             ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
@@ -452,8 +404,8 @@ private fun TelegramNavItem(
             Text(
                 text = tabLabel(tab),
                 color = tint,
-                fontSize = 11.sp,
-                lineHeight = 13.sp,
+                fontSize = labelSize,
+                lineHeight = labelSize,
                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 softWrap = false,
