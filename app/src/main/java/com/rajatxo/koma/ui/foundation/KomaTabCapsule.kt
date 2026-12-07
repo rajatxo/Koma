@@ -343,12 +343,7 @@ private fun TelegramCapsule(
                     ambientColor = NavShadowTightAmbient,
                     spotColor = NavShadowTightSpot,
                 )
-                .background(color = NavFace, shape = CircleShape)
-                .border(
-                    width = 0.5.dp,
-                    color = NavShadowTightAmbient,
-                    shape = CircleShape,
-                ),
+                .background(color = NavFace, shape = CircleShape),
         )
 
         // ---- Graphite pill (behind the icons) --------------------------------
