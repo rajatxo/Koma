@@ -41,14 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -74,9 +69,9 @@ import kotlinx.coroutines.launch
  *
  *  LOOK  (measured from the reference image, every number is a fraction of the
  *         bar height H so it scales on any screen)
- *   - Outer capsule: thick pure-white rim (7.3% of H) around a light-grey face
- *     (#F4F4F4). The face fades from white to grey over the first ~4.5% of H, so
- *     the rim melts into the face instead of ending in a hard line.
+ *   - Three stacked capsules: a white tray (7.3% of H rim), a light-grey inner
+ *     capsule (#EDEDED) sitting inside it with its own soft shadow, and the
+ *     graphite pill on top of that.
  *   - Big soft shadow around the capsule (tight contact shadow + wide ambient).
  *   - Selected tab: graphite pill (#202020), brighter inner glow at the two
  *     rounded ends (#323232 -> #202020), 1px darker edge (#151515) and its own
@@ -109,7 +104,7 @@ private val NavInkActive = Color.White
 private val NavRim = Color.White
 
 /** Light-grey face inside the rim. */
-private val NavFace = Color(0xFFF4F4F4)
+private val NavFace = Color(0xFFEDEDED)
 
 /** The selected-tab pill: base, end glow and hairline edge. */
 private val NavPill = Color(0xFF202020)
@@ -218,8 +213,6 @@ class TelegramNavMetrics(
     val barHeight: Dp,
     /** Thickness of the white rim. */
     val rim: Dp,
-    /** Soft white -> grey fade just inside the rim. */
-    val feather: Dp,
     /** Height of a tab slot = height of the graphite pill. */
     val slotHeight: Dp,
     /** Horizontal padding inside each tab (icon/label to pill edge). */
@@ -248,7 +241,6 @@ fun telegramNavMetrics(maxWidth: Dp, maxHeight: Dp): TelegramNavMetrics {
     return TelegramNavMetrics(
         barHeight = bar,
         rim = bar * 0.073f,
-        feather = bar * 0.045f,
         slotHeight = bar * 0.736f,
         slotPadH = bar * 0.30f,
         slotGap = bar * 0.136f,
@@ -265,8 +257,8 @@ fun telegramNavMetrics(maxWidth: Dp, maxHeight: Dp): TelegramNavMetrics {
 private class SlotBounds(val left: Float, val right: Float)
 
 /**
- * The white capsule: shadows, rim, feathered face, the sliding graphite pill and
- * the row of tabs.
+ * The white capsule: shadows, white tray, grey inner capsule, the sliding
+ * graphite pill and the row of tabs.
  */
 @Composable
 private fun TelegramCapsule(
@@ -277,8 +269,6 @@ private fun TelegramCapsule(
     onSelect: (KomaTab) -> Unit,
 ) {
     val density = LocalDensity.current
-    val rimPx = with(density) { metrics.rim.toPx() }
-    val featherPx = with(density) { metrics.feather.toPx() }
     val sidePadPx = with(density) { metrics.sidePad.toPx() }
     val pillHeightPx = with(density) { metrics.slotHeight.roundToPx() }
     val hairlinePx = with(density) { 0.75.dp }
@@ -339,34 +329,28 @@ private fun TelegramCapsule(
                 ambientColor = NavShadowTightAmbient,
                 spotColor = NavShadowTightSpot,
             )
-            .background(color = NavRim, shape = CircleShape)
-            .drawBehind {
-                // Grey face inside the rim...
-                val faceW = size.width - rimPx * 2f
-                val faceH = size.height - rimPx * 2f
-                drawRoundRect(
-                    color = NavFace,
-                    topLeft = Offset(rimPx, rimPx),
-                    size = Size(faceW, faceH),
-                    cornerRadius = CornerRadius(faceH / 2f, faceH / 2f),
-                )
-                // ...with a soft white -> grey fade along its edge (concentric strokes).
-                val steps = 5
-                val step = featherPx / steps
-                for (i in 0 until steps) {
-                    val inset = rimPx + step * i + step / 2f
-                    val w = size.width - inset * 2f
-                    val h = size.height - inset * 2f
-                    drawRoundRect(
-                        color = lerp(NavRim, NavFace, (i + 0.5f) / steps),
-                        topLeft = Offset(inset, inset),
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(h / 2f, h / 2f),
-                        style = Stroke(width = step),
-                    )
-                }
-            },
+            .background(color = NavRim, shape = CircleShape),
     ) {
+        // ---- Grey inner capsule (middle layer) -------------------------------
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(metrics.rim)
+                .shadow(
+                    elevation = metrics.rim * 0.55f,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = NavShadowTightAmbient,
+                    spotColor = NavShadowTightSpot,
+                )
+                .background(color = NavFace, shape = CircleShape)
+                .border(
+                    width = 0.5.dp,
+                    color = NavShadowTightAmbient,
+                    shape = CircleShape,
+                ),
+        )
+
         // ---- Graphite pill (behind the icons) --------------------------------
         Box(modifier = Modifier.matchParentSize()) {
             Box(
