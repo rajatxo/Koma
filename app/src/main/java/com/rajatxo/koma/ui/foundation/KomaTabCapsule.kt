@@ -58,16 +58,17 @@ import com.rajatxo.koma.R
 
 /*
  * =============================================================================
- *  KomaTabCapsule.kt  —  TELEGRAM-STYLE FLOATING NAV  (white glass / black ink)
+ *  KomaTabCapsule.kt  —  TELEGRAM-STYLE FLOATING NAV  (dark glass / sage accent)
  * =============================================================================
  *  Recreates the interaction language of Telegram's bottom navigation
  *  (floating pill, sliding highlight, icon + label, outline -> filled icon)
  *  from scratch in Jetpack Compose. No Telegram source or assets are used.
  *
  *  LOOK
- *   - Floating capsule, WHITE frosted glass, blurs whatever is behind it.
- *   - Icons and labels are BLACK (active and idle).
- *   - A GREY rounded pill sits behind the selected tab (icon + label).
+ *   - Floating capsule, DARK frosted glass, blurs whatever is behind it.
+ *   - Idle icons and labels are warm white; the selected one turns the sage
+ *     accent colour and sits on an accent-tinted pill.
+ *   - A rounded pill sits behind the selected tab (icon + label).
  *
  *  MOTION (matched to the Telegram screen recording)
  *   - The grey pill SLIDES to the tapped tab on a fast, lightly damped spring
@@ -88,19 +89,22 @@ import com.rajatxo.koma.R
 
 // ----------------------------- tunables --------------------------------------
 
-/** Icon + label colour. Pure black, active and idle. */
-private val NavInk = Color.Black
-private val NavInkIdle = Color.Black
+/** Idle icon + label colour. Warm white, so it reads on the dark glass. */
+private val NavInk = Color(0xFFF4F1E8)
+private val NavInkIdle = NavInk.copy(alpha = 0.72f)
 
-/** Grey pill behind the selected tab. Translucent so it tints any background. */
-private val NavHighlight = Color(0xFF8E8E93).copy(alpha = 0.24f)
+/** Selected icon + label colour — the sage accent, Telegram's "filled" look. */
+private val NavInkActive = Color(0xFFA9C7A4)
 
-/** White glass tint, top -> bottom (alpha keeps the blur visible through it). */
-private val NavGlassTop = Color.White.copy(alpha = 0.78f)
-private val NavGlassBottom = Color.White.copy(alpha = 0.66f)
+/** Pill behind the selected tab, tinted with the same accent. */
+private val NavHighlight = Color(0xFFA9C7A4).copy(alpha = 0.20f)
 
-/** Hairline rim so the white capsule reads on white content. */
-private val NavRim = Color.Black.copy(alpha = 0.07f)
+/** Dark glass tint, top -> bottom (alpha keeps the blur visible through it). */
+private val NavGlassTop = Color.Black.copy(alpha = 0.58f)
+private val NavGlassBottom = Color.Black.copy(alpha = 0.36f)
+
+/** Hairline rim so the capsule reads on the dark canvas. */
+private val NavRim = Color.White.copy(alpha = 0.10f)
 
 /** Background blur radius behind the capsule. */
 private val NavGlassBlur = 24.dp
@@ -110,14 +114,14 @@ private val NavOrder = KomaTab.entries.toList()
 
 // ------------------------------ brushes --------------------------------------
 
-/** Fallback surface when no backdrop blur is available — near-opaque white. */
+/** Fallback surface when no backdrop blur is available — near-opaque dark. */
 private val NavFallbackSurface = Brush.verticalGradient(
-    colors = listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.92f))
+    colors = listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.86f))
 )
 
 /** Soft sheen across the top of the glass. */
 private val NavSurfaceSheen = Brush.verticalGradient(
-    0f to Color.White.copy(alpha = 0.35f),
+    0f to Color.White.copy(alpha = 0.07f),
     0.55f to Color.Transparent,
     1f to Color.Transparent,
 )
@@ -390,7 +394,7 @@ private fun TelegramNavItem(
 
     val outlineRes = fluidTabIcon(tab)
     val filledRes = rememberFilledIcon(tab, outlineRes)
-    val tint = if (isActive) NavInk else NavInkIdle
+    val tint = if (isActive) NavInkActive else NavInkIdle
 
     // Transparent hit target — the glass and grey pill live on the capsule.
     Column(
