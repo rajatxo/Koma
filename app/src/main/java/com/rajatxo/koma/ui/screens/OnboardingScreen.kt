@@ -29,6 +29,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -62,9 +64,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -90,7 +96,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -148,6 +158,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -187,29 +198,24 @@ fun OnboardingScreen(
     onGuest: () -> Unit = {},
     onProfile: (OnboardingProfile) -> Unit = {},
 ) {
-    // 0 = intro + sign-in (one scene), 1 = setup questions, 2 = permissions.
+    // 0 = sign-in, 1 = questions, 2 = good news, 3 = access, 4 = seal
     var page by remember { mutableStateOf(0) }
+    var profile by remember { mutableStateOf<OnboardingProfile?>(null) }
 
-    Crossfade(
-        targetState = page,
-        animationSpec = tween(durationMillis = 500),
-        label = "onboardingPage",
-    ) { current ->
+    Crossfade(targetState = page, animationSpec = tween(500), label = "onboardingPage") { current ->
         when (current) {
-            0 -> AuthFlow(
-                onGoogleIdToken = onGoogleIdToken,
-                onEmailAuth = onEmailAuth,
-                onGuest = onGuest,
-                onFinished = { page = 1 },
-            )
+            0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { page = 1 })
             1 -> SetupPage(
                 onBack = { page = 0 },
-                onFinished = { profile ->
-                    onProfile(profile)
+                onFinished = {
+                    profile = it
+                    onProfile(it)
                     page = 2
                 },
             )
-            else -> PermissionPage(onComplete = onComplete)
+            2 -> profile?.let { GoodNews(it, onNext = { page = 3 }) }
+            3 -> AccessPage(onBack = { page = 2 }, onDone = { page = 4 })
+            else -> KomaSeal(onComplete)
         }
     }
 }
@@ -265,543 +271,6 @@ private fun AuthFlow(
                 onFinished = onFinished,
             )
         }
-    }
-}
-
-
-
-/**
- * PermissionPage — first-run onboarding — Koma's welcome, told the way Lutea tells its name.
- *
- * The page is one continuous reveal, matching Lutea's NameCard choreography:
- *
- *   t=0      wordmark "Koma" blur-reveals (per-char, the [BlurRevealText] mechanic)
- *   ~3.2s    Line 1 — "A quieter place to focus." — reveals, then
- *            smoke-dissolves (blur spreads, scale expands, letters drift apart,
- *            alpha fades, drifts up) exactly like Lutea's S1
- *   ~6.0s    Line 2 — "To sit quietly in the background," — reveals, then
- *            smoke-dissolves the same way
- *   ~8.6s    Line 3 — "I need a few permissions." — reveals and STAYS
- *   ~10.0s   the three permission rows + Continue blur-reveal beneath it
- *
- * Then it is the permission surface: notifications, display over other apps,
- * accessibility. Each row opens the right system screen and state is re-read
- * on resume, so returning from Settings updates the row without a reload.
- *
- * Fitting follows the Koma layout laws: [BoxWithConstraints], sizes as
- * fractions of maxWidth/maxHeight, status + navigation bar padding, edge-to-
- * edge set once in MainActivity (not here). The lower half scrolls so the
- * cards never clip on small screens.
- */
-@Composable
-private fun PermissionPage(onComplete: () -> Unit) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    var notifications by remember { mutableStateOf(notificationsAllowed(context)) }
-    var overlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var accessibility by remember { mutableStateOf(accessibilityEnabled(context)) }
-
-    val notificationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) {
-        notifications = notificationsAllowed(context)
-    }
-
-    // Re-read all three whenever the user returns from a system settings screen.
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                notifications = notificationsAllowed(context)
-                overlay = Settings.canDrawOverlays(context)
-                accessibility = accessibilityEnabled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // ── The reveal choreography flags ───────────────────────────────────────
-    // Each flag flips the next step. Delays mirror Lutea's pacing.
-    var line1Dismissing by remember { mutableStateOf(false) }
-    var line2Shown by remember { mutableStateOf(false) }
-    var line2Dismissing by remember { mutableStateOf(false) }
-    var line3Shown by remember { mutableStateOf(false) }
-    var showCards by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        // Wordmark reveals at t≈150ms (its own delay); give it room, then start the line sequence.
-        delay(3200)             // wordmark + breathing room
-        line1Dismissing = true  // line 1 smoke-dissolves; line 2 reveals under it
-        delay(2800)             // line 2 reveal + its own dissolve
-        line2Shown = true
-        delay(600)
-        line2Dismissing = true  // line 2 dissolves; line 3 reveals
-        delay(2600)
-        line3Shown = true
-        delay(1400)
-        showCards = true        // cards + Continue blur-reveal beneath line 3
-    }
-
-    // ── Line 1 smoke-dissolve (Lutea's S1 exit: 5 concurrent properties) ──
-    val L1_EXIT = 1500
-    val l1Y: Dp by animateDpAsState(
-        targetValue = if (line1Dismissing) (-40).dp else 0.dp,
-        animationSpec = tween(L1_EXIT, easing = LinearOutSlowInEasing),
-        label = "l1_y",
-    )
-    val l1Alpha by animateFloatAsState(
-        targetValue = if (line1Dismissing) 0f else 1f,
-        animationSpec = tween(L1_EXIT, easing = LinearOutSlowInEasing),
-        label = "l1_alpha",
-    )
-    val l1Blur by animateFloatAsState(
-        targetValue = if (line1Dismissing) 1f else 0f,
-        animationSpec = tween(L1_EXIT, easing = LinearOutSlowInEasing),
-        label = "l1_blur",
-    )
-    val l1BlurPx = with(LocalDensity.current) { (32.dp * l1Blur).toPx() }
-    val l1Scale by animateFloatAsState(
-        targetValue = if (line1Dismissing) 1.3f else 1f,
-        animationSpec = tween(L1_EXIT, easing = LinearOutSlowInEasing),
-        label = "l1_scale",
-    )
-    val l1LetterSpacing by animateFloatAsState(
-        targetValue = if (line1Dismissing) 12f else 0f,
-        animationSpec = tween(L1_EXIT, easing = LinearOutSlowInEasing),
-        label = "l1_letterspacing",
-    )
-
-    // ── Line 2 smoke-dissolve (same mechanic, lighter) ──
-    val L2_EXIT = 1300
-    val l2Y: Dp by animateDpAsState(
-        targetValue = if (line2Dismissing) (-40).dp else 0.dp,
-        animationSpec = tween(L2_EXIT, easing = LinearOutSlowInEasing),
-        label = "l2_y",
-    )
-    val l2Alpha by animateFloatAsState(
-        targetValue = if (line2Dismissing) 0f else 1f,
-        animationSpec = tween(L2_EXIT, easing = LinearOutSlowInEasing),
-        label = "l2_alpha",
-    )
-    val l2Blur by animateFloatAsState(
-        targetValue = if (line2Dismissing) 1f else 0f,
-        animationSpec = tween(L2_EXIT, easing = LinearOutSlowInEasing),
-        label = "l2_blur",
-    )
-    val l2BlurPx = with(LocalDensity.current) { (28.dp * l2Blur).toPx() }
-    val l2Scale by animateFloatAsState(
-        targetValue = if (line2Dismissing) 1.25f else 1f,
-        animationSpec = tween(L2_EXIT, easing = LinearOutSlowInEasing),
-        label = "l2_scale",
-    )
-
-    // ── Cards + Continue blur-reveal (Lutea's permission-phase mechanic) ──
-    val cardsBlur by animateFloatAsState(
-        targetValue = if (showCards) 0f else 1f,   // 1=max blur, 0=sharp
-        animationSpec = tween(800, easing = LinearOutSlowInEasing),
-        label = "cards_blur",
-    )
-    val cardsBlurPx = with(LocalDensity.current) { (16.dp * cardsBlur).toPx() }
-    val line3Blur by animateFloatAsState(
-        targetValue = if (line3Shown) 0f else 1f,
-        animationSpec = tween(600, easing = LinearOutSlowInEasing),
-        label = "line3_blur",
-    )
-    val line3BlurPx = with(LocalDensity.current) { (12.dp * line3Blur).toPx() }
-
-    KomaBackground(modifier = Modifier.fillMaxSize()) {
-        val width = maxWidth
-        val height = maxHeight
-        val gutters = width * 0.07f
-        val ready = notifications && overlay && accessibility
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = gutters)
-                .padding(
-                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
-                        height * 0.02f,
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                        height * 0.02f,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // ── Wordmark ──
-            Spacer(Modifier.height(height * 0.025f))
-            BlurRevealText(
-                text = "Koma",
-                modifier = Modifier.clearAndSetSemantics {
-                    contentDescription = "Koma"
-                },
-                color = KomaColors.Cream,
-                fontSize = (width.value * 0.165f).toInt(),
-                fontFamily = CalSansFamily,
-                letterSpacing = -0.5f,
-                maxBlurDp = 14.dp,
-                delayMillis = 150,
-                perCharDurationMillis = 1100,
-                staggerMillis = 130,
-            )
-
-            Spacer(Modifier.height(height * 0.06f))
-
-            // ── The three-line reveal sequence (centered) ──
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(height * 0.16f),
-                contentAlignment = Alignment.Center,
-            ) {
-                // ── Line 1 — reveal instance, then smoke-dissolve instance layered on top ──
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BlurRevealText(
-                        text = "A quieter place to focus.",
-                        color = KomaColors.Cream,
-                        fontSize = (width.value * 0.06f).toInt(),
-                        fontWeight = FontWeight.Normal,
-                        fontFamily = CalSansFamily,
-                        letterSpacing = 0f,
-                        delayMillis = 2200,
-                        perCharDurationMillis = 300,
-                        staggerMillis = 30,
-                        maxBlurDp = 10.dp,
-                        reverse = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(if (line1Dismissing) 0f else 1f),
-                    )
-                    if (line1Dismissing) {
-                        Text(
-                            text = "A quieter place to focus.",
-                            color = KomaColors.Cream,
-                            fontSize = (width.value * 0.06f).sp,
-                            fontWeight = FontWeight.Normal,
-                            fontFamily = CalSansFamily,
-                            letterSpacing = l1LetterSpacing.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(l1Alpha)
-                                .scale(l1Scale)
-                                .offset(y = l1Y)
-                                .graphicsLayer {
-                                    if (l1BlurPx > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                        renderEffect = RenderEffect.createBlurEffect(
-                                            l1BlurPx, l1BlurPx, Shader.TileMode.DECAL,
-                                        ).asComposeRenderEffect()
-                                    }
-                                },
-                        )
-                    }
-                }
-
-                // ── Line 2 — reveal under line 1, then its own smoke-dissolve ──
-                if (line1Dismissing || line2Shown) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset(y = height * 0.075f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BlurRevealText(
-                            text = "To sit quietly in the background,",
-                            color = KomaColors.Cream,
-                            fontSize = (width.value * 0.055f).toInt(),
-                            fontWeight = FontWeight.Normal,
-                            fontFamily = CalSansFamily,
-                            letterSpacing = 0f,
-                            delayMillis = 0,
-                            perCharDurationMillis = 300,
-                            staggerMillis = 30,
-                            maxBlurDp = 10.dp,
-                            reverse = false,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(if (line2Dismissing) 0f else 1f),
-                        )
-                        if (line2Dismissing) {
-                            Text(
-                                text = "To sit quietly in the background,",
-                                color = KomaColors.Cream,
-                                fontSize = (width.value * 0.055f).sp,
-                                fontWeight = FontWeight.Normal,
-                                fontFamily = CalSansFamily,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(l2Alpha)
-                                    .scale(l2Scale)
-                                    .offset(y = l2Y)
-                                    .graphicsLayer {
-                                        if (l2BlurPx > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                            renderEffect = RenderEffect.createBlurEffect(
-                                                l2BlurPx, l2BlurPx, Shader.TileMode.DECAL,
-                                            ).asComposeRenderEffect()
-                                        }
-                                    },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ── Line 3 — reveals and STAYS, then the cards appear beneath it ──
-            // Lower half: scrolls so the cards never clip on small screens.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (line3Shown) {
-                    Text(
-                        text = "I need a few permissions.",
-                        color = KomaColors.Cream,
-                        fontSize = (width.value * 0.062f).sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = CalSansFamily,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                if (line3BlurPx > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    renderEffect = RenderEffect.createBlurEffect(
-                                        line3BlurPx, line3BlurPx, Shader.TileMode.DECAL,
-                                    ).asComposeRenderEffect()
-                                }
-                            },
-                    )
-                    Spacer(Modifier.height(height * 0.015f))
-                }
-
-                AnimatedVisibility(
-                    visible = showCards,
-                    enter = fadeIn(tween(600)) +
-                        slideInVertically(
-                            initialOffsetY = { it / 4 },
-                            animationSpec = tween(600),
-                        ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            if (cardsBlurPx > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                renderEffect = RenderEffect.createBlurEffect(
-                                    cardsBlurPx, cardsBlurPx, Shader.TileMode.DECAL,
-                                ).asComposeRenderEffect()
-                            }
-                        },
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = "Three permissions let Koma sit quietly in the background. Nothing leaves your phone.",
-                            color = KomaColors.Muted,
-                            fontSize = (width.value * 0.033f).sp,
-                            lineHeight = (width.value * 0.051f).sp,
-                            fontFamily = CalSansFamily,
-                            fontWeight = FontWeight.Light,
-                            textAlign = TextAlign.Center,
-                        )
-
-                        Spacer(Modifier.height(height * 0.028f))
-
-                        Column(verticalArrangement = Arrangement.spacedBy(height * 0.013f)) {
-                            PermissionRow(
-                                icon = R.drawable.ic_bell,
-                                title = "Notifications",
-                                description = "Gentle reminders when a focus session ends.",
-                                granted = notifications,
-                                width = width,
-                                onGrant = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        notifications = notificationsAllowed(context)
-                                    }
-                                },
-                            )
-                            PermissionRow(
-                                icon = R.drawable.ic_overlay,
-                                title = "Display over other apps",
-                                description = "Lets Koma rest above the apps that distract you.",
-                                granted = overlay,
-                                width = width,
-                                onGrant = { openOverlaySettings(context) },
-                            )
-                            PermissionRow(
-                                icon = R.drawable.ic_accessibility,
-                                title = "Accessibility",
-                                description = "Lets Koma notice when you open an app you chose to pause.",
-                                granted = accessibility,
-                                width = width,
-                                onGrant = {
-                                    runCatching {
-                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                    }
-                                },
-                            )
-                        }
-
-                        Spacer(Modifier.height(height * 0.024f))
-
-                        // ── Continue ──
-                        ContinuePill(
-                            enabled = ready,
-                            width = width,
-                            onClick = onComplete,
-                        )
-
-                        Spacer(Modifier.height(height * 0.014f))
-
-                        Text(
-                            text = "You can change these anytime in Settings.",
-                            color = KomaColors.Muted.copy(alpha = 0.7f),
-                            fontSize = (width.value * 0.028f).sp,
-                            fontFamily = CalSansFamily,
-                            fontWeight = FontWeight.Light,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-// Permission surface — rows + Continue, unchanged logic, Koma styling kept.
-// ────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun PermissionRow(
-    @DrawableRes icon: Int,
-    title: String,
-    description: String,
-    granted: Boolean,
-    width: Dp,
-    onGrant: () -> Unit,
-) {
-    val shape = RoundedCornerShape(width * 0.055f)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (granted) KomaColors.Sage.copy(alpha = 0.07f) else KomaColors.Card)
-            .border(
-                width = 1.dp,
-                color = if (granted) KomaColors.Sage.copy(alpha = 0.28f) else KomaColors.Line,
-                shape = shape,
-            )
-            .clickable(
-                enabled = !granted,
-                role = Role.Button,
-                onClick = onGrant,
-            )
-            .padding(horizontal = width * 0.04f, vertical = width * 0.038f),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width * 0.095f)
-                .clip(CircleShape)
-                .background(
-                    if (granted) KomaColors.Sage.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.05f)
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = null,
-                tint = if (granted) KomaColors.Sage else KomaColors.Cream.copy(alpha = 0.8f),
-                modifier = Modifier.size(width * 0.048f),
-            )
-        }
-
-        Spacer(Modifier.width(width * 0.035f))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = KomaColors.Cream,
-                fontSize = (width.value * 0.038f).sp,
-                fontFamily = CalSansFamily,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(width * 0.007f))
-            Text(
-                text = description,
-                color = KomaColors.Muted,
-                fontSize = (width.value * 0.030f).sp,
-                lineHeight = (width.value * 0.043f).sp,
-                fontFamily = CalSansFamily,
-                fontWeight = FontWeight.Light,
-            )
-        }
-
-        Spacer(Modifier.width(width * 0.025f))
-
-        if (granted) {
-            Icon(
-                painter = painterResource(R.drawable.ic_check),
-                contentDescription = "Granted",
-                tint = KomaColors.Sage,
-                modifier = Modifier.size(width * 0.045f),
-            )
-        } else {
-            Text(
-                text = "Set up",
-                color = KomaColors.Sage,
-                fontSize = (width.value * 0.030f).sp,
-                fontFamily = CalSansFamily,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-/** The Continue pill — gentle press scale, sage-tinted when ready. */
-@Composable
-private fun ContinuePill(
-    enabled: Boolean,
-    width: Dp,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = if (pressed && enabled) 0.98f else 1f
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(width * 0.13f)
-            .scale(scale)
-            .clip(CircleShape)
-            .background(if (enabled) KomaColors.Cream else KomaColors.CardRaised)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "Continue",
-            color = if (enabled) KomaColors.Ink else KomaColors.Muted,
-            fontSize = (width.value * 0.042f).sp,
-            fontFamily = CalSansFamily,
-            fontWeight = FontWeight.Medium,
-        )
     }
 }
 
@@ -2545,5 +2014,431 @@ private fun YearsRoller(target: Int, play: Boolean, unit: Dp) {
                 },
             )
         }
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Good news → access → seal
+// ────────────────────────────────────────────────────────────────────────────
+
+private const val CUT = 0.30f // the goal every "good news" number is based on
+
+private fun clockText(hours: Float): String {
+    val m = (hours * 60).roundToInt()
+    return if (m < 60) "${m}m" else "${m / 60}h ${m % 60}m"
+}
+
+@Composable
+private fun GoodNews(profile: OnboardingProfile, onNext: () -> Unit) {
+    val view = LocalView.current
+    val hours = profile.screenTimeHours
+    val days = (hours * 365f / 24f * CUT).roundToInt().coerceAtLeast(1)
+    val years = (hours / WAKING_HOURS * (LIFESPAN - profile.age).coerceAtLeast(1) * CUT)
+        .roundToInt().coerceAtLeast(1)
+    val gain = if (years == 1) "1 year" else "$years years"
+    val who = if (profile.name.isBlank()) "" else "${profile.name},\n"
+    val headline = "${who}Koma can help you\nwin back $gain"
+
+    var phase by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        delay(400)
+        phase = 1
+        delay(revealMs("The good news…") + 700L)
+        phase = 2
+        delay(revealMs(headline) + 300L)
+        phase = 3
+        view.buzz(Haptic.Soft)
+        delay(1400)
+        phase = 4
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
+        val unit = minOf(maxWidth, maxHeight * 0.46f)
+        val height = maxHeight
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+        // The opener sits alone in the centre, then makes way for the summary.
+        BlurInOut(visible = phase == 1, modifier = Modifier.align(Alignment.Center), keepComposed = false) {
+            RevealText("The good news…", fontSize = (unit.value * T_ASK).sp)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = unit * 0.065f)
+                .padding(top = height * 0.11f, bottom = bottom + height * 0.025f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            ) {
+                RevealText(
+                    text = headline,
+                    start = phase >= 2,
+                    highlight = gain,
+                    fontSize = (unit.value * 0.068f).sp,
+                    lineHeight = (unit.value * 0.09f).sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(height * 0.055f))
+                Benefit(
+                    phase >= 3, 0, unit, Icons.Filled.Lock, "A lighter day",
+                    "Trim 30% and your daily screen time goes from about " +
+                        "${clockText(hours)} to ${clockText(hours * (1 - CUT))}.",
+                )
+                Benefit(
+                    phase >= 3, 250, unit, Icons.Filled.Favorite, "Room for what you picked",
+                    "More space for ${
+                        if (profile.goal.isBlank() || profile.goal == "Something else") "what matters to you"
+                        else profile.goal.lowercase()
+                    }, with fewer pulls on your attention.",
+                )
+                Benefit(
+                    phase >= 3, 500, unit, Icons.Filled.DateRange,
+                    "About $days ${if (days == 1) "day" else "days"} a year",
+                    "That is time in full 24-hour days, handed back to you.",
+                )
+            }
+
+            BlurInOut(visible = phase >= 4, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Estimates, if you cut screen time by 30%.\nShall we shake on it?",
+                        color = IntroDim,
+                        fontFamily = CalSansFamily,
+                        fontSize = (unit.value * 0.037f).sp,
+                        lineHeight = (unit.value * 0.055f).sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(unit * 0.055f))
+                    AuthPill(
+                        label = "🤝  I'm in",
+                        width = unit,
+                        primary = true,
+                        enabled = true,
+                        loading = false,
+                        dimmed = false,
+                        onClick = {
+                            view.buzz(Haptic.Strong)
+                            onNext()
+                        },
+                        heightFactor = 0.14f,
+                        fontFactor = 0.044f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Benefit(
+    visible: Boolean,
+    delayMillis: Int,
+    unit: Dp,
+    icon: ImageVector,
+    title: String,
+    body: String,
+) {
+    BlurInOut(visible = visible, delayMillis = delayMillis, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = unit * 0.065f)) {
+            Icon(
+                icon, null, tint = KomaColors.Sage,
+                modifier = Modifier.padding(top = unit * 0.025f).size(unit * 0.065f),
+            )
+            Spacer(Modifier.width(unit * 0.045f))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title, color = Color.White, fontFamily = CalSansFamily,
+                    fontWeight = FontWeight.Bold, fontSize = (unit.value * 0.043f).sp,
+                )
+                Spacer(Modifier.height(unit * 0.015f))
+                Text(
+                    body, color = IntroDim, fontFamily = CalSansFamily,
+                    fontSize = (unit.value * 0.037f).sp, lineHeight = (unit.value * 0.054f).sp,
+                )
+            }
+        }
+    }
+}
+
+/** "Almost there": one permission card at a time, accessibility last. */
+@Composable
+private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val view = LocalView.current
+
+    var notify by remember { mutableStateOf(notificationsAllowed(context)) }
+    var overlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var access by remember { mutableStateOf(accessibilityEnabled(context)) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var explain by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notify = notificationsAllowed(context)
+        asked = true
+    }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notify = notificationsAllowed(context)
+                overlay = Settings.canDrawOverlays(context)
+                access = accessibilityEnabled(context)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    BackHandler { if (explain) explain = false else onBack() }
+
+    val title = "Almost there…"
+    val body = "To step in when a distracting app\nopens, and to keep running\n" +
+        "smoothly, Koma needs a little\naccess from you."
+    LaunchedEffect(Unit) {
+        delay(revealMs(title) + revealMs(body) + 900L)
+        ready = true
+    }
+    val done = notify && overlay && access
+    LaunchedEffect(done, ready) {
+        if (done && ready) {
+            view.buzz(Haptic.Strong)
+            delay(600)
+            onDone()
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
+        val unit = minOf(maxWidth, maxHeight * 0.46f)
+        val height = maxHeight
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = unit * 0.065f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(height * 0.17f))
+            RevealText(title, fontSize = (unit.value * T_ASK).sp, delayMillis = 300)
+            RevealText(
+                text = body,
+                fontSize = (unit.value * 0.065f).sp,
+                lineHeight = (unit.value * 0.09f).sp,
+                delayMillis = 300 + revealMs(title),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(height * 0.075f))
+
+            BlurInOut(visible = ready && !done, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
+                Crossfade(
+                    targetState = when {
+                        !notify -> 0
+                        !overlay -> 1
+                        else -> 2
+                    },
+                    label = "accessCard",
+                ) { which ->
+                    when (which) {
+                        0 -> AccessCard(
+                            unit, R.drawable.ic_bell, "Notifications",
+                            "So you know when a focus session ends.",
+                        ) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !asked) {
+                                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                // Already refused once, or older Android: go to settings.
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    )
+                                }
+                            }
+                        }
+                        1 -> AccessCard(
+                            unit, R.drawable.ic_overlay, "Display over apps",
+                            "So Koma can show its pause screen.",
+                        ) { openOverlaySettings(context) }
+                        else -> AccessCard(
+                            unit, R.drawable.ic_accessibility, "Accessibility",
+                            "Needed to notice when a paused app opens.",
+                        ) { explain = true }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = explain, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .pointerInput(Unit) { detectTapGestures { explain = false } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = unit * 0.065f)
+                        .fillMaxWidth()
+                        .heightIn(max = height * 0.8f)
+                        .clip(RoundedCornerShape(unit * 0.08f))
+                        .background(IntroButton)
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .verticalScroll(rememberScrollState())
+                        .padding(unit * 0.065f),
+                ) {
+                    Text(
+                        "Why does Koma ask this?", color = Color.White, fontFamily = CalSansFamily,
+                        fontSize = (unit.value * 0.055f).sp,
+                    )
+                    Spacer(Modifier.height(unit * 0.035f))
+                    Text(
+                        "Koma uses Android's Accessibility service to see which app is on " +
+                            "screen, so it can pause the ones you choose.\n\n" +
+                            "Koma will not:\n•  read what you type or what is inside your apps\n" +
+                            "•  send your app activity off your phone",
+                        color = Color(0xFFBDBDBD), fontFamily = CalSansFamily,
+                        fontSize = (unit.value * 0.036f).sp, lineHeight = (unit.value * 0.054f).sp,
+                    )
+                    Spacer(Modifier.height(unit * 0.04f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        DialogAction("Not now", unit, IntroDim) { explain = false }
+                        DialogAction("Agree and continue", unit, KomaColors.Sage) {
+                            explain = false
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccessCard(
+    unit: Dp,
+    @DrawableRes icon: Int,
+    title: String,
+    body: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(unit * 0.085f))
+            .background(IntroButton)
+            .clickable(role = Role.Switch, onClick = onClick)
+            .padding(horizontal = unit * 0.055f, vertical = unit * 0.06f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size(unit * 0.065f))
+        Spacer(Modifier.width(unit * 0.045f))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontFamily = CalSansFamily, fontSize = (unit.value * 0.043f).sp)
+            Spacer(Modifier.height(unit * 0.01f))
+            Text(
+                body, color = IntroDim, fontFamily = CalSansFamily,
+                fontSize = (unit.value * 0.037f).sp, lineHeight = (unit.value * 0.052f).sp,
+            )
+        }
+        Spacer(Modifier.width(unit * 0.035f))
+        Switch(checked = false, onCheckedChange = { onClick() })
+    }
+}
+
+@Composable
+private fun DialogAction(label: String, unit: Dp, color: Color, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = color,
+        fontFamily = CalSansFamily,
+        fontSize = (unit.value * 0.04f).sp,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = unit * 0.035f, vertical = unit * 0.035f),
+    )
+}
+
+/** Koma's closing seal: leaves grow around the mark, the ring of words fades in. */
+@Composable
+private fun KomaSeal(onDone: () -> Unit) {
+    val view = LocalView.current
+    val done by rememberUpdatedState(onDone)
+    val grow = remember { Animatable(0f) }
+    val words = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(300)
+        grow.animateTo(1f, tween(1400, easing = FastOutSlowInEasing))
+        words.animateTo(1f, tween(800))
+        view.buzz(Haptic.Strong)
+        delay(2000)
+        done()
+    }
+    BackHandler { } // short moment, nothing to go back to
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        val seal = minOf(maxWidth * 0.68f, maxHeight * 0.4f)
+        Canvas(Modifier.size(seal)) {
+            val r = size.minDimension / 2
+            // Thin ring that draws itself.
+            drawArc(
+                color = Color.White, startAngle = -90f, sweepAngle = 360f * grow.value,
+                useCenter = false, topLeft = Offset(r * 0.52f, r * 0.52f),
+                size = Size(r * 0.96f, r * 0.96f), style = Stroke(r * 0.015f),
+            )
+            // Two leaf branches climbing from the bottom.
+            val shown = (grow.value * 11).toInt()
+            for (side in listOf(-1f, 1f)) {
+                for (i in 0 until shown) {
+                    rotate(degrees = side * (12f + i * 13.5f) + 180f) {
+                        for (tilt in listOf(-24f, 24f)) {
+                            val pivot = Offset(center.x, center.y - r * 0.63f)
+                            rotate(degrees = side * 55f + tilt, pivot = pivot) {
+                                drawOval(
+                                    Color.White,
+                                    topLeft = Offset(pivot.x - r * 0.022f, pivot.y - r * 0.1f),
+                                    size = Size(r * 0.044f, r * 0.11f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            // Circular lettering.
+            val canvas = drawContext.canvas.nativeCanvas
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                alpha = (255 * words.value).toInt()
+                textSize = r * 0.11f
+                typeface = android.graphics.Typeface.create(
+                    android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD,
+                )
+                textAlign = android.graphics.Paint.Align.CENTER
+                letterSpacing = 0.18f
+            }
+            fun arc(text: String, radius: Float, start: Float, sweep: Float) {
+                val path = android.graphics.Path().apply {
+                    addArc(
+                        center.x - radius, center.y - radius,
+                        center.x + radius, center.y + radius, start, sweep,
+                    )
+                }
+                canvas.drawTextOnPath(text, path, 0f, 0f, paint)
+            }
+            arc("KEEP WHAT MATTERS", r * 0.84f, 180f, 180f)       // top, clockwise
+            arc("• A QUIETER MIND •", r * 0.91f, 180f, -180f)     // bottom, upright
+        }
+        Image(
+            painterResource(R.drawable.koma_mark), "Koma",
+            Modifier.size(seal * 0.34f).graphicsLayer { alpha = grow.value },
+        )
     }
 }
