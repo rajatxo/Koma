@@ -952,10 +952,10 @@ private fun IntroPage(
         )
 
         // ── The mark: mid-screen -> top ──
-        val splashTop = height * 0.33f
-        val splashLogo = width * 0.36f
+        val splashTop = height * 0.34f
+        val splashLogo = width * 0.31f
         val splashGap = height * 0.018f
-        val finalSize = width * 0.24f
+        val finalSize = width * 0.22f
         val finalTop = height * 0.159f - finalSize / 2
         val logoSize = lerp(splashLogo, finalSize, p)
         val logoTop = lerp(splashTop, finalTop, p)
@@ -965,7 +965,9 @@ private fun IntroPage(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = logoTop)
-                .size(logoSize),
+                .size(logoSize)
+                // one full turn on the way up, eased by the same spring as the flight
+                .graphicsLayer { rotationZ = 360f * p },
         )
 
         // ── The wordmark: blur-reveals per character, then blurs away as the mark flies up ──
@@ -981,10 +983,10 @@ private fun IntroPage(
                 color = Color.White,
                 fontSize = (width.value * 0.105f).toInt(),
                 fontWeight = FontWeight.SemiBold,
-                delayMillis = 250,
-                perCharDurationMillis = 900,
-                staggerMillis = 160,
-                maxBlurDp = 14.dp,
+                delayMillis = 200,
+                perCharDurationMillis = 300,
+                staggerMillis = 30,
+                maxBlurDp = 10.dp,
                 fillWidth = false,
             )
         }
@@ -1077,10 +1079,10 @@ private fun IntroPage(
                     horizontalArrangement = Arrangement.spacedBy(width * 0.03f, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IntroAction("Yes, sign in", width, textDelayMillis = 250, enabled = !signIn) {
+                    IntroAction("Yes, sign in", width, enabled = !signIn) {
                         showSignIn(isNew = false)
                     }
-                    IntroAction("I'm new to Koma", width, textDelayMillis = 400, enabled = !signIn) {
+                    IntroAction("I'm new to Koma", width, enabled = !signIn) {
                         showSignIn(isNew = true)
                     }
                 }
@@ -1262,7 +1264,6 @@ private fun IntroPage(
 private fun IntroAction(
     label: String,
     screenWidth: Dp,
-    textDelayMillis: Int = 0,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -1281,15 +1282,12 @@ private fun IntroAction(
                 vertical = screenWidth * 0.032f,
             ),
     ) {
-        BlurRevealText(
+        Text(
             text = label,
             color = Color.White,
-            fontSize = (screenWidth.value * 0.043f).toInt(),
-            delayMillis = textDelayMillis,
-            perCharDurationMillis = 300,
-            staggerMillis = 30,
-            maxBlurDp = 8.dp,
-            fillWidth = false,
+            fontSize = (screenWidth.value * 0.043f).sp,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
