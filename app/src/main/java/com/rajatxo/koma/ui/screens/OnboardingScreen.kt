@@ -1175,7 +1175,7 @@ private fun AuthField(
     password: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val fontSize = (width.value * 0.04f).sp
+    val fontSize = (width.value * 0.047f).sp
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1258,6 +1258,17 @@ private const val STEP_SCREEN = 4
 private const val STEP_REVIEW = 5
 private const val STEP_FINALE = 6
 
+/** Reveal cadence shared by every line on the setup pages. */
+private const val REVEAL_CHAR = 420        // ms for one letter to settle
+private const val READ_PAUSE = 650         // quiet time after a line before the next one
+private const val LINE_START = 450         // ms before the first line on a page
+private const val ANSWER_START = 350       // ms before an answer reveals in its slot
+private const val ANSWER_DIM = 1500        // ms an answer stays bright before it settles
+
+/** Long sentences reveal a little quicker per letter so they never drag. */
+private fun revealStagger(len: Int) = if (len > 70) 15 else 30
+private fun revealMs(text: String) = (text.length - 1).coerceAtLeast(0) * revealStagger(text.length) + REVEAL_CHAR
+
 private const val MIN_AGE = 10
 private const val MAX_AGE = 99
 private const val LIFESPAN = 80
@@ -1322,9 +1333,27 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var locked by remember { mutableStateOf(false) }
+    var furthest by remember { mutableStateOf(step) }
+
+    val nameLine1 = "Let's tune things to you."
+    val nameLine2 = "What should I call you?"
+    val goalLine1 = "I'll ask a few easy questions first. Don't worry about getting them perfect, " +
+        "I'll set things up based on your answers."
+    val goalLine2 = "Where do you want to put your energy?"
+    val ageLine = "How old are you?"
+    val roleLine = "What fills most of your days?"
+    val screenLine = "On a normal day, how long are you on your phone? A guess is fine."
 
     val cleanName = name.trim()
+    // Each page waits for the answer above it to finish revealing.
+    val greeting = "Lovely to meet you, $cleanName."
+    fun replyMs(reply: String) = ANSWER_START + revealMs(reply) + READ_PAUSE
+    val goalStart = replyMs(greeting)
+    val ageStart = replyMs(goal)
+    val roleStart = replyMs("$age")
+    val screenStart = replyMs(role)
     val screenOption = SCREEN_OPTIONS.getOrNull(screenIndex)
+    val reviewStart = replyMs(screenOption?.label.orEmpty())
     val canGoBack = step in STEP_GOAL..STEP_SCREEN
 
     BackHandler(enabled = canGoBack) { step -= 1 }
@@ -1338,6 +1367,7 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
         scope.launch {
             delay(380)
             step += 1
+            furthest = maxOf(furthest, step)
             locked = false
         }
     }
@@ -1375,7 +1405,7 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
         val progress = remember { Animatable(0f) }
         LaunchedEffect(step) {
             if (step == STEP_REVIEW) {
-                delay(1000)
+                delay((reviewStart + revealMs("Putting your answers together…") + READ_PAUSE).toLong())
                 progress.animateTo(1f, tween(3200, easing = FastOutSlowInEasing))
                 delay(250)
                 reviewDone = true
@@ -1415,29 +1445,41 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
 
             val gap = height * 0.034f
 
+            // Only the answer that just landed stays above the current question;
+            // everything older collapses and fades away under the mark.
             // ── 1. Name ──
-            StackLine(
-                text = "Hi, I'm Koma. Let's tune things to you.",
-                width = width,
-                latest = true,
-                dimAfterMillis = 1900,
-                instant = firstStep > STEP_NAME,
-            )
-            StackLine(
-                text = "What should I call you?",
-                width = width,
-                latest = step == STEP_NAME,
-                delayMillis = 1300,
-                instant = firstStep > STEP_NAME,
-                modifier = Modifier.padding(top = gap),
-            )
+            StepLines(visible = step == STEP_NAME) {
+                StackLine(
+                    text = nameLine1,
+                    width = width,
+                    latest = true,
+                    dimAfterMillis = 2600,
+                    delayMillis = LINE_START,
+                    instant = firstStep > STEP_NAME,
+                    fontSize = (width.value * 0.062f).sp,
+                    lineHeight = (width.value * 0.082f).sp,
+                )
+                StackLine(
+                    text = nameLine2,
+                    width = width,
+                    latest = step == STEP_NAME,
+                    delayMillis = LINE_START + revealMs(nameLine1) + READ_PAUSE,
+                    instant = firstStep > STEP_NAME,
+                    modifier = Modifier.padding(top = gap),
+                    fontSize = (width.value * 0.075f).sp,
+                    lineHeight = (width.value * 0.094f).sp,
+                )
+            }
             StepSlot(
                 active = step == STEP_NAME,
                 answered = step > STEP_NAME,
-                answer = "Lovely to meet you, $cleanName.",
+                answer = greeting,
                 width = width,
                 gap = gap,
-                widgetDelay = 2900,
+                widgetDelay = LINE_START + revealMs(nameLine1) + READ_PAUSE +
+                    revealMs(nameLine2) + READ_PAUSE,
+                visible = step <= STEP_NAME + 1,
+                remembered = step < furthest,
             ) {
                 NameEntry(
                     name = name,
@@ -1448,133 +1490,143 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
             }
 
             // ── 2. Goal ──
-            if (step >= STEP_GOAL) {
+            StepLines(visible = step == STEP_GOAL) {
                 StackLine(
-                    text = "Four quick questions. There are no wrong answers.",
+                    text = goalLine1,
                     width = width,
                     latest = true,
-                    dimAfterMillis = 2000,
-                    delayMillis = 1100,
+                    delayMillis = goalStart,
                     instant = firstStep > STEP_GOAL,
                     modifier = Modifier.padding(top = gap * 1.3f),
                 )
                 StackLine(
-                    text = "What do you want Koma to help with most?",
+                    text = goalLine2,
                     width = width,
                     latest = step == STEP_GOAL,
-                    delayMillis = 2600,
+                    delayMillis = goalStart + revealMs(goalLine1) + READ_PAUSE,
                     instant = firstStep > STEP_GOAL,
                     modifier = Modifier.padding(top = gap),
                 )
-                StepSlot(
-                    active = step == STEP_GOAL,
-                    answered = step > STEP_GOAL,
-                    answer = goal,
+            }
+            StepSlot(
+                active = step == STEP_GOAL,
+                answered = step > STEP_GOAL,
+                answer = goal,
+                width = width,
+                gap = gap,
+                widgetDelay = goalStart + revealMs(goalLine1) + READ_PAUSE +
+                    revealMs(goalLine2) + READ_PAUSE,
+                visible = step <= STEP_GOAL + 1,
+                remembered = step < furthest,
+            ) {
+                ChipGroup(
+                    options = GOALS,
+                    selected = goal,
                     width = width,
-                    gap = gap,
-                    widgetDelay = 4300,
-                ) {
-                    ChipGroup(
-                        options = GOALS,
-                        selected = goal,
-                        width = width,
-                        onPick = { picked -> choose { goal = picked } },
-                    )
-                }
+                    onPick = { picked -> choose { goal = picked } },
+                )
             }
 
             // ── 3. Age ──
-            if (step >= STEP_AGE) {
+            StepLines(visible = step == STEP_AGE) {
                 StackLine(
-                    text = "How old are you?",
+                    text = ageLine,
                     width = width,
                     latest = step == STEP_AGE,
-                    delayMillis = 1000,
+                    delayMillis = ageStart,
                     instant = firstStep > STEP_AGE,
                     modifier = Modifier.padding(top = gap * 1.3f),
                 )
-                StepSlot(
-                    active = step == STEP_AGE,
-                    answered = step > STEP_AGE,
-                    answer = "$age",
+            }
+            StepSlot(
+                active = step == STEP_AGE,
+                answered = step > STEP_AGE,
+                answer = "$age",
+                width = width,
+                gap = gap,
+                widgetDelay = ageStart + revealMs(ageLine) + READ_PAUSE,
+                visible = step <= STEP_AGE + 1,
+                remembered = step < furthest,
+            ) {
+                AgeEntry(
+                    age = age,
+                    onAge = { age = it },
                     width = width,
-                    gap = gap,
-                    widgetDelay = 1900,
-                ) {
-                    AgeEntry(
-                        age = age,
-                        onAge = { age = it },
-                        width = width,
-                        onDone = { choose { } },
-                    )
-                }
+                    onDone = { choose { } },
+                )
             }
 
             // ── 4. What fills your days ──
-            if (step >= STEP_ROLE) {
+            StepLines(visible = step == STEP_ROLE) {
                 StackLine(
-                    text = "What fills most of your days?",
+                    text = roleLine,
                     width = width,
                     latest = step == STEP_ROLE,
-                    delayMillis = 1000,
+                    delayMillis = roleStart,
                     instant = firstStep > STEP_ROLE,
                     modifier = Modifier.padding(top = gap * 1.3f),
                 )
-                StepSlot(
-                    active = step == STEP_ROLE,
-                    answered = step > STEP_ROLE,
-                    answer = role,
+            }
+            StepSlot(
+                active = step == STEP_ROLE,
+                answered = step > STEP_ROLE,
+                answer = role,
+                width = width,
+                gap = gap,
+                widgetDelay = roleStart + revealMs(roleLine) + READ_PAUSE,
+                visible = step <= STEP_ROLE + 1,
+                remembered = step < furthest,
+            ) {
+                ChipGroup(
+                    options = ROLES,
+                    selected = role,
                     width = width,
-                    gap = gap,
-                    widgetDelay = 2200,
-                ) {
-                    ChipGroup(
-                        options = ROLES,
-                        selected = role,
-                        width = width,
-                        onPick = { picked -> choose { role = picked } },
-                    )
-                }
+                    onPick = { picked -> choose { role = picked } },
+                )
             }
 
             // ── 5. Screen time ──
-            if (step >= STEP_SCREEN) {
+            StepLines(visible = step == STEP_SCREEN) {
                 StackLine(
-                    text = "On a normal day, how long are you on your phone? A guess is fine.",
+                    text = screenLine,
                     width = width,
                     latest = step == STEP_SCREEN,
-                    delayMillis = 1000,
+                    delayMillis = screenStart,
                     instant = firstStep > STEP_SCREEN,
                     modifier = Modifier.padding(top = gap * 1.3f),
                 )
-                StepSlot(
-                    active = step == STEP_SCREEN,
-                    answered = step > STEP_SCREEN,
-                    answer = screenOption?.label.orEmpty(),
+            }
+            StepSlot(
+                active = step == STEP_SCREEN,
+                answered = step > STEP_SCREEN,
+                answer = screenOption?.label.orEmpty(),
+                width = width,
+                gap = gap,
+                widgetDelay = screenStart + revealMs(screenLine) + READ_PAUSE,
+                visible = step <= STEP_SCREEN + 1,
+                remembered = step < furthest,
+            ) {
+                ChipGroup(
+                    options = SCREEN_OPTIONS.map { it.label },
+                    selected = screenOption?.label.orEmpty(),
                     width = width,
-                    gap = gap,
-                    widgetDelay = 3600,
-                ) {
-                    ChipGroup(
-                        options = SCREEN_OPTIONS.map { it.label },
-                        selected = screenOption?.label.orEmpty(),
-                        width = width,
-                        onPick = { picked ->
-                            choose { screenIndex = SCREEN_OPTIONS.indexOfFirst { it.label == picked } }
-                        },
-                    )
-                }
+                    onPick = { picked ->
+                        choose { screenIndex = SCREEN_OPTIONS.indexOfFirst { it.label == picked } }
+                    },
+                )
             }
 
             // ── 6. Review ──
-            if (step >= STEP_REVIEW) {
+            StepLines(visible = step == STEP_REVIEW) {
                 StackLine(
                     text = "Putting your answers together…",
                     width = width,
                     latest = !reviewDone,
-                    delayMillis = 800,
+                    delayMillis = reviewStart,
                     modifier = Modifier.padding(top = gap * 1.3f),
                 )
+            }
+            if (step >= STEP_REVIEW) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1583,7 +1635,7 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
                 ) {
                     BlurInOut(
                         visible = !reviewDone,
-                        delayMillis = 600,
+                        delayMillis = reviewStart + revealMs("Putting your answers together…") + READ_PAUSE,
                         keepComposed = false,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1678,6 +1730,8 @@ private fun StackLine(
     dimAfterMillis: Int? = null,
     instant: Boolean = false,
     color: Color = Color.White,
+    fontSize: TextUnit = (width.value * 0.056f).sp,
+    lineHeight: TextUnit = (width.value * 0.078f).sp,
 ) {
     var timedOut by remember { mutableStateOf(false) }
     LaunchedEffect(dimAfterMillis) {
@@ -1693,8 +1747,8 @@ private fun StackLine(
     )
     RevealText(
         text = text,
-        fontSize = (width.value * 0.05f).sp,
-        lineHeight = (width.value * 0.07f).sp,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
         delayMillis = delayMillis,
         instant = instant,
         color = color,
@@ -1702,6 +1756,12 @@ private fun StackLine(
             .fillMaxWidth()
             .graphicsLayer { alpha = level },
     )
+}
+
+/** The lines of the page that is open. Past pages leave the layout entirely. */
+@Composable
+private fun StepLines(visible: Boolean, content: @Composable () -> Unit) {
+    if (visible) content()
 }
 
 /**
@@ -1717,15 +1777,16 @@ private fun StepSlot(
     width: Dp,
     gap: Dp,
     widgetDelay: Int,
+    visible: Boolean = true,
+    remembered: Boolean = false,
     widget: @Composable () -> Unit,
 ) {
+    if (!visible) return
     // The answer glows for a moment, then settles back like the lines above it.
     var settled by remember { mutableStateOf(false) }
-    var visited by remember { mutableStateOf(false) }
     LaunchedEffect(answered) {
         if (answered) {
-            visited = true
-            delay(1500)
+            delay(ANSWER_DIM.toLong())
             settled = true
         } else {
             settled = false
@@ -1742,7 +1803,7 @@ private fun StepSlot(
     ) {
         BlurInOut(
             visible = active,
-            delayMillis = if (visited) 500 else widgetDelay,
+            delayMillis = if (remembered) 500 else widgetDelay,
             keepComposed = false,
             modifier = Modifier
                 .fillMaxWidth()
@@ -1753,10 +1814,10 @@ private fun StepSlot(
         if (answered) {
             RevealText(
                 text = answer,
-                fontSize = (width.value * 0.05f).sp,
-                lineHeight = (width.value * 0.07f).sp,
+                fontSize = (width.value * 0.056f).sp,
+                lineHeight = (width.value * 0.078f).sp,
                 color = KomaColors.Sage,
-                delayMillis = 350,
+                delayMillis = ANSWER_START,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = gap)
@@ -1787,8 +1848,8 @@ private fun RevealText(
     lineHeight: TextUnit = TextUnit.Unspecified,
     maxBlur: Dp = 10.dp,
 ) {
-    val staggerMs = 26
-    val charMs = 360
+    val staggerMs = revealStagger(text.length)
+    val charMs = REVEAL_CHAR
     val total = ((text.length - 1).coerceAtLeast(0) * staggerMs + charMs).toFloat()
     val clock = remember(text) { Animatable(if (instant) total else 0f) }
     LaunchedEffect(text, start) {
@@ -2027,13 +2088,13 @@ private fun AnswerChip(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = width * 0.045f, vertical = width * 0.026f),
+            .padding(horizontal = width * 0.05f, vertical = width * 0.031f),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = if (selected) Color.Black else Color.White,
-            fontSize = (width.value * 0.036f).sp,
+            fontSize = (width.value * 0.04f).sp,
             fontFamily = CalSansFamily,
             fontWeight = FontWeight.Medium,
         )
@@ -2047,7 +2108,7 @@ private fun ReviewBar(progress: () -> Float, width: Dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(width * 0.012f)
+            .height(width * 0.022f)
             .clip(shape)
             .background(Color.White.copy(alpha = 0.1f)),
     ) {
@@ -2114,8 +2175,8 @@ private fun SetupFinale(
         ) {
             RevealText(
                 text = "Two things to show you. A hard one first, then a hopeful one.",
-                fontSize = (width.value * 0.05f).sp,
-                lineHeight = (width.value * 0.07f).sp,
+                fontSize = (width.value * 0.056f).sp,
+                lineHeight = (width.value * 0.078f).sp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -2127,8 +2188,8 @@ private fun SetupFinale(
                 .padding(top = height * 0.17f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val line = (width.value * 0.05f).sp
-            val leading = (width.value * 0.07f).sp
+            val line = (width.value * 0.057f).sp
+            val leading = (width.value * 0.079f).sp
 
             RevealText(
                 text = "The hard part: at this pace you'll spend about $days full days on your phone this year.",
@@ -2186,7 +2247,7 @@ private fun SetupFinale(
                     text = "An estimate from your answers, an $LIFESPAN-year lifespan and " +
                         "${WAKING_HOURS.roundToInt()} waking hours a day.",
                     color = IntroDim,
-                    fontSize = (width.value * 0.03f).sp,
+                    fontSize = (width.value * 0.034f).sp,
                     fontFamily = CalSansFamily,
                     textAlign = TextAlign.Center,
                 )
