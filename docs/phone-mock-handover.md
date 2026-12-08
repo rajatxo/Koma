@@ -1,120 +1,132 @@
-# Phone mock — handover
+# Prompt — realistic phone mock for an Android onboarding screen
 
-One job: make the phone drawn inside Koma's "How it works" onboarding screen look like a
-real phone, not grey blocks. Three states of the same phone: home screen, social feed,
-and the same feed with a Koma nudge on top. It sits on a black page and is about 55% of
-the screen height.
-
-You do not need the rest of the app. Everything you must keep is below.
+Copy everything below the line into the other Claude, and attach the screenshots.
 
 ---
 
-## Environment
+I am building the onboarding for an Android app called **Koma** (Jetpack Compose, Kotlin).
+One screen shows a phone, and I want that phone to look real. Right now it is drawn with
+grey blocks and circles and it looks like a wireframe. Rewrite just that phone mock.
 
-- Kotlin + Jetpack Compose only, Compose BOM 2025.06.00, minSdk 29, compileSdk 36.
-- No new dependencies, no Lottie, no SVG/vector assets, no remote images.
-- Dark UI. The page behind the phone is pure black.
-- Any text must use `fontFamily = CalSansFamily` (defined in the app theme).
-- Draw with `Canvas`/`drawWithContent`/layout primitives. `RenderEffect`/blur is allowed
-  only behind `Build.VERSION.SDK_INT >= Build.VERSION_CODES.S`.
-- Sizes are fractions of the `unit: Dp` value passed in (≈ one third of screen width),
-  never fixed dp, so it scales from a small phone to a tablet.
-- The Koma logo asset is `R.drawable.koma_mark` (tri-comma mark, white on transparent).
+You cannot see my project, so everything you need is in this message. Write plain Kotlin +
+Jetpack Compose, one file, and I will paste it into my app.
 
-## Palette already in the app
+## What the screen is
 
-```kotlin
-KomaColors.Sage   // 0xFFB9F6D8-ish mint accent, use sparingly
-IntroButton       // Color(0xFF1E1E1E)  — cards / pill background
-IntroDim          // Color(0xFF8A8A8A)  — secondary text
-Color.Black
-```
+A black full-screen page. A title sits at the top ("How it works" + a sentence), then the
+phone fills the middle ~55% of the screen, then a small "Tap to continue" hint. The page
+has three steps, and the same phone shows a different state in each:
 
-## Data you get
+1. **Home** — the person's Android home screen. Their most-used apps sit in a 4-column grid
+   as real icons. The number-one app is the one the sentence talks about: it is full colour,
+   slightly lifted, ringed in the app's mint/sage accent. **Every other icon stays in the
+   grid but is faded** (about 35% alpha, slightly desaturated) so the eye lands on the first.
+2. **Feed** — that same number-one app is now open. Its real icon and name in a top bar, its
+   real accent colour, a media/thumbnail card, title and handle lines, engagement chips, a
+   caption block. It must read as that actual app at a glance (the example in my screenshots
+   is MeeTube, a real installed YouTube client).
+3. **Nudge** — the same feed, dimmed, with a Koma heads-up notification floating on top:
+   the Koma tri-comma mark, "Look up for a second • now", and "You have had 43m of MeeTube
+   today. Stretch, sip some water?" using the app's real name and real minutes from the data.
 
-Real apps from the phone's usage stats, already sorted by time used. Icons are real
-`ImageBitmap`s already drawn at 144 px. MeeTube, Chrome, Claude are real installed apps —
-never hardcode a name, always use `label` and `icon` from this list.
+Every step is the *same* phone in the *same* place; only the screen content changes.
+
+## The data you get at runtime
+
+The app already reads Android usage stats and passes this list, sorted by time used, with
+real launcher icons. Do not invent app names, brands or icons — always use these values.
 
 ```kotlin
 private data class AppUse(
-    val pkg: String,
-    val label: String,      // e.g. "MeeTube", "Chrome"
-    val icon: ImageBitmap,  // real launcher icon
-    val todayMin: Int,      // minutes used today, 0 if unused
-    val weekMs: Long,       // foreground time this week
+    val pkg: String,        // package name, unique key
+    val label: String,      // e.g. "MeeTube", "Chrome", "Claude"
+    val icon: ImageBitmap,  // real launcher icon, already 144x144
+    val todayMin: Int,      // minutes used today, 0 = not opened today
+    val weekMs: Long,       // foreground milliseconds this week
 )
 ```
 
-## The API to keep (exact — the call site is written against it)
+The list can be empty, or have one item, or eight. Handle all three without crashing:
+show the frame and the grid layout even when there is no icon to draw.
+
+## The exact API to keep
+
+I call it from my page like this, and I am not changing the call:
 
 ```kotlin
 @Composable
 fun PhoneMock(
-    apps: List<AppUse>,          // up to 8, sorted by usage
-    focus: AppUse?,              // the app the sentence above the phone is about
-    scene: Int,                  // 1 = home, 2 = feed, 3 = feed + nudge
-    unit: Dp,
-    wallpaper: ImageBitmap? = null, // optional real wallpaper; default: charcoal screen, soft sage glow
-    modifier: Modifier = Modifier,  // parent gives fillMaxSize; draw the phone inside
+    apps: List<AppUse>,              // up to 8, sorted, real icons
+    focus: AppUse?,                  // the app the sentence is about, may be null
+    scene: Int,                      // 1 = home, 2 = feed, 3 = feed + nudge
+    unit: Dp,                        // ~ 1/3 of screen width; every size derives from it
+    wallpaper: ImageBitmap? = null,  // I may pass the phone's real wallpaper; may be null
+    modifier: Modifier = Modifier,
 )
 ```
 
-Everything else in the file is private helpers. Do not rename `AppUse`, do not change the
-signature, do not add required parameters. Optional ones with defaults are fine.
+Rules for the signature: do not rename `AppUse`, do not add required parameters, do not add
+another file, do not change the package line: `com.rajatxo.koma.ui.screens`. Private helper
+composables/functions in the same file are welcome.
 
-## What each scene must show
+## Environment and limits
 
-**Scene 1 — home.** A believable Android home screen: device bezel, punch-hole camera,
-status bar (time, wifi/signal/battery), app grid (4 columns), dock, gesture pill. The grid
-shows the real icons from `apps` (top 8, no invented names, no blank circles): the `focus`
-app — the person's most-used app — sits in the first slot at full colour, slightly lifted
-and ringed in sage, as if just tapped. Every other icon stays in place but is faded to
-~35% alpha (and a touch desaturated), so the eye lands on number one. A soft sage arrow
-may hint at the tap.
+- Kotlin + Jetpack Compose, Compose BOM **2025.06.00**, Kotlin 2.x, minSdk **29**, compileSdk 36.
+- Compose Material 3 and `androidx.compose.material.icons` **core** are available. Core icons
+  include: `Home`, `Search`, `Person`, `PlayArrow`, `Star`, `ThumbUp`, `Favorite`, `Lock`,
+  `Email`, `DateRange`, `Close`, `Menu`, `MoreVert`, `Settings`, `Share`, `Add`, `Check`.
+  Anything outside that set must be drawn with `Canvas` instead.
+- No new dependencies. No Coil, no Lottie, no SVG, no vector XML, no remote images,
+  no `painterResource` except `R.drawable.koma_mark` (my existing white tri-comma logo).
+- `Modifier.blur` / `RenderEffect` only behind `Build.VERSION.SDK_INT >= Build.VERSION_CODES.S`;
+  below that fall back to removing the effect.
+- Every `Text` must set `fontFamily = CalSansFamily` (my theme font). Sizes in `sp` derived
+  from `unit.value * fraction`, never fixed.
+- The page behind is pure black. The phone is the only lit object.
+- No tap handlers inside the mock: the whole page is the tap target. Animations are fine
+  (a nudge sliding in, the highlighted icon easing up), but they must be internal.
 
-**Scene 2 — feed.** The `focus` app opened: its real icon + `label` in a top bar, its real
-chrome and accent colour (these are installed apps, e.g. MeeTube), a media card (thumbnail
-block), title/handle lines, a row of engagement chips, and a caption block — enough
-structure that it reads as that app at a glance. Short textual hints are fine (the app
-label, generic counts); do not invent real people's names.
-The page behind is dimmed, as if the phone is the only thing lit.
-
-**Scene 3 — nudge.** Same feed, now with a Koma heads-up notification over it: the tri-comma
-mark, "Look up for a second • now", and one line using the real number, e.g.
-"You have had 43m of MeeTube today. Stretch, sip some water?". Frosted/dark glass card,
-rounded corners, soft drop shadow, slide-in. The feed behind should look slightly blurred
-or dimmed so the card reads first.
-
-## Realism checklist
-
-- Bezel: outer dark rim, inner screen with its own corner radius and a 1 px highlight along
-  the top edge; side buttons can be suggested outside the rim.
-- Punch-hole camera, status bar with plausible glyphs, bottom gesture pill.
-- A subtle screen gradient/glare, and a faint glow under the phone so it sits in the scene
-  rather than floating as a rectangle.
-- Real app icons only; generic blocks only where no icon exists.
-- Nothing may overflow the frame: clip the screen content, never the bezel shadow.
-
-## What to return
-
-One Kotlin file containing `PhoneMock` with the signature above plus its private helpers.
-Keep the package line as `com.rajatxo.koma.ui.screens`. No other file, no build changes.
-
-## Where it sits (target call site)
+## Colours already in my app
 
 ```kotlin
-// Between the title and the "Tap to continue" hint.
+val KomaSage  = Color(0xFFB9F6D8)   // mint accent, use sparingly
+val IntroButton = Color(0xFF1E1E1E) // dark card / pill
+val IntroDim  = Color(0xFF8A8A8A)   // secondary text
+```
+
+## How it is used on the page
+
+```kotlin
 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.07f)) {
-    PhoneMock(apps, focus, scene, unit)
+    PhoneMock(apps = apps, focus = topApp, scene = scene, unit = unit)
 }
 ```
 
-The phone should fill that box's height, keep a phone aspect ratio (≈ 9:19.5), and be
-centred horizontally. No tap handling inside the mock — the whole page is the tap target.
+So: fill that box's height, keep a phone aspect ratio (~9:19.5), centre it horizontally,
+and let the bezel/shadow fit inside. Do not assume a fixed height.
 
-## Reference to look at
+## Realism checklist
 
-Attach with this brief: a screenshot of a real Android home screen (theirs), a screenshot of
-the feed app they actually use (e.g. MeeTube), and the three current onboarding screenshots.
-Match the device proportions and the status bar of the real screenshots, not a stock mockup.
+- Outer bezel: dark rim, inner screen with its own corner radius, a 1px top highlight,
+  suggested side buttons, a soft glow/shadow under the phone so it sits in the scene.
+- Punch-hole front camera, a believable status bar (time like 6:44, wifi/signal/battery
+  glyphs), a bottom gesture pill.
+- Screen content clipped by the screen's rounded rect (icons must not spill over the bezel).
+- Real app icons only, masked to their circle/rounded-square shape; no blank grey circles.
+- Scene 2/3: the feed must look like the *actual* app in my screenshots (dark video app
+  chrome, its accent colour), not a generic list of grey boxes.
+- The nudge card: dark frosted glass, generous corner radius, soft drop shadow, laid over a
+  dimmed feed, with the tri-comma mark on the left.
+- It must look right at 360dp width and on a tall 20:9 phone, and must not overflow when
+  the available height is short.
+
+## What to return
+
+Exactly one Kotlin file (`.kt`): `PhoneMock` with the signature above plus its private
+helpers, ready to paste. At the end, list anything you changed or assumed in 3 lines.
+
+## What I will attach
+
+- Three screenshots of the current onboarding page (home grid, feed, nudge).
+- One screenshot of my real Android home screen.
+- One screenshot of the feed app (MeeTube) so you can copy its real chrome and accent.
