@@ -55,6 +55,9 @@ fun BlurRevealText(
     letterSpacing: Float = 0f,
     textAlign: TextAlign = TextAlign.Center,
     reverse: Boolean = false,
+    /** When false the row wraps its content instead of filling the width —
+     *  for labels inside wrap-content parents (pills, buttons). */
+    fillWidth: Boolean = true,
 ) {
     var started by remember(text, reverse) { mutableStateOf(false) }
     LaunchedEffect(text, reverse) {
@@ -84,7 +87,7 @@ fun BlurRevealText(
 
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .wrapContentSize(align = Alignment.Center)
             .graphicsLayer {
                 if (started && currentBlurPx > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
