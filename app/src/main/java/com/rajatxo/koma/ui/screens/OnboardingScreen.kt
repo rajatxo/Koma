@@ -4,8 +4,11 @@ import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.NotificationManager
 import android.content.Context
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
 import android.content.Intent
 import android.graphics.RenderEffect
+import android.graphics.Bitmap
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
@@ -31,6 +34,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +70,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
@@ -76,11 +82,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -93,9 +101,12 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -157,9 +168,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
@@ -170,6 +183,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -198,27 +213,48 @@ fun OnboardingScreen(
     onGuest: () -> Unit = {},
     onProfile: (OnboardingProfile) -> Unit = {},
 ) {
-    // 0 = sign-in, 1 = questions, 2 = good news, 3 = access, 4 = seal
+    // 0 sign-in, 1 questions, 2 good news, 3 apps, 4 how it works, 5 summary, 6 access, 7 seal, 8 preview end
     var page by remember { mutableStateOf(0) }
     var profile by remember { mutableStateOf<OnboardingProfile?>(null) }
+    val removed = remember { mutableStateOf(listOf<String>()) }
+    val context = LocalContext.current
+    val saved = rememberSaveableStateHolder()
+    val report by produceState<UsageReport?>(null, profile) {
+        value = withContext(Dispatchers.IO) { loadUsage(context) }
+    }
+    val topApp = report?.apps?.firstOrNull { it.pkg !in removed.value }
 
     Crossfade(targetState = page, animationSpec = tween(500), label = "onboardingPage") { current ->
-        when (current) {
-            0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { page = 1 })
-            1 -> SetupPage(
-                onBack = { page = 0 },
-                onFinished = {
-                    profile = it
-                    onProfile(it)
-                    page = 2
-                },
-            )
-            2 -> profile?.let { GoodNews(it, onNext = { page = 3 }) }
-            3 -> AccessPage(onBack = { page = 2 }, onDone = { page = 4 })
-            else -> KomaSeal(onComplete)
+        saved.SaveableStateProvider(current) {
+            val p = profile
+            when {
+                current == 0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { page = 1 })
+                current == 1 || p == null -> SetupPage(
+                    onBack = { page = 0 },
+                    onFinished = { profile = it; onProfile(it); page = 2 },
+                )
+                current == 2 -> NewsPage(p, onBack = { page = 1 }, onNext = { page = 3 })
+                current == 3 -> AppsPage(
+                    report?.apps, removed.value, onRemove = { removed.value = removed.value + it },
+                    onBack = { page = 2 }, onNext = { page = 4 },
+                )
+                current == 4 -> HowPage(topApp, onBack = { page = 3 }, onNext = { page = 5 })
+                current == 5 -> GoodNews(p, onBack = { page = 4 }, onNext = { page = 6 })
+                current == 6 -> AccessPage(onBack = { page = 5 }, onDone = { page = 7 })
+                current == 7 -> Box {
+                    KomaSeal { if (PREVIEW_ONLY) page = 8 else onComplete() }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = { page = 5 })
+                    }
+                }
+                else -> PreviewEnd(onBack = { page = 5 }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; removed.value = emptyList(); page = 0 })
+            }
         }
     }
 }
+
+/** true while building onboarding: onComplete() is never called. Set false before release. */
+private const val PREVIEW_ONLY = true
 
 /**
  * The intro scene with the email page layered on top of it. The intro stays
@@ -862,6 +898,12 @@ private fun SetupPage(
     // Lines from steps before this one were restored (rotation etc.), so they skip their reveal.
     val firstStep = remember { step }
     var reviewDone by remember { mutableStateOf(false) }
+    var usageSettled by rememberSaveable { mutableStateOf(false) }
+    var usage by remember { mutableStateOf<UsageReport?>(null) }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        if (usageSettled) usage = withContext(Dispatchers.IO) { loadUsage(context) }
+    }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val view = LocalView.current
@@ -911,7 +953,11 @@ private fun SetupPage(
     val roleAsk = "What fills most of\nyour days?"
     val screenAsk = "On a normal day, how long\nare you on your phone?\nA guess is fine."
     val reviewAsk = "Putting your answers\ntogether…"
-    val reviewClosing = "Thanks, $cleanName.\nI know where to start."
+    val reviewClosing = usage?.let {
+        "You guessed ${screenOption?.label.orEmpty()}.\nYour phone shows about\n" +
+            "${clockText(it.dailyHours)} a day, mostly\non ${it.apps.first().label}."
+    } ?: "Thanks, $cleanName.\nI know where to start."
+    val closingNow by rememberUpdatedState(reviewClosing)
 
     // ── Timeline (ms after each page appears) ──
     val carryStart = 700                       // the answer reveals while the page scrolls up
@@ -1002,16 +1048,18 @@ private fun SetupPage(
 
         // ── Review: bar fills, the closing line shows, then the finale takes over ──
         val progress = remember { Animatable(0f) }
-        LaunchedEffect(step) {
-            if (step == STEP_REVIEW) {
-                delay(t5Bar.toLong())
+        LaunchedEffect(step, usageSettled) {
+            if (step == STEP_REVIEW && usageSettled) {
+                usage = withContext(Dispatchers.IO) { loadUsage(context) }
+                delay(revealMs(reviewAsk) + 700L)
                 progress.animateTo(1f, tween(3600, easing = FastOutSlowInEasing))
                 delay(300)
                 reviewDone = true
-                delay(revealMs(reviewClosing) + 1900L)
+                delay(revealMs(closingNow) + 2600L)
                 step = STEP_FINALE
             } else if (step < STEP_REVIEW) {
                 reviewDone = false
+                usageSettled = false
                 progress.snapTo(0f)
             }
         }
@@ -1244,7 +1292,12 @@ private fun SetupPage(
             }
 
             // ── Page 6 · review ──
-            if (step >= STEP_REVIEW) {
+            if (step >= STEP_REVIEW && !usageSettled) {
+                BlurInOut(visible = true, delayMillis = t5Ask, keepComposed = false, modifier = Modifier.padding(top = gap)) {
+                    UsageGate(unit) { usageSettled = true }
+                }
+            }
+            if (step >= STEP_REVIEW && usageSettled) {
                 Beat(
                     text = reviewAsk,
                     unit = unit,
@@ -1252,7 +1305,7 @@ private fun SetupPage(
                     ownStep = STEP_REVIEW,
                     lastStep = STEP_REVIEW,
                     sizeFactor = T_ASK,
-                    delayMillis = t5Ask,
+                    delayMillis = 200,
                     modifier = Modifier.padding(top = gap),
                 )
                 Box(
@@ -1263,7 +1316,7 @@ private fun SetupPage(
                 ) {
                     BlurInOut(
                         visible = !reviewDone,
-                        delayMillis = (t5Bar - 300).coerceAtLeast(0),
+                        delayMillis = revealMs(reviewAsk),
                         keepComposed = false,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1317,7 +1370,7 @@ private fun SetupPage(
 
         // ── Finale ──
         if (inFinale) {
-            val hours = screenOption?.hours ?: 4.5f
+            val hours = usage?.dailyHours?.takeIf { it > 0.25f } ?: screenOption?.hours ?: 4.5f
             val days = (hours * 365f / 24f).roundToInt().coerceAtLeast(1)
             val years = (hours / WAKING_HOURS * (LIFESPAN - age).coerceAtLeast(1))
                 .roundToInt()
@@ -1922,7 +1975,7 @@ private fun SetupFinale(
                     modifier = Modifier.padding(top = height * 0.02f),
                 ) {
                     Text(
-                        text = "An estimate from your answers, an $LIFESPAN-year lifespan and " +
+                        text = "An estimate from your answers and usage, an $LIFESPAN-year lifespan and " +
                             "${WAKING_HOURS.roundToInt()} waking hours a day.",
                         color = IntroDim,
                         fontFamily = CalSansFamily,
@@ -2029,7 +2082,8 @@ private fun clockText(hours: Float): String {
 }
 
 @Composable
-private fun GoodNews(profile: OnboardingProfile, onNext: () -> Unit) {
+private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () -> Unit) {
+    BackHandler(onBack = onBack)
     val view = LocalView.current
     val hours = profile.screenTimeHours
     val days = (hours * 365f / 24f * CUT).roundToInt().coerceAtLeast(1)
@@ -2042,8 +2096,6 @@ private fun GoodNews(profile: OnboardingProfile, onNext: () -> Unit) {
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         delay(400)
-        phase = 1
-        delay(revealMs("The good news…") + 700L)
         phase = 2
         delay(revealMs(headline) + 300L)
         phase = 3
@@ -2057,16 +2109,11 @@ private fun GoodNews(profile: OnboardingProfile, onNext: () -> Unit) {
         val height = maxHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-        // The opener sits alone in the centre, then makes way for the summary.
-        BlurInOut(visible = phase == 1, modifier = Modifier.align(Alignment.Center), keepComposed = false) {
-            RevealText("The good news…", fontSize = (unit.value * T_ASK).sp)
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = unit * 0.065f)
-                .padding(top = height * 0.11f, bottom = bottom + height * 0.025f),
+                .padding(top = height * 0.13f, bottom = bottom + height * 0.025f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -2128,6 +2175,7 @@ private fun GoodNews(profile: OnboardingProfile, onNext: () -> Unit) {
                 }
             }
         }
+        BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
     }
 }
 
@@ -2269,6 +2317,8 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
                 }
             }
         }
+
+        BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
 
         AnimatedVisibility(visible = explain, enter = fadeIn(), exit = fadeOut()) {
             Box(
@@ -2440,5 +2490,312 @@ private fun KomaSeal(onDone: () -> Unit) {
             painterResource(R.drawable.koma_mark), "Koma",
             Modifier.size(seal * 0.34f).graphicsLayer { alpha = grow.value },
         )
+    }
+}
+
+// ── Usage data ──────────────────────────────────────────────────────────────
+// Needs PACKAGE_USAGE_STATS and a launcher <queries> entry in AndroidManifest.xml.
+
+private data class AppUse(val pkg: String, val label: String, val icon: ImageBitmap, val todayMin: Int, val weekMs: Long)
+private data class UsageReport(val dailyHours: Float, val apps: List<AppUse>)
+
+private fun usageAllowed(context: Context): Boolean = runCatching {
+    val ops = context.getSystemService(AppOpsManager::class.java)
+    val uid = android.os.Process.myUid()
+    val op = AppOpsManager.OPSTR_GET_USAGE_STATS
+    @Suppress("DEPRECATION")
+    val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ops.unsafeCheckOpNoThrow(op, uid, context.packageName)
+    else ops.checkOpNoThrow(op, uid, context.packageName)
+    mode == AppOpsManager.MODE_ALLOWED
+}.getOrDefault(false)
+
+/** Reads the last 7 days of foreground time. Call off the main thread. Data stays on the phone. */
+private fun loadUsage(context: Context): UsageReport? = runCatching {
+    if (!usageAllowed(context)) return@runCatching null
+    val pm = context.packageManager
+    val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+    val now = System.currentTimeMillis()
+    val midnight = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
+    }.timeInMillis
+    val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(now - 7 * 86_400_000L, now)
+    val event = android.app.usage.UsageEvents.Event()
+    val open = HashMap<String, Long>()
+    val week = HashMap<String, Long>()
+    val today = HashMap<String, Long>()
+    var first = now
+    while (events.getNextEvent(event)) {
+        first = minOf(first, event.timeStamp)
+        val pkg = event.packageName
+        if (event.eventType == 1) open[pkg] = event.timeStamp          // came to front
+        else if (event.eventType == 2) open.remove(pkg)?.let { from ->  // left front
+            week[pkg] = (week[pkg] ?: 0L) + event.timeStamp - from
+            today[pkg] = (today[pkg] ?: 0L) + (event.timeStamp - maxOf(from, midnight)).coerceAtLeast(0L)
+        }
+    }
+    val real = week.filterKeys { it != home && it != context.packageName && pm.getLaunchIntentForPackage(it) != null }
+    if (real.isEmpty()) return@runCatching null
+    val days = ((now - first) / 86_400_000f).coerceAtLeast(1f)
+    val apps = real.entries.sortedByDescending { it.value }.take(8).map { (pkg, ms) ->
+        val info = pm.getApplicationInfo(pkg, 0)
+        val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
+        pm.getApplicationIcon(info).apply { setBounds(0, 0, 144, 144) }.draw(android.graphics.Canvas(bitmap))
+        AppUse(pkg, pm.getApplicationLabel(info).toString(), bitmap.asImageBitmap(), ((today[pkg] ?: 0L) / 60_000).toInt(), ms)
+    }
+    UsageReport(real.values.sum() / days / 3_600_000f, apps)
+}.getOrNull()
+
+/** The usage access ask on the review step. [onSettled] fires once granted or skipped. */
+@Composable
+private fun UsageGate(unit: Dp, onSettled: () -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val settled by rememberUpdatedState(onSettled)
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME && usageAllowed(context)) settled()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            "For an honest report, let me peek at your screen time. It is read on this phone.",
+            color = Color.White, fontFamily = CalSansFamily, textAlign = TextAlign.Center,
+            fontSize = (unit.value * T_SMALL).sp, lineHeight = (unit.value * T_SMALL * 1.3f).sp,
+        )
+        Spacer(Modifier.height(unit * 0.06f))
+        AccessCard(unit, R.drawable.ic_overlay, "Usage access", "Shows which apps take your time.") {
+            runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        }
+        Spacer(Modifier.height(unit * 0.02f))
+        DialogAction("Skip for now", unit, IntroDim) { settled() }
+    }
+}
+
+// ── Shared page frame with back arrow ───────────────────────────────────────
+
+@Composable
+private fun Stage(onBack: () -> Unit, content: @Composable (unit: Dp, height: Dp) -> Unit) {
+    BackHandler(onBack = onBack)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
+        val unit = minOf(maxWidth, maxHeight * 0.46f)
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val height = maxHeight
+        Box(Modifier.fillMaxSize().padding(bottom = bottom + height * 0.02f)) { content(unit, height) }
+        BackArrow(maxWidth, maxHeight, alpha = { 1f }, modifier = Modifier.align(Alignment.TopStart), onClick = onBack)
+    }
+}
+
+@Composable
+private fun NextPill(unit: Dp, label: String = "Continue", onClick: () -> Unit) {
+    AuthPill(
+        label = label, width = unit, primary = true, enabled = true, loading = false, dimmed = false,
+        onClick = onClick, heightFactor = 0.14f, fontFactor = 0.044f,
+    )
+}
+
+@Composable
+private fun Words(text: String, size: Float, color: Color = Color.White, modifier: Modifier = Modifier) {
+    Text(
+        text, modifier = modifier, color = color, fontFamily = CalSansFamily, textAlign = TextAlign.Center,
+        fontSize = size.sp, lineHeight = (size * 1.3f).sp,
+    )
+}
+
+private fun yearsBack(p: OnboardingProfile): Int =
+    (p.screenTimeHours / WAKING_HOURS * (LIFESPAN - p.age).coerceAtLeast(1) * CUT).roundToInt().coerceAtLeast(1)
+
+// ── Good news ───────────────────────────────────────────────────────────────
+
+@Composable
+private fun NewsPage(profile: OnboardingProfile, onBack: () -> Unit, onNext: () -> Unit) = Stage(onBack) { unit, height ->
+    var phase by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { delay(300); phase = 1; delay(2200); phase = 2; delay(3800); phase = 3 }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = unit * 0.08f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(height * 0.15f))
+        RevealText("Now the bright side. With Koma\nyou could take back", fontSize = (unit.value * 0.056f).sp,
+            lineHeight = (unit.value * 0.073f).sp, start = phase >= 1)
+        Spacer(Modifier.height(height * 0.03f))
+        BlurInOut(visible = phase >= 2) { YearsRoller(yearsBack(profile), phase >= 2, unit * 1.35f) }
+        Spacer(Modifier.height(height * 0.03f))
+        RevealText("of waking life from the scroll,\nand spend it on the things\nyou keep meaning to do.",
+            fontSize = (unit.value * 0.056f).sp, lineHeight = (unit.value * 0.073f).sp, start = phase >= 3)
+        Spacer(Modifier.weight(1f))
+        BlurInOut(visible = phase >= 3, delayMillis = 1500, keepComposed = false) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Words("An estimate, assuming you trim screen time by 30%.", unit.value * 0.034f, IntroDim)
+                Spacer(Modifier.height(unit * 0.07f))
+                NextPill(unit, onClick = onNext)
+            }
+        }
+    }
+}
+
+// ── Most used apps ──────────────────────────────────────────────────────────
+
+@Composable
+private fun AppsPage(
+    apps: List<AppUse>?, removed: List<String>, onRemove: (String) -> Unit,
+    onBack: () -> Unit, onNext: () -> Unit,
+) = Stage(onBack) { unit, height ->
+    val shown = apps.orEmpty().filter { it.pkg !in removed }
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(height * 0.13f))
+        Words("These apps take up\nmost of your time", unit.value * 0.056f)
+        Spacer(Modifier.height(height * 0.04f))
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.045f)
+                .clip(RoundedCornerShape(unit * 0.07f)).background(IntroButton),
+        ) {
+            if (shown.isEmpty()) item {
+                Words(
+                    if (apps == null) "Turn on usage access on the earlier step to see your apps here."
+                    else "Nothing left on the list.",
+                    unit.value * 0.04f, IntroDim, Modifier.fillMaxWidth().padding(unit * 0.08f),
+                )
+            }
+            items(shown, key = { it.pkg }) { app ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = unit * 0.055f, vertical = unit * 0.045f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(app.icon, null, Modifier.size(unit * 0.09f).clip(CircleShape))
+                    Spacer(Modifier.width(unit * 0.065f))
+                    Column(Modifier.weight(1f)) {
+                        Text(app.label, color = Color.White, fontFamily = CalSansFamily, fontSize = (unit.value * 0.044f).sp, maxLines = 1)
+                        Text(
+                            if (app.todayMin > 0) "${clockText(app.todayMin / 60f)} today" else "Not used today",
+                            color = IntroDim, fontFamily = CalSansFamily, fontSize = (unit.value * 0.033f).sp,
+                        )
+                    }
+                    Box(
+                        Modifier.size(unit * 0.09f).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
+                            .clickable(role = Role.Button) { onRemove(app.pkg) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Close, "Remove ${app.label}", tint = Color.White, modifier = Modifier.size(unit * 0.045f)) }
+                }
+            }
+        }
+        Spacer(Modifier.height(unit * 0.035f))
+        Words("${shown.size} ${if (shown.size == 1) "app" else "apps"} selected", unit.value * 0.038f, IntroDim)
+        Spacer(Modifier.height(unit * 0.035f))
+        NextPill(unit, onClick = onNext)
+    }
+}
+
+// ── How it works ────────────────────────────────────────────────────────────
+
+@Composable
+private fun HowPage(app: AppUse?, onBack: () -> Unit, onNext: () -> Unit) {
+    var scene by rememberSaveable { mutableStateOf(0) }
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onNext() }
+    val name = app?.label ?: "a favourite app"
+    LaunchedEffect(scene) { if (scene == 0) { delay(2200); scene = 1 } }
+
+    Stage({ if (scene > 1) scene -= 1 else onBack() }) { unit, height ->
+        Column(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                detectTapGestures {
+                    if (scene in 1..3) scene += 1
+                    if (scene == 4) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed(context)) {
+                            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else onNext()
+                    }
+                }
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(height * 0.15f))
+            Words(if (scene == 0) "" else "How it works", unit.value * 0.038f, IntroDim)
+            Spacer(Modifier.height(height * 0.015f))
+            val title = when (scene) {
+                0 -> "This is Koma\nin action."
+                1 -> "Almost on autopilot,\nyou open $name."
+                2 -> "The feed starts to\npull you in. Only\nthis time…"
+                3 -> "Koma taps your\nshoulder before the\nscroll takes over."
+                else -> "Let Koma send these\nnudges? You can mute\nthem whenever you like."
+            }
+            Box(Modifier.fillMaxWidth().height(height * 0.19f).padding(horizontal = unit * 0.06f), Alignment.TopCenter) {
+                key(scene) { RevealText(title, fontSize = (unit.value * 0.068f).sp, lineHeight = (unit.value * 0.09f).sp) }
+            }
+            Spacer(Modifier.height(height * 0.025f))
+            if (scene in 1..3) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.07f)) {
+                    PhoneMock(feed = scene > 1, app = app, unit = unit)
+                    if (scene == 3) BlurInOut(visible = true, delayMillis = 500, modifier = Modifier.padding(top = unit * 0.3f)) {
+                        Row(
+                            Modifier.padding(horizontal = unit * 0.055f).clip(RoundedCornerShape(unit * 0.08f))
+                                .background(Color(0xFF252525)).padding(unit * 0.055f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(painterResource(R.drawable.koma_mark), null, Modifier.size(unit * 0.08f))
+                            Spacer(Modifier.width(unit * 0.045f))
+                            Text(
+                                "Look up for a second  •  now\n" + (app?.let {
+                                    "You have had ${clockText(it.todayMin / 60f)} of ${it.label} today. Stretch, sip some water?"
+                                } ?: "You have been scrolling a while. Stretch, sip some water?"),
+                                color = Color.White, fontFamily = CalSansFamily,
+                                fontSize = (unit.value * 0.036f).sp, lineHeight = (unit.value * 0.052f).sp,
+                            )
+                        }
+                    }
+                }
+                Words("Tap to continue", unit.value * 0.038f, IntroDim)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneMock(feed: Boolean, app: AppUse?, unit: Dp) {
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            fun block(x: Float, y: Float, bw: Float, bh: Float, color: Color = Color(0xFF333333), r: Float = bh / 2) =
+                drawRoundRect(color, Offset(x * w, y * w), Size(bw * w, bh * w), CornerRadius(r * w))
+            block(0f, 0f, 1f, 2f, Color(0xFF212223), 0.14f)
+            block(0.035f, 0.035f, 0.93f, 2f, Color(0xFF131313), 0.11f)
+            block(0.455f, 0.07f, 0.09f, 0.09f)
+            if (feed) {
+                block(0.07f, 0.2f, 0.2f, 0.075f)
+                block(0.75f, 0.2f, 0.075f, 0.075f); block(0.86f, 0.2f, 0.075f, 0.075f)
+                block(0.035f, 0.31f, 0.93f, 0.2f, r = 0f)
+                for (i in 0..2) block(0.07f + i * 0.14f, 0.54f, 0.065f, 0.065f)
+                block(0.07f, 0.63f, 0.86f, 0.035f)
+                block(0.07f, 0.74f, 0.08f, 0.08f); block(0.17f, 0.75f, 0.2f, 0.03f); block(0.17f, 0.795f, 0.27f, 0.028f)
+                block(0.035f, 0.87f, 0.93f, 0.7f, r = 0f)
+            } else {
+                for (row in 0..2) for (col in 0..3) {
+                    if (row == 0 && col == 0 && app != null) continue
+                    block(0.095f + col * 0.214f, 0.26f + row * 0.214f, 0.165f, 0.165f)
+                }
+                val sage = KomaColors.Sage
+                val stroke = w * 0.012f
+                val curve = Path().apply { moveTo(w * 0.37f, w * 0.68f); quadraticTo(w * 0.38f, w * 0.48f, w * 0.27f, w * 0.38f) }
+                drawPath(curve, sage, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawLine(sage, Offset(w * 0.27f, w * 0.38f), Offset(w * 0.33f, w * 0.375f), stroke, StrokeCap.Round)
+                drawLine(sage, Offset(w * 0.27f, w * 0.38f), Offset(w * 0.28f, w * 0.44f), stroke, StrokeCap.Round)
+            }
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), size.height * 0.55f, size.height))
+        }
+        if (!feed && app != null) BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Image(app.icon, app.label, Modifier.offset(maxWidth * 0.09f, maxWidth * 0.255f).size(maxWidth * 0.175f))
+        }
+    }
+}
+
+/** Holding page while onboarding is being built, so the real home screen is never opened. */
+@Composable
+private fun PreviewEnd(onBack: () -> Unit, onRestart: () -> Unit) = Stage(onBack) { unit, _ ->
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Words("End of onboarding preview", unit.value * 0.06f)
+        Spacer(Modifier.height(unit * 0.08f))
+        NextPill(unit, "Start again", onRestart)
     }
 }
