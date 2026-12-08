@@ -130,7 +130,7 @@ fun IntroScreen(onFinished: () -> Unit) {
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(horizontal = width * 0.07f)
-                .offset(y = height * 0.40f + (1f - show) * height * 0.025f)
+                .offset(y = height * (0.40f + (1f - show) * 0.025f))
                 .graphicsLayer { alpha = show },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
