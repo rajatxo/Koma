@@ -21,6 +21,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -71,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +92,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -127,7 +130,11 @@ import com.rajatxo.koma.ui.components.BlurRevealText
 import com.rajatxo.koma.ui.components.KomaBackground
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -803,8 +810,15 @@ private val IntroError = Color(0xFFE5736B)
 /** OAuth *Web application* client ID from Google Cloud Console (not the Android one). */
 private const val GOOGLE_WEB_CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
 
-/** How long the splash stays still before it moves. */
-private const val INTRO_HOLD_MS = 1600L
+/** How long the splash (mark + "Koma") stays still before anything moves. */
+private const val INTRO_HOLD_MS = 1500L
+
+/** The wordmark blurs out first; the commas break away a beat later. */
+private const val WORDMARK_FADE_MS = 450
+private const val FLIGHT_START_DELAY_MS = 280L
+
+/** How long the three commas take to swirl up and lock together. */
+private const val FLIGHT_MS = 2100
 
 // How far the white text is dimmed (alpha over black).
 private const val DIM_UNDER_QUESTION = 0.54f
@@ -859,25 +873,15 @@ private fun IntroPage(
         val textRow = width * 0.10f
         val pillRow = width * 0.139f
 
-        // move = the mark's flight, fade = the wordmark's blur-out.
-        val move = remember { Animatable(0f) }
+        // flight = master clock of the mark (0 -> 1, linear; every curve is shaped
+        // inside commaPose). fade = the wordmark's blur-out, which plays first.
+        val flight = remember { Animatable(0f) }
         val fade = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
             delay(INTRO_HOLD_MS)
-            coroutineScope {
-                launch {
-                    move.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 90f),
-                    )
-                }
-                launch {
-                    fade.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
-                    )
-                }
-            }
+            launch { fade.animateTo(1f, tween(WORDMARK_FADE_MS, easing = FastOutSlowInEasing)) }
+            delay(FLIGHT_START_DELAY_MS)
+            flight.animateTo(1f, tween(FLIGHT_MS, easing = LinearEasing))
         }
 
         // ── Scene state ─────────────────────────────────────────────────────
@@ -890,7 +894,7 @@ private fun IntroPage(
         var error by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(Unit) {
-            snapshotFlow { move.value }.first { it >= 0.45f }
+            snapshotFlow { flight.value }.first { it >= 0.72f }
             line1Started = true       // line 1 reveals alone, centred
             delay(1500)
             questionStarted = true    // line 1 floats up + dims, question reveals
@@ -942,40 +946,39 @@ private fun IntroPage(
             label = "questionDim",
         )
 
-        val p = move.value
-
-        // ── Top glow — fades in as the mark settles ──
+        // ── Top glow — fades in as the commas lock together ──
         TopGlow(
             height = height,
-            alpha = p.coerceIn(0f, 1f),
+            alpha = { smoothStep(norm01(flight.value, 0.45f, 0.95f)) },
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // ── The mark: mid-screen -> top ──
-        val splashTop = height * 0.34f
-        val splashLogo = width * 0.31f
-        val splashGap = height * 0.018f
-        val finalSize = width * 0.22f
-        val finalTop = height * 0.159f - finalSize / 2
-        val logoSize = lerp(splashLogo, finalSize, p)
-        val logoTop = lerp(splashTop, finalTop, p)
-        Image(
-            painter = painterResource(R.drawable.koma_mark),
-            contentDescription = null,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = logoTop)
-                .size(logoSize)
-                // one full turn on the way up, eased by the same spring as the flight
-                .graphicsLayer { rotationZ = 360f * p },
+        // ── The mark: three commas break apart, swirl up and re-form at the top ──
+        val splashSize = width * 0.34f
+        val finalSize = width * 0.24f
+        val splashTop = height * 0.335f
+        val splashGap = height * 0.008f
+        KomaCommas(
+            flight = { flight.value },
+            startCenterX = widthPx / 2f,
+            startCenterY = with(density) { (splashTop + splashSize / 2).toPx() },
+            startSize = with(density) { splashSize.toPx() },
+            endCenterX = widthPx / 2f,
+            endCenterY = with(density) { (height * 0.159f).toPx() },
+            endSize = with(density) { finalSize.toPx() },
         )
 
-        // ── The wordmark: blur-reveals per character, then blurs away as the mark flies up ──
+        // ── The wordmark: blur-reveals per character, then blurs away FIRST ──
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .offset(y = splashTop + splashLogo + splashGap)
-                .graphicsLayer { alpha = (1f - fade.value * 1.25f).coerceIn(0f, 1f) }
+                .offset(y = splashTop + splashSize + splashGap)
+                .graphicsLayer {
+                    val f = fade.value
+                    alpha = (1f - f * 1.25f).coerceIn(0f, 1f)
+                    scaleX = 1f - 0.06f * f
+                    scaleY = 1f - 0.06f * f
+                }
                 .blur(radius = (22f * fade.value).dp),
         ) {
             BlurRevealText(
@@ -991,21 +994,6 @@ private fun IntroPage(
             )
         }
 
-        // ── Back arrow — fades in with the mark ──
-        BackArrow(
-            width = width,
-            height = height,
-            alpha = ((p - 0.35f) / 0.45f).coerceIn(0f, 1f),
-            modifier = Modifier.align(Alignment.TopStart),
-            onClick = {
-                if (signIn) {
-                    if (!googleBusy) signIn = false
-                } else {
-                    backDispatcher?.onBackPressed()
-                }
-            },
-        )
-
         // ── Line 1: reveals alone in the middle, then floats up and dims ──
         if (line1Started) {
             Box(
@@ -1018,7 +1006,8 @@ private fun IntroPage(
                 BlurRevealText(
                     text = "I'll keep your focus safe.",
                     color = Color.White,
-                    fontSize = (width.value * 0.055f).toInt(),
+                    fontSize = (width.value * 0.062f).toInt(),
+                    fontWeight = FontWeight.Medium,
                     delayMillis = 150,
                     perCharDurationMillis = 300,
                     staggerMillis = 30,
@@ -1071,6 +1060,7 @@ private fun IntroPage(
         if (buttonsShown) {
             BlurInOut(
                 visible = !signIn,
+                keepComposed = false,
                 delayMillis = if (signInEver) 500 else 0,
                 modifier = Modifier.rowAt(pillRow) { midPx + K_PILLS * widthPx },
             ) {
@@ -1113,6 +1103,7 @@ private fun IntroPage(
 
             BlurInOut(
                 visible = signIn,
+                keepComposed = false,
                 durationIn = 500,
                 modifier = Modifier
                     .rowAt(textRow) { midPx + K_LETS * widthPx }
@@ -1133,6 +1124,7 @@ private fun IntroPage(
             // Continue with Google
             BlurInOut(
                 visible = signIn,
+                keepComposed = false,
                 delayMillis = 1100,
                 modifier = Modifier
                     .rowAt(pillRow) { midPx + K_GOOGLE * widthPx }
@@ -1158,6 +1150,7 @@ private fun IntroPage(
             // — or —
             BlurInOut(
                 visible = signIn,
+                keepComposed = false,
                 delayMillis = 1200,
                 modifier = Modifier
                     .rowAt(width * 0.06f) { midPx + K_OR * widthPx }
@@ -1191,6 +1184,7 @@ private fun IntroPage(
             // Continue with email
             BlurInOut(
                 visible = signIn,
+                keepComposed = false,
                 delayMillis = 1250,
                 modifier = Modifier
                     .rowAt(pillRow) { midPx + K_EMAIL * widthPx }
@@ -1217,6 +1211,7 @@ private fun IntroPage(
             // Continue as guest
             BlurInOut(
                 visible = signIn,
+                keepComposed = false,
                 delayMillis = 1350,
                 modifier = Modifier
                     .rowAt(pillRow) { midPx + K_GUEST * widthPx }
@@ -1256,6 +1251,23 @@ private fun IntroPage(
                 }
             }
         }
+
+        // ── Back arrow — LAST, so it sits above every row and always gets the tap ──
+        val arrowReady by remember { derivedStateOf { flight.value >= 0.88f } }
+        BackArrow(
+            width = width,
+            height = height,
+            alpha = { ((flight.value - 0.62f) / 0.3f).coerceIn(0f, 1f) },
+            enabled = arrowReady,
+            modifier = Modifier.align(Alignment.TopStart),
+            onClick = {
+                if (signIn) {
+                    if (!googleBusy) signIn = false
+                } else {
+                    backDispatcher?.onBackPressed()
+                }
+            },
+        )
     }
 }
 
@@ -1293,6 +1305,173 @@ private fun IntroAction(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
+// The mark — three commas that break apart, swirl up and lock back together
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * true  = the embossed (3D) logo, layers koma_comma_1..3
+ * false = a flat white mark — ships the same layers until a flat set exists
+ */
+private const val USE_3D_MARK = true
+
+private val COMMA_LAYERS_3D = intArrayOf(
+    R.drawable.koma_comma_1, R.drawable.koma_comma_2, R.drawable.koma_comma_3,
+)
+private val COMMA_LAYERS_FLAT = COMMA_LAYERS_3D
+
+// Where each comma's centre sits inside its (square) layer, 0..1. Measured off the logo.
+// Index 0 = top, 1 = bottom-right, 2 = bottom-left (clockwise).
+private val COMMA_CX = floatArrayOf(0.50588f, 0.79005f, 0.20053f)
+private val COMMA_CY = floatArrayOf(0.24955f, 0.76619f, 0.75405f)
+
+// The logo's centre of 3-fold symmetry — the point the commas swirl around.
+private const val MARK_OX = 0.49884f
+private const val MARK_OY = 0.58987f
+
+// ── Choreography (all in master time 0..1) ──
+private val COMMA_DELAY = floatArrayOf(0f, 0.07f, 0.14f)   // the top comma leads, the rest follow
+private const val COMMA_LOCAL = 0.78f    // how long each comma's own journey lasts
+private const val BURST = 1.1f           // how far they fly apart (1 = assembled, 2.1 = ~2x spread)
+private const val SPIN_TURNS = 1f        // own spin, in full turns
+private const val ORBIT_TURNS = 1f       // swirl around the centre, in full turns
+private const val TRAIL_LAG = 0.016f     // motion-trail spacing (0 disables the trail)
+
+private fun norm01(t: Float, a: Float, b: Float): Float = ((t - a) / (b - a)).coerceIn(0f, 1f)
+private fun smoothStep(x: Float): Float = x * x * (3f - 2f * x)
+private fun inOutCubic(x: Float): Float {
+    if (x < 0.5f) return 4f * x * x * x
+    val k = -2f * x + 2f
+    return 1f - k * k * k / 2f
+}
+private fun outCubic(x: Float): Float { val k = 1f - x; return 1f - k * k * k }
+private fun outQuart(x: Float): Float { val k = 1f - x; return 1f - k * k * k * k }
+private fun outBack(x: Float, c: Float = 1.3f): Float {
+    val k = x - 1f
+    return 1f + (c + 1f) * k * k * k + c * k * k
+}
+
+/** Pixel geometry of the flight: where the assembled mark starts, and where it ends. */
+private class MarkGeometry(
+    val sx: Float, val sy: Float, val s0: Float,
+    val ex: Float, val ey: Float, val s1: Float,
+)
+
+/** One comma's pose: where its centre is on screen, how far it has turned, how big it is. */
+private class CommaPose {
+    var x = 0f
+    var y = 0f
+    var rot = 0f
+    var scale = 1f
+}
+
+/**
+ * Pose of comma [i] at master time [t]. At t = 0 and t = 1 every comma is exactly where it
+ * is in the finished logo, so the pieces always recombine into the real mark.
+ *
+ *  - the whole group travels from the splash spot to the top with one smooth ease and
+ *    shrinks to its final size
+ *  - each comma has its own clock (staggered), and on it:
+ *      burst   flies outward from the centre, holds, then pulls back in with a tiny snap
+ *      orbit   swirls once around the logo's centre
+ *      spin    turns once on its own axis, fast at the start, settling at the end
+ *  - a very small scale pulse when the last comma clicks in
+ */
+private fun commaPose(i: Int, t: Float, g: MarkGeometry, out: CommaPose) {
+    val q = inOutCubic(norm01(t, 0.06f, 0.94f))
+    val gx = g.sx + (g.ex - g.sx) * q
+    val gy = g.sy + (g.ey - g.sy) * q
+    val sz = g.s0 + (g.s1 - g.s0) * q
+
+    val u = norm01(t, COMMA_DELAY[i], COMMA_DELAY[i] + COMMA_LOCAL)
+    val rho = when {
+        u < 0.25f -> 1f + BURST * outCubic(u / 0.25f)
+        u < 0.50f -> 1f + BURST
+        else -> 1f + BURST * (1f - outBack(norm01(u, 0.50f, 1f)))
+    }
+    val orbit = 360f * ORBIT_TURNS * inOutCubic(u)
+    val spin = 360f * SPIN_TURNS * outQuart(u)
+
+    val rad = orbit * (PI.toFloat() / 180f)
+    val c = cos(rad)
+    val s = sin(rad)
+    val vx = COMMA_CX[i] - MARK_OX
+    val vy = COMMA_CY[i] - MARK_OY
+    val pulse = 1f + 0.035f * sin(PI.toFloat() * norm01(t, 0.86f, 1f))
+
+    out.x = gx + ((MARK_OX - 0.5f) + (vx * c - vy * s) * rho) * sz
+    out.y = gy + ((MARK_OY - 0.5f) + (vx * s + vy * c) * rho) * sz
+    out.rot = orbit + spin
+    out.scale = sz / g.s0 * pulse
+}
+
+/**
+ * The three commas, each its own layer. [flight] is read only while drawing, so the whole
+ * animation runs without recomposing anything. Positions are in px; the layers are laid
+ * out at the start size and moved with graphicsLayer.
+ */
+@Composable
+private fun KomaCommas(
+    flight: () -> Float,
+    startCenterX: Float,
+    startCenterY: Float,
+    startSize: Float,
+    endCenterX: Float,
+    endCenterY: Float,
+    endSize: Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val geo = remember(startCenterX, startCenterY, startSize, endCenterX, endCenterY, endSize) {
+        MarkGeometry(startCenterX, startCenterY, startSize, endCenterX, endCenterY, endSize)
+    }
+    val layers = if (USE_3D_MARK) COMMA_LAYERS_3D else COMMA_LAYERS_FLAT
+    val baseLeft = startCenterX - startSize / 2f
+    val baseTop = startCenterY - startSize / 2f
+    val sizeDp = with(density) { startSize.toDp() }
+
+    // Faint copies a few frames behind each comma give the flight its motion trail;
+    // the real comma is drawn last, on top.
+    val lags = if (TRAIL_LAG > 0f) floatArrayOf(3f, 2f, 1f, 0f) else floatArrayOf(0f)
+    val lagAlpha = floatArrayOf(0.08f, 0.15f, 0.26f, 1f)
+
+    Box(modifier = modifier.fillMaxSize()) {
+        for (i in 0 until 3) {
+            for (n in lags.indices) {
+                val lag = lags[n] * TRAIL_LAG
+                val ghostAlpha = lagAlpha[lagAlpha.size - lags.size + n]
+                val now = remember { CommaPose() }
+                val drawn = remember { CommaPose() }
+                Image(
+                    painter = painterResource(layers[i]),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(sizeDp)
+                        .offset { IntOffset(baseLeft.roundToInt(), baseTop.roundToInt()) }
+                        .graphicsLayer {
+                            val t = flight()
+                            commaPose(i, (t - lag).coerceAtLeast(0f), geo, drawn)
+                            var a = 1f
+                            if (lag > 0f) {
+                                // ghosts only show while the comma is actually moving
+                                commaPose(i, t, geo, now)
+                                val moved = hypot(now.x - drawn.x, now.y - drawn.y)
+                                a = ghostAlpha * (moved / (0.06f * geo.s0)).coerceIn(0f, 1f)
+                            }
+                            transformOrigin = TransformOrigin(COMMA_CX[i], COMMA_CY[i])
+                            translationX = drawn.x - (baseLeft + COMMA_CX[i] * geo.s0)
+                            translationY = drawn.y - (baseTop + COMMA_CY[i] * geo.s0)
+                            rotationZ = drawn.rot
+                            scaleX = drawn.scale
+                            scaleY = drawn.scale
+                            alpha = a
+                        },
+                )
+            }
+        }
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
 // Shared pieces
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -1310,9 +1489,13 @@ private fun BlurInOut(
     maxBlur: Dp = 14.dp,
     rise: Dp = 14.dp,
     contentAlignment: Alignment = Alignment.Center,
+    // false = the content is removed from composition while fully hidden. Invisible
+    // views still catch taps and would block whatever sits underneath them.
+    keepComposed: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val hidden = remember { Animatable(1f) } // 1 = fully blurred + transparent
+    val present by remember { derivedStateOf { hidden.value < 1f } }
     LaunchedEffect(visible) {
         if (visible) {
             delay(delayMillis.toLong())
@@ -1335,18 +1518,18 @@ private fun BlurInOut(
         },
         contentAlignment = contentAlignment,
     ) {
-        content()
+        if (keepComposed || present) content()
     }
 }
 
 /** The soft green-grey glow Opal has along the top edge. */
 @Composable
-private fun TopGlow(height: Dp, alpha: Float, modifier: Modifier = Modifier) {
+private fun TopGlow(height: Dp, alpha: () -> Float, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height * 0.10f)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { this.alpha = alpha() }
             .background(Brush.verticalGradient(listOf(IntroGlow, Color.Transparent))),
     )
 }
@@ -1356,19 +1539,20 @@ private fun TopGlow(height: Dp, alpha: Float, modifier: Modifier = Modifier) {
 private fun BackArrow(
     width: Dp,
     height: Dp,
-    alpha: Float,
+    alpha: () -> Float,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val size = width * 0.12f
     Box(
         modifier = modifier
             .offset(x = width * 0.055f, y = height * 0.087f - size / 2)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { this.alpha = alpha() }
             .size(size)
             .clip(CircleShape)
             .background(IntroButton)
-            .clickable(enabled = alpha > 0.9f, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -1506,14 +1690,7 @@ private fun EmailPage(
         val width = maxWidth
         val height = maxHeight
 
-        TopGlow(height = height, alpha = 1f, modifier = Modifier.align(Alignment.TopCenter))
-        BackArrow(
-            width = width,
-            height = height,
-            alpha = 1f,
-            modifier = Modifier.align(Alignment.TopStart),
-            onClick = onBack,
-        )
+        TopGlow(height = height, alpha = { 1f }, modifier = Modifier.align(Alignment.TopCenter))
 
         Column(
             modifier = Modifier
@@ -1628,6 +1805,16 @@ private fun EmailPage(
                 )
             }
         }
+
+        // Last = on top. The scrolling column above fills the whole screen, so an arrow
+        // drawn before it would sit underneath and never receive the tap.
+        BackArrow(
+            width = width,
+            height = height,
+            alpha = { 1f },
+            modifier = Modifier.align(Alignment.TopStart),
+            onClick = onBack,
+        )
     }
 }
 
