@@ -189,6 +189,13 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * The whole first-run flow lives in this one file: intro → sign-in → setup
@@ -2694,6 +2701,440 @@ private fun NewsPage(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
     }
 }
 
+// ── Phone mockup (works for any app) ────────────────────────────────────────
+// One shared phone frame. Its screens are built from the person's own apps, their
+// real icons and names, so nothing here is tied to one particular app.
+
+/** One installed app as the usage step saw it. */
+internal data class AppUse(
+    val pkg: String,
+    val label: String,
+    val icon: ImageBitmap,
+    val todayMin: Int,
+    val weekMs: Long,
+)
+
+/** Width / height of the phone. */
+private const val KOMA_PHONE_ASPECT = 0.47f
+/** Part of the phone's width kept clear at the top for the status bar and camera pill. */
+private const val KOMA_PHONE_TOP_INSET = 0.17f
+/** How many of the most-used apps are picked to begin with. */
+private const val PICKED_APPS = 6
+
+private val PhoneBody = Color(0xFF0C0C0E)
+private val PhoneRing = Color(0xFF3A3A3F)
+private val PhoneSkeleton = Color.White.copy(alpha = 0.09f)
+private val PhoneAccentFallback = Color(0xFF7A7A85)
+
+/**
+ * Where the phone sits and where the black fade starts and ends.
+ *
+ * The phone is wide and tall, so its lower part runs off the bottom of the screen.
+ * The fade starts 40% of the way down the phone and is solid black by the time it
+ * reaches the Continue button, so roughly the bottom 40% of the phone is hidden.
+ */
+private class PhoneLayout(val width: Dp, val top: Dp, val fadeTop: Dp, val solidFrom: Dp)
+
+private fun komaPhoneLayout(unit: Dp, screenHeight: Dp, top: Dp, bottomUi: Dp): PhoneLayout {
+    val w = minOf(unit * 0.9f, (screenHeight - top) / 0.6f * KOMA_PHONE_ASPECT)
+    val h = w / KOMA_PHONE_ASPECT
+    val fadeTop = top + h * 0.40f
+    val solidFrom = maxOf(minOf(top + h * 0.70f, screenHeight - bottomUi), fadeTop + 48.dp)
+    return PhoneLayout(w, top, fadeTop, solidFrom)
+}
+
+/** Black that rises from the bottom of the screen and covers the lower part of the phone. */
+@Composable
+private fun BoxScope.KomaPhoneFade(
+    screenHeight: Dp,
+    fadeTop: Dp,
+    solidFrom: Dp,
+    blockTouches: Boolean = false,
+) {
+    val total = (screenHeight - fadeTop).coerceAtLeast(1.dp)
+    val solid = ((solidFrom - fadeTop) / total).coerceIn(0.05f, 0.98f)
+    Box(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(total)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    solid * 0.45f to Color.Black.copy(alpha = 0.45f),
+                    solid * 0.80f to Color.Black.copy(alpha = 0.85f),
+                    solid to Color.Black,
+                    1f to Color.Black,
+                )
+            )
+    )
+    // Only the solid part blocks taps; rows still showing through the gradient stay usable.
+    if (blockTouches) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height((screenHeight - solidFrom).coerceAtLeast(1.dp))
+                .pointerInput(Unit) { detectTapGestures { } },
+        )
+    }
+}
+
+/** The phone itself: body, rounded screen, status bar and camera pill. [content] draws inside the screen. */
+@Composable
+private fun KomaPhone(
+    width: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.(w: Dp) -> Unit,
+) {
+    val height = width / KOMA_PHONE_ASPECT
+    val corner = width * 0.13f
+    val bezel = width * 0.026f
+    Box(
+        modifier = modifier
+            .size(width, height)
+            .clip(RoundedCornerShape(corner))
+            .background(PhoneBody),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(bezel)
+                .clip(RoundedCornerShape(corner - bezel))
+                .background(Color.Black),
+        ) {
+            content(width)
+            KomaPhoneStatusBar(width)
+        }
+        // The frame ring goes last so nothing inside can cover it.
+        Box(Modifier.fillMaxSize().border(width * 0.012f, PhoneRing, RoundedCornerShape(corner)))
+    }
+}
+
+@Composable
+private fun BoxScope.KomaPhoneStatusBar(w: Dp) {
+    val tint = Color.White.copy(alpha = 0.9f)
+    Row(
+        Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .padding(horizontal = w * 0.075f)
+            .padding(top = w * 0.045f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("9:41", color = tint, fontFamily = CalSansFamily, fontSize = (w.value * 0.042f).sp)
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(w * 0.008f)) {
+            for (i in 1..4) {
+                Box(
+                    Modifier
+                        .width(w * 0.012f)
+                        .height(w * (0.01f + 0.008f * i))
+                        .clip(RoundedCornerShape(50))
+                        .background(tint),
+                )
+            }
+        }
+        Spacer(Modifier.width(w * 0.03f))
+        Box(Modifier.width(w * 0.06f).height(w * 0.03f).clip(RoundedCornerShape(w * 0.01f)).background(tint))
+    }
+    Box(
+        Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = w * 0.03f)
+            .width(w * 0.26f)
+            .height(w * 0.07f)
+            .clip(CircleShape)
+            .background(Color(0xFF161618)),
+    )
+}
+
+/** A soft grey bar standing in for a line of text. */
+@Composable
+private fun KomaBone(width: Dp, height: Dp) {
+    Box(Modifier.size(width, height).clip(RoundedCornerShape(50)).background(PhoneSkeleton))
+}
+
+/** One colour taken from an app's icon, so the sample feed echoes whichever app it is about. */
+private fun iconAccent(icon: ImageBitmap): Color = runCatching {
+    val bmp = icon.asAndroidBitmap()
+    val hsv = FloatArray(3)
+    val weight = FloatArray(12)
+    val hueSum = FloatArray(12)
+    val count = IntArray(12)
+    var y = 0
+    while (y < bmp.height) {
+        var x = 0
+        while (x < bmp.width) {
+            val px = bmp.getPixel(x, y)
+            if (android.graphics.Color.alpha(px) > 200) {
+                android.graphics.Color.colorToHSV(px, hsv)
+                if (hsv[1] > 0.35f && hsv[2] > 0.25f) {
+                    val bucket = (hsv[0] / 30f).toInt().coerceIn(0, 11)
+                    weight[bucket] += hsv[1] * hsv[2]
+                    hueSum[bucket] += hsv[0]
+                    count[bucket] += 1
+                }
+            }
+            x += 6
+        }
+        y += 6
+    }
+    val best = weight.indices.maxByOrNull { weight[it] } ?: 0
+    if (count[best] == 0) PhoneAccentFallback else Color.hsv(hueSum[best] / count[best], 0.75f, 0.95f)
+}.getOrDefault(PhoneAccentFallback)
+
+/**
+ * What the phone shows for each "How it works" scene:
+ *  1 · the home screen, with the most-used app picked out
+ *  2 · a generic scrolling feed under that app's name and icon
+ *  3 · the same feed dimmed, with Koma's nudge sliding in on top
+ */
+@Composable
+private fun KomaPhoneScenes(apps: List<AppUse>, focus: AppUse?, scene: Int, w: Dp) {
+    val dim by animateFloatAsState(if (scene == 3) 0.3f else 1f, tween(700), label = "feedDim")
+    Crossfade(
+        targetState = scene == 1,
+        modifier = Modifier.fillMaxSize(),
+        animationSpec = tween(450),
+        label = "phoneScene",
+    ) { home ->
+        if (home) KomaPhoneHome(apps, focus, w)
+        else KomaPhoneFeed(focus, moving = scene == 2, dim = dim, w = w)
+    }
+}
+
+@Composable
+private fun KomaPhoneHome(apps: List<AppUse>, focus: AppUse?, w: Dp) {
+    val ordered = remember(apps, focus) {
+        (if (focus == null) apps else listOf(focus) + apps.filter { it.pkg != focus.pkg }).take(20)
+    }
+    // Everything else dims a moment after the scene appears, so the eye lands on the focus app.
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(800); settled = true }
+    val dim by animateFloatAsState(if (settled) 0.3f else 1f, tween(700), label = "homeDim")
+    val ring by rememberInfiniteTransition(label = "homeRing").animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "homeRingAlpha",
+    )
+    val slots: List<AppUse?> = if (ordered.isEmpty()) List(20) { null } else ordered
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = w * 0.04f)
+            .padding(top = w * (KOMA_PHONE_TOP_INSET + 0.05f)),
+        verticalArrangement = Arrangement.spacedBy(w * 0.045f),
+    ) {
+        slots.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                for (i in 0 until 4) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                        if (i < row.size) {
+                            val app = row[i]
+                            KomaHomeIcon(
+                                app = app,
+                                focused = focus != null && app?.pkg == focus.pkg,
+                                dim = dim,
+                                ring = ring,
+                                w = w,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KomaHomeIcon(app: AppUse?, focused: Boolean, dim: Float, ring: Float, w: Dp) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.graphicsLayer { alpha = if (focused) 1f else dim },
+    ) {
+        Box(
+            Modifier
+                .size(w * 0.17f)
+                .then(
+                    if (focused) {
+                        Modifier
+                            .border(w * 0.01f, KomaColors.Sage.copy(alpha = ring), CircleShape)
+                            .padding(w * 0.014f)
+                    } else Modifier
+                )
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (app != null) {
+                Image(app.icon, null, Modifier.fillMaxSize())
+            } else {
+                Box(Modifier.fillMaxSize().background(PhoneSkeleton))
+            }
+        }
+        Spacer(Modifier.height(w * 0.014f))
+        Text(
+            text = app?.label.orEmpty(),
+            color = Color.White,
+            fontFamily = CalSansFamily,
+            fontSize = (w.value * 0.034f).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** A made-up feed that scrolls forever. It looks like any feed or inbox, so it suits any app. */
+@Composable
+private fun KomaPhoneFeed(app: AppUse?, moving: Boolean, dim: Float, w: Dp) {
+    val accent = remember(app?.pkg) { app?.icon?.let { iconAccent(it) } ?: PhoneAccentFallback }
+    val scroll = remember { Animatable(0f) }
+    LaunchedEffect(moving) {
+        if (moving) {
+            while (true) {
+                scroll.animateTo(scroll.value + 1f, tween(6500, easing = LinearEasing))
+            }
+        }
+    }
+    val cardH = w * 0.98f
+    val header = w * (KOMA_PHONE_TOP_INSET + 0.14f)
+
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }) {
+        Box(Modifier.fillMaxSize().padding(top = header).clipToBounds()) {
+            // Identical cards, shifted by exactly one card each loop, so the scroll never visibly restarts.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = -(scroll.value % 1f) * cardH.toPx() },
+            ) {
+                for (i in 0..3) {
+                    KomaFeedCard(w, cardH, accent, Modifier.offset(y = cardH * i))
+                }
+            }
+        }
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(header).background(Color.Black)) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(w * 0.14f)
+                    .padding(horizontal = w * 0.05f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (app != null) {
+                    Image(app.icon, null, Modifier.size(w * 0.085f).clip(CircleShape))
+                } else {
+                    Box(Modifier.size(w * 0.085f).clip(CircleShape).background(accent))
+                }
+                Spacer(Modifier.width(w * 0.03f))
+                Text(
+                    text = app?.label ?: "Your app",
+                    color = Color.White,
+                    fontFamily = CalSansFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (w.value * 0.056f).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.size(w * 0.05f).clip(CircleShape).background(PhoneSkeleton))
+                Spacer(Modifier.width(w * 0.03f))
+                Box(Modifier.size(w * 0.05f).clip(CircleShape).background(PhoneSkeleton))
+            }
+        }
+    }
+}
+
+@Composable
+private fun KomaFeedCard(w: Dp, cardH: Dp, accent: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .height(cardH)
+            .padding(horizontal = w * 0.05f),
+        verticalArrangement = Arrangement.spacedBy(w * 0.03f),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(w * 0.5f)
+                .clip(RoundedCornerShape(w * 0.04f))
+                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.55f), accent.copy(alpha = 0.1f)))),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(w * 0.08f).clip(CircleShape).background(PhoneSkeleton))
+            Spacer(Modifier.width(w * 0.03f))
+            Column(verticalArrangement = Arrangement.spacedBy(w * 0.015f)) {
+                KomaBone(w * 0.5f, w * 0.03f)
+                KomaBone(w * 0.3f, w * 0.024f)
+            }
+        }
+        repeat(2) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(w * 0.1f).clip(CircleShape).background(PhoneSkeleton))
+                Spacer(Modifier.width(w * 0.03f))
+                Column(verticalArrangement = Arrangement.spacedBy(w * 0.018f)) {
+                    KomaBone(w * 0.45f, w * 0.028f)
+                    KomaBone(w * 0.62f, w * 0.024f)
+                }
+            }
+        }
+    }
+}
+
+/** Koma's nudge, sliding down over the dimmed feed. */
+@Composable
+private fun BoxScope.KomaPhoneNudge(app: AppUse?, w: Dp) {
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(350)
+        enter.animateTo(1f, tween(650, easing = LinearOutSlowInEasing))
+    }
+    val name = app?.label ?: "this app"
+    val minutes = app?.todayMin ?: 0
+    val body = if (minutes > 0) {
+        "You have had ${clockText(minutes / 60f)} of $name today. Stretch, sip some water?"
+    } else {
+        "You have been on $name for a while. Stretch, sip some water?"
+    }
+    val shape = RoundedCornerShape(w * 0.075f)
+    Row(
+        Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = w * (KOMA_PHONE_TOP_INSET + 0.015f))
+            .padding(horizontal = w * 0.035f)
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enter.value
+                translationY = -(1f - enter.value) * 40.dp.toPx()
+            }
+            .clip(shape)
+            .background(Color(0xFF232327))
+            .border(w * 0.004f, Color.White.copy(alpha = 0.1f), shape)
+            .padding(w * 0.04f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(painterResource(R.drawable.koma_mark), null, Modifier.size(w * 0.1f))
+        Spacer(Modifier.width(w * 0.035f))
+        Column {
+            Text(
+                "Look up for a second • now",
+                color = Color.White, fontFamily = CalSansFamily, fontWeight = FontWeight.Medium,
+                fontSize = (w.value * 0.042f).sp,
+            )
+            Spacer(Modifier.height(w * 0.008f))
+            Text(
+                body,
+                color = Color(0xFFBDBDBD), fontFamily = CalSansFamily,
+                fontSize = (w.value * 0.037f).sp, lineHeight = (w.value * 0.05f).sp,
+            )
+        }
+    }
+}
+
 // ── Most used apps ──────────────────────────────────────────────────────────
 
 @Composable
@@ -2701,60 +3142,112 @@ private fun AppsPage(
     apps: List<AppUse>?, removed: List<String>, onRemove: (String) -> Unit,
     onBack: () -> Unit, onNext: () -> Unit,
 ) = Stage(onBack) { unit, height ->
-    val shown = apps.orEmpty().filter { it.pkg !in removed }
+    // The six most-used apps are picked to begin with; the person can drop any of them.
+    val picked = apps.orEmpty().take(PICKED_APPS)
+    val left = picked.count { it.pkg !in removed }
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val dock = nav + height * 0.15f
+    val layout = komaPhoneLayout(unit, height, top = height * 0.225f, bottomUi = nav + height * 0.085f)
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        KomaPhone(layout.width, Modifier.align(Alignment.TopCenter).offset(y = layout.top)) { w ->
+            KomaPhoneList(apps, picked, removed, onRemove, w)
+        }
+
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(height * 0.13f))
             Words("These apps take up\nmost of your time", unit.value * 0.056f)
-            Spacer(Modifier.height(height * 0.04f))
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.045f)
-                    .clip(RoundedCornerShape(unit * 0.07f)).background(IntroButton),
-            ) {
-                if (shown.isEmpty()) item {
-                    Words(
-                        if (apps == null) "Turn on usage access on the earlier step to see your apps here."
-                        else "Nothing left on the list.",
-                        unit.value * 0.04f, IntroDim, Modifier.fillMaxWidth().padding(unit * 0.08f),
-                    )
-                }
-                items(shown, key = { it.pkg }) { app ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = unit * 0.055f, vertical = unit * 0.045f),
-                        verticalAlignment = Alignment.CenterVertically,
+        }
+
+        KomaPhoneFade(height, layout.fadeTop, layout.solidFrom, blockTouches = true)
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = unit * 0.08f)
+                .padding(bottom = nav + height * 0.02f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Words("$left ${if (left == 1) "app" else "apps"} selected", unit.value * 0.038f, IntroDim)
+            Spacer(Modifier.height(unit * 0.035f))
+            NextPill(unit, onClick = onNext)
+        }
+    }
+}
+
+/** The app rows inside the phone. They arrive one by one; removing one folds it away. */
+@Composable
+private fun KomaPhoneList(
+    apps: List<AppUse>?,
+    picked: List<AppUse>,
+    removed: List<String>,
+    onRemove: (String) -> Unit,
+    w: Dp,
+) {
+    val left = picked.count { it.pkg !in removed }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = w * 0.05f)
+            .padding(top = w * (KOMA_PHONE_TOP_INSET + 0.02f)),
+    ) {
+        if (left == 0) {
+            Words(
+                if (apps == null) "Turn on usage access on the earlier step to see your apps here."
+                else "Nothing left on the list.",
+                w.value * 0.04f, IntroDim, Modifier.fillMaxWidth().padding(w * 0.08f),
+            )
+        }
+        picked.forEachIndexed { index, app ->
+            key(app.pkg) {
+                AnimatedVisibility(
+                    visible = app.pkg !in removed,
+                    exit = fadeOut(tween(220)) + shrinkVertically(tween(280)),
+                ) {
+                    BlurInOut(
+                        visible = true,
+                        delayMillis = 450 + index * 170,
+                        durationIn = 650,
+                        maxBlur = 8.dp,
+                        rise = 10.dp,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Image(app.icon, null, Modifier.size(unit * 0.09f).clip(CircleShape))
-                        Spacer(Modifier.width(unit * 0.065f))
-                        Column(Modifier.weight(1f)) {
-                            Text(app.label, color = Color.White, fontFamily = CalSansFamily, fontSize = (unit.value * 0.044f).sp, maxLines = 1)
-                            Text(
-                                if (app.todayMin > 0) "${clockText(app.todayMin / 60f)} today" else "Not used today",
-                                color = IntroDim, fontFamily = CalSansFamily, fontSize = (unit.value * 0.033f).sp,
-                            )
-                        }
-                        Box(
-                            Modifier.size(unit * 0.09f).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
-                                .clickable(role = Role.Button) { onRemove(app.pkg) },
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Close, "Remove ${app.label}", tint = Color.White, modifier = Modifier.size(unit * 0.045f)) }
+                        KomaPhoneAppRow(app, w) { onRemove(app.pkg) }
                     }
                 }
             }
         }
+    }
+}
 
-        BottomFade(dock)
-
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(bottom = nav + height * 0.02f),
-            horizontalAlignment = Alignment.CenterHorizontally,
+@Composable
+private fun KomaPhoneAppRow(app: AppUse, w: Dp, onRemove: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(w * 0.145f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(app.icon, null, Modifier.size(w * 0.095f).clip(CircleShape))
+        Spacer(Modifier.width(w * 0.04f))
+        Column(Modifier.weight(1f)) {
+            Text(
+                app.label, color = Color.White, fontFamily = CalSansFamily,
+                fontSize = (w.value * 0.046f).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (app.todayMin > 0) "${clockText(app.todayMin / 60f)} today" else "Not used today",
+                color = IntroDim, fontFamily = CalSansFamily, fontSize = (w.value * 0.034f).sp,
+            )
+        }
+        // Roomy tap area around a small round button.
+        Box(
+            Modifier.size(w * 0.12f).clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onRemove),
+            contentAlignment = Alignment.Center,
         ) {
-            Words("${shown.size} ${if (shown.size == 1) "app" else "apps"} selected", unit.value * 0.038f, IntroDim)
-            Spacer(Modifier.height(unit * 0.035f))
-            NextPill(unit, onClick = onNext)
+            Box(
+                Modifier.size(w * 0.085f).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Close, "Remove ${app.label}", tint = Color.White, modifier = Modifier.size(w * 0.042f))
+            }
         }
     }
 }
@@ -2769,6 +3262,9 @@ private fun HowPage(
     onNext: () -> Unit,
 ) {
     var scene by rememberSaveable { mutableStateOf(0) }
+    // The phone keeps showing the last phone scene while it fades out after scene 3.
+    var phoneScene by remember { mutableStateOf(scene.coerceIn(1, 3)) }
+    LaunchedEffect(scene) { if (scene in 1..3) phoneScene = scene }
     val context = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onNext() }
     val name = app?.label ?: "a favourite app"
@@ -2788,9 +3284,21 @@ private fun HowPage(
 
     Stage({ if (scene > 1) scene -= 1 else onBack() }) { unit, height ->
         val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val dock = nav + height * 0.16f
+        val layout = komaPhoneLayout(unit, height, top = height * 0.335f, bottomUi = nav + height * 0.085f)
 
         Box(Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = scene in 1..3,
+                enter = fadeIn(tween(700)) + slideInVertically(tween(700)) { it / 12 },
+                exit = fadeOut(tween(300)),
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = layout.top),
+            ) {
+                KomaPhone(layout.width) { w ->
+                    KomaPhoneScenes(apps, app, phoneScene, w)
+                    if (phoneScene == 3) KomaPhoneNudge(app, w)
+                }
+            }
+
             Column(
                 Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { advance() } },
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2808,22 +3316,14 @@ private fun HowPage(
                 Box(Modifier.fillMaxWidth().height(height * 0.19f).padding(horizontal = unit * 0.06f), Alignment.TopCenter) {
                     key(scene) { RevealText(title, fontSize = (unit.value * 0.068f).sp, lineHeight = (unit.value * 0.09f).sp) }
                 }
-                Spacer(Modifier.height(height * 0.025f))
-                if (scene in 1..3) {
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.07f)) {
-                        PhoneMock(apps = apps, focus = app, scene = scene, unit = unit)
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(dock))
             }
 
-            BottomFade(dock)
+            KomaPhoneFade(height, layout.fadeTop, layout.solidFrom)
 
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(bottom = nav + height * 0.03f),
+                    .padding(horizontal = unit * 0.08f)
+                    .padding(bottom = nav + height * 0.02f),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 NextPill(unit, onClick = { advance() })
