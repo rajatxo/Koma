@@ -81,7 +81,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
@@ -118,6 +117,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.components.BlurRevealText
 import com.rajatxo.koma.ui.components.KomaBackground
+import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.delay
@@ -779,10 +779,8 @@ private fun openOverlaySettings(context: Context) {
 
 
 
-private val IntroBg = Color(0xFF0C0C0C)
 private val IntroDim = Color(0xFF8A8A8A)
 private val IntroButton = Color(0xFF1E1E1E)
-private val IntroGlow = Color(0xFF2B392F)
 private val IntroError = Color(0xFFE5736B)
 
 /** OAuth *Web application* client ID from Google Cloud Console (not the Android one). */
@@ -837,18 +835,6 @@ private fun BlurInOut(
     ) {
         if (keepComposed || present) content()
     }
-}
-
-/** The soft green-grey glow Opal has along the top edge. */
-@Composable
-private fun TopGlow(height: Dp, alpha: () -> Float, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height * 0.10f)
-            .graphicsLayer { this.alpha = alpha() }
-            .background(Brush.verticalGradient(listOf(IntroGlow, Color.Transparent))),
-    )
 }
 
 /** Round back button, top-left, in the same spot as Opal's. */
@@ -997,7 +983,8 @@ private fun EmailPage(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(IntroBg)
+            .background(Color.Black)
+            .glowBackground()
             // Swallows taps so nothing underneath fires; tapping empty space drops the keyboard.
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1006,8 +993,6 @@ private fun EmailPage(
     ) {
         val width = maxWidth
         val height = maxHeight
-
-        TopGlow(height = height, alpha = { 1f }, modifier = Modifier.align(Alignment.TopCenter))
 
         Column(
             modifier = Modifier
