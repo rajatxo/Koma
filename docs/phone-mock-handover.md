@@ -33,7 +33,8 @@ Color.Black
 ## Data you get
 
 Real apps from the phone's usage stats, already sorted by time used. Icons are real
-`ImageBitmap`s already drawn at 144 px.
+`ImageBitmap`s already drawn at 144 px. MeeTube, Chrome, Claude are real installed apps —
+never hardcode a name, always use `label` and `icon` from this list.
 
 ```kotlin
 private data class AppUse(
@@ -54,7 +55,7 @@ fun PhoneMock(
     focus: AppUse?,              // the app the sentence above the phone is about
     scene: Int,                  // 1 = home, 2 = feed, 3 = feed + nudge
     unit: Dp,
-    wallpaper: ImageBitmap? = null, // optional real wallpaper; fall back to a Koma tint
+    wallpaper: ImageBitmap? = null, // optional real wallpaper; default: charcoal screen, soft sage glow
     modifier: Modifier = Modifier,  // parent gives fillMaxSize; draw the phone inside
 )
 ```
@@ -65,15 +66,18 @@ signature, do not add required parameters. Optional ones with defaults are fine.
 ## What each scene must show
 
 **Scene 1 — home.** A believable Android home screen: device bezel, punch-hole camera,
-status bar (time, wifi/signal/battery), app grid (4 columns), dock, gesture pill. The
-`focus` app's real icon sits in the first grid slot, slightly lifted / ringed in sage as
-if just tapped. Other tiles are the real icons from `apps`; fill any empty slots with dim
-neutral tiles — never invent app names. A soft sage arrow may hint at the tap.
+status bar (time, wifi/signal/battery), app grid (4 columns), dock, gesture pill. The grid
+shows the real icons from `apps` (top 8, no invented names, no blank circles): the `focus`
+app — the person's most-used app — sits in the first slot at full colour, slightly lifted
+and ringed in sage, as if just tapped. Every other icon stays in place but is faded to
+~35% alpha (and a touch desaturated), so the eye lands on number one. A soft sage arrow
+may hint at the tap.
 
-**Scene 2 — feed.** The `focus` app opened: its real icon + `label` in a top bar, a media
-card (thumbnail block), title/handle lines, a row of engagement chips, and a caption block
-— enough structure that it reads as a video/social app at a glance. Short textual hints
-are fine ("MeeTube", the app label, generic counts); do not invent real people's names.
+**Scene 2 — feed.** The `focus` app opened: its real icon + `label` in a top bar, its real
+chrome and accent colour (these are installed apps, e.g. MeeTube), a media card (thumbnail
+block), title/handle lines, a row of engagement chips, and a caption block — enough
+structure that it reads as that app at a glance. Short textual hints are fine (the app
+label, generic counts); do not invent real people's names.
 The page behind is dimmed, as if the phone is the only thing lit.
 
 **Scene 3 — nudge.** Same feed, now with a Koma heads-up notification over it: the tri-comma
