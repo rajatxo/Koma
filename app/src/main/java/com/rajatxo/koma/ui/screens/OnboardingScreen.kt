@@ -43,6 +43,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -223,6 +224,9 @@ fun OnboardingScreen(
         value = withContext(Dispatchers.IO) { loadUsage(context) }
     }
     val topApp = report?.apps?.firstOrNull { it.pkg !in removed.value }
+    val homeApps by produceState(emptyList<AppUse>(), profile) {
+        value = withContext(Dispatchers.IO) { loadHomeApps(context) }
+    }
 
     Crossfade(targetState = page, animationSpec = tween(500), label = "onboardingPage") { current ->
         saved.SaveableStateProvider(current) {
@@ -238,7 +242,7 @@ fun OnboardingScreen(
                     report?.apps, removed.value, onRemove = { removed.value = removed.value + it },
                     onBack = { page = 2 }, onNext = { page = 4 },
                 )
-                current == 4 -> HowPage(topApp, onBack = { page = 3 }, onNext = { page = 5 })
+                current == 4 -> HowPage(homeApps, topApp, onBack = { page = 3 }, onNext = { page = 5 })
                 current == 5 -> GoodNews(p, onBack = { page = 4 }, onNext = { page = 6 })
                 current == 6 -> AccessPage(onBack = { page = 5 }, onDone = { page = 7 })
                 current == 7 -> Box {
@@ -2108,12 +2112,13 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
         val unit = minOf(maxWidth, maxHeight * 0.46f)
         val height = maxHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val dock = bottom + height * 0.16f
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = unit * 0.065f)
-                .padding(top = height * 0.13f, bottom = bottom + height * 0.025f),
+                .padding(top = height * 0.13f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -2145,34 +2150,41 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
                     "About $days ${if (days == 1) "day" else "days"} a year",
                     "That is time in full 24-hour days, handed back to you.",
                 )
+                Spacer(Modifier.height(dock))
             }
+        }
 
-            BlurInOut(visible = phase >= 4, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Estimates, if you cut screen time by 30%.\nShall we shake on it?",
-                        color = IntroDim,
-                        fontFamily = CalSansFamily,
-                        fontSize = (unit.value * 0.037f).sp,
-                        lineHeight = (unit.value * 0.055f).sp,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(unit * 0.055f))
-                    AuthPill(
-                        label = "🤝  I'm in",
-                        width = unit,
-                        primary = true,
-                        enabled = true,
-                        loading = false,
-                        dimmed = false,
-                        onClick = {
-                            view.buzz(Haptic.Strong)
-                            onNext()
-                        },
-                        heightFactor = 0.14f,
-                        fontFactor = 0.044f,
-                    )
-                }
+        BottomFade(dock)
+
+        BlurInOut(
+            visible = phase >= 4, keepComposed = false,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = unit * 0.065f).padding(bottom = bottom + height * 0.02f),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Estimates, if you cut screen time by 30%.\nShall we shake on it?",
+                    color = IntroDim,
+                    fontFamily = CalSansFamily,
+                    fontSize = (unit.value * 0.037f).sp,
+                    lineHeight = (unit.value * 0.055f).sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(unit * 0.055f))
+                AuthPill(
+                    label = "🤝  I'm in",
+                    width = unit,
+                    primary = true,
+                    enabled = true,
+                    loading = false,
+                    dimmed = false,
+                    onClick = {
+                        view.buzz(Haptic.Strong)
+                        onNext()
+                    },
+                    heightFactor = 0.14f,
+                    fontFactor = 0.044f,
+                )
             }
         }
         BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
@@ -2260,6 +2272,7 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
         val unit = minOf(maxWidth, maxHeight * 0.46f)
         val height = maxHeight
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
         Column(
             modifier = Modifier
@@ -2317,6 +2330,8 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
                 }
             }
         }
+
+        BottomFade(bottom + height * 0.12f)
 
         BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
 
@@ -2496,7 +2511,6 @@ private fun KomaSeal(onDone: () -> Unit) {
 // ── Usage data ──────────────────────────────────────────────────────────────
 // Needs PACKAGE_USAGE_STATS and a launcher <queries> entry in AndroidManifest.xml.
 
-private data class AppUse(val pkg: String, val label: String, val icon: ImageBitmap, val todayMin: Int, val weekMs: Long)
 private data class UsageReport(val dailyHours: Float, val apps: List<AppUse>)
 
 private fun usageAllowed(context: Context): Boolean = runCatching {
@@ -2545,6 +2559,27 @@ private fun loadUsage(context: Context): UsageReport? = runCatching {
     UsageReport(real.values.sum() / days / 3_600_000f, apps)
 }.getOrNull()
 
+/** Launchable apps for the phone mock's home screen, heaviest usage first. */
+private fun loadHomeApps(context: Context): List<AppUse> = runCatching {
+    val pm = context.packageManager
+    val used = loadUsage(context)?.apps.orEmpty()
+    val seen = used.mapTo(HashSet()) { it.pkg }
+    val rest = pm.queryIntentActivities(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0,
+    ).asSequence()
+        .map { it.activityInfo.applicationInfo }
+        .filter { it.packageName != context.packageName && seen.add(it.packageName) }
+        .take(20)
+        .map { info ->
+            val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
+            pm.getApplicationIcon(info).apply { setBounds(0, 0, 144, 144) }
+                .draw(android.graphics.Canvas(bitmap))
+            AppUse(info.packageName, pm.getApplicationLabel(info).toString(), bitmap.asImageBitmap(), 0, 0L)
+        }
+        .toList()
+    (used + rest).take(20)
+}.getOrDefault(emptyList())
+
 /** The usage access ask on the review step. [onSettled] fires once granted or skipped. */
 @Composable
 private fun UsageGate(unit: Dp, onSettled: () -> Unit) {
@@ -2576,15 +2611,26 @@ private fun UsageGate(unit: Dp, onSettled: () -> Unit) {
 // ── Shared page frame with back arrow ───────────────────────────────────────
 
 @Composable
-private fun Stage(onBack: () -> Unit, content: @Composable (unit: Dp, height: Dp) -> Unit) {
+private fun Stage(
+    onBack: () -> Unit,
+    content: @Composable BoxScope.(unit: Dp, height: Dp) -> Unit,
+) {
     BackHandler(onBack = onBack)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
         val unit = minOf(maxWidth, maxHeight * 0.46f)
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val height = maxHeight
-        Box(Modifier.fillMaxSize().padding(bottom = bottom + height * 0.02f)) { content(unit, height) }
+        Box(Modifier.fillMaxSize()) { content(unit, height) }
         BackArrow(maxWidth, maxHeight, alpha = { 1f }, modifier = Modifier.align(Alignment.TopStart), onClick = onBack)
     }
+}
+
+/** Black scrim over the system navigation area, so the page's bottom edge fades out. */
+@Composable
+private fun BoxScope.BottomFade(height: Dp) {
+    Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(height)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black, Color.Black)))
+    )
 }
 
 @Composable
@@ -2612,20 +2658,33 @@ private fun yearsBack(p: OnboardingProfile): Int =
 private fun NewsPage(profile: OnboardingProfile, onBack: () -> Unit, onNext: () -> Unit) = Stage(onBack) { unit, height ->
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { delay(300); phase = 1; delay(2200); phase = 2; delay(3800); phase = 3 }
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = unit * 0.08f),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(height * 0.15f))
-        RevealText("Now the bright side. With Koma\nyou could take back", fontSize = (unit.value * 0.056f).sp,
-            lineHeight = (unit.value * 0.073f).sp, start = phase >= 1)
-        Spacer(Modifier.height(height * 0.03f))
-        BlurInOut(visible = phase >= 2) { YearsRoller(yearsBack(profile), phase >= 2, unit * 1.35f) }
-        Spacer(Modifier.height(height * 0.03f))
-        RevealText("of waking life from the scroll,\nand spend it on the things\nyou keep meaning to do.",
-            fontSize = (unit.value * 0.056f).sp, lineHeight = (unit.value * 0.073f).sp, start = phase >= 3)
-        Spacer(Modifier.weight(1f))
-        BlurInOut(visible = phase >= 3, delayMillis = 1500, keepComposed = false) {
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dock = nav + height * 0.15f
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = unit * 0.08f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(height * 0.15f))
+            RevealText("Now the bright side. With Koma\nyou could take back", fontSize = (unit.value * 0.056f).sp,
+                lineHeight = (unit.value * 0.073f).sp, start = phase >= 1)
+            Spacer(Modifier.height(height * 0.03f))
+            BlurInOut(visible = phase >= 2) { YearsRoller(yearsBack(profile), phase >= 2, unit * 1.35f) }
+            Spacer(Modifier.height(height * 0.03f))
+            RevealText("of waking life from the scroll,\nand spend it on the things\nyou keep meaning to do.",
+                fontSize = (unit.value * 0.056f).sp, lineHeight = (unit.value * 0.073f).sp, start = phase >= 3)
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(dock))
+        }
+
+        BottomFade(dock)
+
+        BlurInOut(
+            visible = phase >= 3, delayMillis = 1500, keepComposed = false,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = unit * 0.08f).padding(bottom = nav + height * 0.02f),
+        ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Words("An estimate, assuming you trim screen time by 30%.", unit.value * 0.034f, IntroDim)
                 Spacer(Modifier.height(unit * 0.07f))
@@ -2643,149 +2702,132 @@ private fun AppsPage(
     onBack: () -> Unit, onNext: () -> Unit,
 ) = Stage(onBack) { unit, height ->
     val shown = apps.orEmpty().filter { it.pkg !in removed }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(height * 0.13f))
-        Words("These apps take up\nmost of your time", unit.value * 0.056f)
-        Spacer(Modifier.height(height * 0.04f))
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.045f)
-                .clip(RoundedCornerShape(unit * 0.07f)).background(IntroButton),
-        ) {
-            if (shown.isEmpty()) item {
-                Words(
-                    if (apps == null) "Turn on usage access on the earlier step to see your apps here."
-                    else "Nothing left on the list.",
-                    unit.value * 0.04f, IntroDim, Modifier.fillMaxWidth().padding(unit * 0.08f),
-                )
-            }
-            items(shown, key = { it.pkg }) { app ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = unit * 0.055f, vertical = unit * 0.045f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(app.icon, null, Modifier.size(unit * 0.09f).clip(CircleShape))
-                    Spacer(Modifier.width(unit * 0.065f))
-                    Column(Modifier.weight(1f)) {
-                        Text(app.label, color = Color.White, fontFamily = CalSansFamily, fontSize = (unit.value * 0.044f).sp, maxLines = 1)
-                        Text(
-                            if (app.todayMin > 0) "${clockText(app.todayMin / 60f)} today" else "Not used today",
-                            color = IntroDim, fontFamily = CalSansFamily, fontSize = (unit.value * 0.033f).sp,
-                        )
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dock = nav + height * 0.15f
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(height * 0.13f))
+            Words("These apps take up\nmost of your time", unit.value * 0.056f)
+            Spacer(Modifier.height(height * 0.04f))
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.045f)
+                    .clip(RoundedCornerShape(unit * 0.07f)).background(IntroButton),
+            ) {
+                if (shown.isEmpty()) item {
+                    Words(
+                        if (apps == null) "Turn on usage access on the earlier step to see your apps here."
+                        else "Nothing left on the list.",
+                        unit.value * 0.04f, IntroDim, Modifier.fillMaxWidth().padding(unit * 0.08f),
+                    )
+                }
+                items(shown, key = { it.pkg }) { app ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = unit * 0.055f, vertical = unit * 0.045f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(app.icon, null, Modifier.size(unit * 0.09f).clip(CircleShape))
+                        Spacer(Modifier.width(unit * 0.065f))
+                        Column(Modifier.weight(1f)) {
+                            Text(app.label, color = Color.White, fontFamily = CalSansFamily, fontSize = (unit.value * 0.044f).sp, maxLines = 1)
+                            Text(
+                                if (app.todayMin > 0) "${clockText(app.todayMin / 60f)} today" else "Not used today",
+                                color = IntroDim, fontFamily = CalSansFamily, fontSize = (unit.value * 0.033f).sp,
+                            )
+                        }
+                        Box(
+                            Modifier.size(unit * 0.09f).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
+                                .clickable(role = Role.Button) { onRemove(app.pkg) },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.Close, "Remove ${app.label}", tint = Color.White, modifier = Modifier.size(unit * 0.045f)) }
                     }
-                    Box(
-                        Modifier.size(unit * 0.09f).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
-                            .clickable(role = Role.Button) { onRemove(app.pkg) },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Close, "Remove ${app.label}", tint = Color.White, modifier = Modifier.size(unit * 0.045f)) }
                 }
             }
         }
-        Spacer(Modifier.height(unit * 0.035f))
-        Words("${shown.size} ${if (shown.size == 1) "app" else "apps"} selected", unit.value * 0.038f, IntroDim)
-        Spacer(Modifier.height(unit * 0.035f))
-        NextPill(unit, onClick = onNext)
+
+        BottomFade(dock)
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(bottom = nav + height * 0.02f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Words("${shown.size} ${if (shown.size == 1) "app" else "apps"} selected", unit.value * 0.038f, IntroDim)
+            Spacer(Modifier.height(unit * 0.035f))
+            NextPill(unit, onClick = onNext)
+        }
     }
 }
 
 // ── How it works ────────────────────────────────────────────────────────────
 
 @Composable
-private fun HowPage(app: AppUse?, onBack: () -> Unit, onNext: () -> Unit) {
+private fun HowPage(
+    apps: List<AppUse>,
+    app: AppUse?,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+) {
     var scene by rememberSaveable { mutableStateOf(0) }
     val context = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onNext() }
     val name = app?.label ?: "a favourite app"
     LaunchedEffect(scene) { if (scene == 0) { delay(2200); scene = 1 } }
 
-    Stage({ if (scene > 1) scene -= 1 else onBack() }) { unit, height ->
-        Column(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                detectTapGestures {
-                    if (scene in 1..3) scene += 1
-                    if (scene == 4) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed(context)) {
-                            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else onNext()
-                    }
-                }
-            },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(height * 0.15f))
-            Words(if (scene == 0) "" else "How it works", unit.value * 0.038f, IntroDim)
-            Spacer(Modifier.height(height * 0.015f))
-            val title = when (scene) {
-                0 -> "This is Koma\nin action."
-                1 -> "Almost on autopilot,\nyou open $name."
-                2 -> "The feed starts to\npull you in. Only\nthis time…"
-                3 -> "Koma taps your\nshoulder before the\nscroll takes over."
-                else -> "Let Koma send these\nnudges? You can mute\nthem whenever you like."
-            }
-            Box(Modifier.fillMaxWidth().height(height * 0.19f).padding(horizontal = unit * 0.06f), Alignment.TopCenter) {
-                key(scene) { RevealText(title, fontSize = (unit.value * 0.068f).sp, lineHeight = (unit.value * 0.09f).sp) }
-            }
-            Spacer(Modifier.height(height * 0.025f))
-            if (scene in 1..3) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.07f)) {
-                    PhoneMock(feed = scene > 1, app = app, unit = unit)
-                    if (scene == 3) BlurInOut(visible = true, delayMillis = 500, modifier = Modifier.padding(top = unit * 0.3f)) {
-                        Row(
-                            Modifier.padding(horizontal = unit * 0.055f).clip(RoundedCornerShape(unit * 0.08f))
-                                .background(Color(0xFF252525)).padding(unit * 0.055f),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Image(painterResource(R.drawable.koma_mark), null, Modifier.size(unit * 0.08f))
-                            Spacer(Modifier.width(unit * 0.045f))
-                            Text(
-                                "Look up for a second  •  now\n" + (app?.let {
-                                    "You have had ${clockText(it.todayMin / 60f)} of ${it.label} today. Stretch, sip some water?"
-                                } ?: "You have been scrolling a while. Stretch, sip some water?"),
-                                color = Color.White, fontFamily = CalSansFamily,
-                                fontSize = (unit.value * 0.036f).sp, lineHeight = (unit.value * 0.052f).sp,
-                            )
-                        }
-                    }
-                }
-                Words("Tap to continue", unit.value * 0.038f, IntroDim)
+    fun advance() {
+        when {
+            scene == 0 -> scene = 1
+            scene in 1..3 -> scene += 1
+            else -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed(context)) {
+                    ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else onNext()
             }
         }
     }
-}
 
-@Composable
-private fun PhoneMock(feed: Boolean, app: AppUse?, unit: Dp) {
-    Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            fun block(x: Float, y: Float, bw: Float, bh: Float, color: Color = Color(0xFF333333), r: Float = bh / 2) =
-                drawRoundRect(color, Offset(x * w, y * w), Size(bw * w, bh * w), CornerRadius(r * w))
-            block(0f, 0f, 1f, 2f, Color(0xFF212223), 0.14f)
-            block(0.035f, 0.035f, 0.93f, 2f, Color(0xFF131313), 0.11f)
-            block(0.455f, 0.07f, 0.09f, 0.09f)
-            if (feed) {
-                block(0.07f, 0.2f, 0.2f, 0.075f)
-                block(0.75f, 0.2f, 0.075f, 0.075f); block(0.86f, 0.2f, 0.075f, 0.075f)
-                block(0.035f, 0.31f, 0.93f, 0.2f, r = 0f)
-                for (i in 0..2) block(0.07f + i * 0.14f, 0.54f, 0.065f, 0.065f)
-                block(0.07f, 0.63f, 0.86f, 0.035f)
-                block(0.07f, 0.74f, 0.08f, 0.08f); block(0.17f, 0.75f, 0.2f, 0.03f); block(0.17f, 0.795f, 0.27f, 0.028f)
-                block(0.035f, 0.87f, 0.93f, 0.7f, r = 0f)
-            } else {
-                for (row in 0..2) for (col in 0..3) {
-                    if (row == 0 && col == 0 && app != null) continue
-                    block(0.095f + col * 0.214f, 0.26f + row * 0.214f, 0.165f, 0.165f)
+    Stage({ if (scene > 1) scene -= 1 else onBack() }) { unit, height ->
+        val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val dock = nav + height * 0.16f
+
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { advance() } },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(height * 0.15f))
+                Words(if (scene == 0) "" else "How it works", unit.value * 0.046f, IntroDim)
+                Spacer(Modifier.height(height * 0.015f))
+                val title = when (scene) {
+                    0 -> "This is Koma\nin action."
+                    1 -> "Almost on autopilot,\nyou open $name."
+                    2 -> "The feed starts to\npull you in. Only\nthis time…"
+                    3 -> "Koma taps your\nshoulder before the\nscroll takes over."
+                    else -> "Let Koma send these\nnudges? You can mute\nthem whenever you like."
                 }
-                val sage = KomaColors.Sage
-                val stroke = w * 0.012f
-                val curve = Path().apply { moveTo(w * 0.37f, w * 0.68f); quadraticTo(w * 0.38f, w * 0.48f, w * 0.27f, w * 0.38f) }
-                drawPath(curve, sage, style = Stroke(stroke, cap = StrokeCap.Round))
-                drawLine(sage, Offset(w * 0.27f, w * 0.38f), Offset(w * 0.33f, w * 0.375f), stroke, StrokeCap.Round)
-                drawLine(sage, Offset(w * 0.27f, w * 0.38f), Offset(w * 0.28f, w * 0.44f), stroke, StrokeCap.Round)
+                Box(Modifier.fillMaxWidth().height(height * 0.19f).padding(horizontal = unit * 0.06f), Alignment.TopCenter) {
+                    key(scene) { RevealText(title, fontSize = (unit.value * 0.068f).sp, lineHeight = (unit.value * 0.09f).sp) }
+                }
+                Spacer(Modifier.height(height * 0.025f))
+                if (scene in 1..3) {
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = unit * 0.07f)) {
+                        PhoneMock(apps = apps, focus = app, scene = scene, unit = unit)
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(dock))
             }
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), size.height * 0.55f, size.height))
-        }
-        if (!feed && app != null) BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Image(app.icon, app.label, Modifier.offset(maxWidth * 0.09f, maxWidth * 0.255f).size(maxWidth * 0.175f))
+
+            BottomFade(dock)
+
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(bottom = nav + height * 0.03f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                NextPill(unit, onClick = { advance() })
+            }
         }
     }
 }
