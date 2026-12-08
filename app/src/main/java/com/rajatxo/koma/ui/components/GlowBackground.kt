@@ -36,9 +36,9 @@ fun Modifier.glowBackground(): Modifier = drawBehind {
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to Color.White.copy(alpha = 0.95f),
-                    0.32f to Color.White.copy(alpha = 0.22f),
-                    0.68f to Color(0xFF0E0E0E),
+                    0.00f to Color(0xFF3A3A3A),
+                    0.32f to Color(0xFF242424),
+                    0.68f to Color(0xFF0F0F0F),
                     1.00f to Color.Black
                 ),
                 center = Offset(cx, 0f),

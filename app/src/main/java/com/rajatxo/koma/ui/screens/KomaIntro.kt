@@ -78,9 +78,7 @@ private val Dim = Color(0xFF8A8A8A)
 private val PillBg = Color(0xFF1E1E1E)
 private val Err = Color(0xFFE5736B)
 
-private const val HOLD_MS = 700L           // splash holds still
-private const val WORDMARK_MS = 300        // "Koma" blurs out first
-private const val GO_DELAY_MS = 180L       // the commas break away a beat later
+private const val HOLD_MS = 850L           // splash holds still, then the mark flies up
 private const val REVEAL_MS = 650          // the mark racks into focus before anything moves
 
 // Vertical layout: every y is MID * height + k * width.
@@ -128,10 +126,8 @@ fun KomaIntro(
             val pillRow = width * 0.139f
             val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-            val flight = remember { Animatable(0f) }   // 0..1 clock for glow / arrow / next scene
-            val fade = remember { Animatable(0f) }     // wordmark blur-out
+            val flight = remember { Animatable(0f) }   // 0..1 clock for the flight / arrow / next scene
             val reveal = remember { Animatable(1f) }   // 1 = mark fully blurred, 0 = sharp
-            val inAlpha = remember { Animatable(0f) }  // wordmark fade-in
             var go by remember { mutableStateOf(false) }
             var tagline by remember { mutableStateOf(false) }
             var question by remember { mutableStateOf(false) }
@@ -142,12 +138,9 @@ fun KomaIntro(
             var error by remember { mutableStateOf<String?>(null) }
 
             LaunchedEffect(Unit) {
-                // the mark starts out of focus and racks in; "Koma" fades up under it
+                // the mark starts out of focus and racks in, then the commas break away
                 launch { reveal.animateTo(0f, tween(REVEAL_MS, easing = FastOutSlowInEasing)) }
-                launch { inAlpha.animateTo(1f, tween(500, easing = LinearOutSlowInEasing)) }
                 delay(HOLD_MS)
-                launch { fade.animateTo(1f, tween(WORDMARK_MS, easing = FastOutSlowInEasing)) }
-                delay(GO_DELAY_MS)
                 go = true
                 launch { flight.animateTo(1f, tween(FLIGHT_MS, easing = LinearEasing)) }
                 snapshotFlow { flight.value }.first { it >= SCENE_AT }
@@ -168,9 +161,9 @@ fun KomaIntro(
             val q2K by animateFloatAsState(if (signIn) K_Q2_SIGN else K_Q2_Q, glide, label = "q2K")
             val qDim by animateFloatAsState(if (signIn) 0.36f else 1f, tween(650), label = "qDim")
 
-            // ── mark, wordmark ──
+            // ── mark ──
             val splash = width * 0.34f
-            val splashTop = height * 0.335f
+            val splashTop = height * 0.5f - splash / 2f   // no wordmark under it: sit dead centre
             KomaMark(
                 go = go,
                 flight = { flight.value },
@@ -182,25 +175,6 @@ fun KomaIntro(
                 ey = with(density) { (height * 0.159f).toPx() },
                 s1 = with(density) { (width * 0.24f).toPx() },
             )
-            Box(
-                Modifier.align(Alignment.TopCenter)
-                    .offset(y = splashTop + splash + height * 0.008f)
-                    .graphicsLayer {
-                        val f = fade.value
-                        alpha = inAlpha.value * (1f - f)
-                        scaleX = 1f - 0.06f * f; scaleY = scaleX
-                        val r = 22.dp.toPx() * f
-                        renderEffect = if (r > 0.5f && Build.VERSION.SDK_INT >= 31) BlurEffect(r, r, TileMode.Decal) else null
-                    },
-            ) {
-                BlurRevealText(
-                    text = "Koma", color = Color.White, fontSize = (width.value * 0.105f).toInt(),
-                    fontWeight = FontWeight.SemiBold, fontFamily = CalSansFamily,
-                    delayMillis = 200, perCharDurationMillis = 300, staggerMillis = 30,
-                    maxBlurDp = 10.dp, fillWidth = false,
-                )
-            }
-
             // ── hero text: tagline and question share one size and weight ──
             @Composable
             fun heroLine(text: String, delayMs: Int, y: () -> Float, dim: () -> Float) {
