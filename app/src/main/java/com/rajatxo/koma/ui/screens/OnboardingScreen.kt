@@ -1832,7 +1832,10 @@ private fun NameEntry(
         delay(450)
         runCatching { focusRequester.requestFocus() }
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = unit * 0.09f),
+    ) {
         AuthField(
             value = name,
             onValueChange = onName,
@@ -1843,10 +1846,10 @@ private fun NameEntry(
             imeAction = ImeAction.Done,
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.focusRequester(focusRequester),
-            fontFactor = 0.058f,
-            heightFactor = 0.15f,
+            fontFactor = 0.052f,
+            heightFactor = 0.13f,
         )
-        Spacer(Modifier.height(unit * 0.04f))
+        Spacer(Modifier.height(unit * 0.035f))
         AuthPill(
             label = "Continue",
             width = unit,
@@ -1855,8 +1858,8 @@ private fun NameEntry(
             loading = false,
             dimmed = name.isBlank(),
             onClick = onDone,
-            heightFactor = 0.14f,
-            fontFactor = 0.046f,
+            heightFactor = 0.12f,
+            fontFactor = 0.042f,
         )
     }
 }
