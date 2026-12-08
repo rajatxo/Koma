@@ -849,17 +849,8 @@ private fun revealMs(text: String): Int =
     (text.length - 1).coerceAtLeast(0) * staggerFor(text.length) + REVEAL_CHAR_MS
 
 // ── Palette ─────────────────────────────────────────────────────────────────
-// The five brand gradients, top-left → bottom-right.
-private val Grad1 = listOf(Color(0xFFE2C9FF), Color(0xFF8CFFDD))
-private val Grad2 = listOf(Color(0xFFA9CBFF), Color(0xFFB39AFF))
-private val Grad3 = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
-private val Grad4 = listOf(Color(0xFFEDC9F2), Color(0xFFEDFF4A))
-private val Grad5 = listOf(Color(0xFFECB8FF), Color(0xFFFFD6AA))
-
-/** Each answer glows in its own gradient as it is carried up the page. */
-private val ANSWER_GRADIENTS = listOf(Grad1, Grad2, Grad3, Grad4, Grad5)
-/** The years reel and the progress bar. */
-private val RollerGradient = Grad3
+// One accent gradient, soft lime → pale aqua. Answers, the reel and the bar all use it.
+private val AccentGradient = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
 /** A phrase picked out inside a white sentence (a single flat colour, so it reads cleanly). */
 private val HighlightColor = Color(0xFFD4FF9C)
 
@@ -1048,8 +1039,8 @@ private fun SetupPage(
     }
 
     // ── Every sentence, written once so timings can be chained from their lengths ──
-    val nameLead = "Let's tune things\nto you."
-    val nameAsk = "What should I\ncall you?"
+    val nameLead = "Let's tune a few things\nto fit your day."
+    val nameAsk = "By the way,\nwhat should I call you?"
     val nameMeet = "Lovely to meet you, $cleanName."
     val intro = "I'll ask a few easy questions first. Don't worry about getting them " +
         "perfect, I'll set things up based on your answers."
@@ -1626,7 +1617,7 @@ private fun StepSlot(
                 delayMillis = answerDelay,
                 settle = true,
                 instant = instant,
-                gradient = ANSWER_GRADIENTS[index % ANSWER_GRADIENTS.size],
+                gradient = AccentGradient,
                 anchorKey = anchorKey,
                 anchors = anchors,
                 modifier = Modifier.padding(top = gap),
@@ -2068,7 +2059,7 @@ private fun ReviewBar(progress: () -> Float, unit: Dp) {
                 .clip(shape)
                 .background(
                     Brush.horizontalGradient(
-                        RollerGradient,
+                        AccentGradient,
                     )
                 ),
         )
@@ -2312,7 +2303,7 @@ private fun YearsRoller(target: Int, play: Boolean, unit: Dp) {
             BasicText(
                 text = if (k == 1) "1 year" else "$k years",
                 style = TextStyle(
-                    brush = Brush.linearGradient(RollerGradient),
+                    brush = Brush.linearGradient(AccentGradient),
                     fontSize = (unit.value * 0.14f).sp,
                     fontFamily = CalSansFamily,
                     fontWeight = FontWeight.Bold,
