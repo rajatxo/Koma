@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Patterns
+import android.view.HapticFeedbackConstants
+import android.view.View
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -74,6 +76,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -87,9 +91,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -195,6 +203,7 @@ fun OnboardingScreen(
                 onFinished = { page = 1 },
             )
             1 -> SetupPage(
+                onBack = { page = 0 },
                 onFinished = { profile ->
                     onProfile(profile)
                     page = 2
@@ -922,6 +931,8 @@ private fun AuthPill(
     dimmed: Boolean,
     onClick: () -> Unit,
     icon: (@Composable () -> Unit)? = null,
+    heightFactor: Float = 0.139f,
+    fontFactor: Float = 0.04f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -939,7 +950,7 @@ private fun AuthPill(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(width * 0.139f)
+            .height(width * heightFactor)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -974,7 +985,8 @@ private fun AuthPill(
         Text(
             text = label,
             color = foreground,
-            fontSize = (width.value * 0.04f).sp,
+            fontFamily = CalSansFamily,
+            fontSize = (width.value * fontFactor).sp,
             fontWeight = FontWeight.Medium,
         )
     }
@@ -1174,8 +1186,10 @@ private fun AuthField(
     keyboardActions: KeyboardActions,
     password: Boolean = false,
     modifier: Modifier = Modifier,
+    fontFactor: Float = 0.047f,
+    heightFactor: Float = 0.139f,
 ) {
-    val fontSize = (width.value * 0.047f).sp
+    val fontSize = (width.value * fontFactor).sp
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1188,7 +1202,7 @@ private fun AuthField(
         keyboardActions = keyboardActions,
         modifier = modifier
             .fillMaxWidth()
-            .height(width * 0.139f)
+            .height(width * heightFactor)
             .clip(CircleShape)
             .background(IntroButton),
         decorationBox = { inner ->
@@ -1199,7 +1213,12 @@ private fun AuthField(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (value.isEmpty()) {
-                    Text(text = placeholder, color = IntroDim.copy(alpha = 0.7f), fontSize = fontSize)
+                    Text(
+                        text = placeholder,
+                        color = IntroDim.copy(alpha = 0.7f),
+                        fontFamily = CalSansFamily,
+                        fontSize = fontSize,
+                    )
                 }
                 inner()
             }
@@ -1258,21 +1277,36 @@ private const val STEP_SCREEN = 4
 private const val STEP_REVIEW = 5
 private const val STEP_FINALE = 6
 
-/** Reveal cadence shared by every line on the setup pages. */
-private const val REVEAL_CHAR = 420        // ms for one letter to settle
-private const val READ_PAUSE = 650         // quiet time after a line before the next one
-private const val LINE_START = 450         // ms before the first line on a page
-private const val ANSWER_START = 350       // ms before an answer reveals in its slot
-private const val ANSWER_DIM = 1500        // ms an answer stays bright before it settles
-
-/** Long sentences reveal a little quicker per letter so they never drag. */
-private fun revealStagger(len: Int) = if (len > 70) 15 else 30
-private fun revealMs(text: String) = (text.length - 1).coerceAtLeast(0) * revealStagger(text.length) + REVEAL_CHAR
-
 private const val MIN_AGE = 10
 private const val MAX_AGE = 99
 private const val LIFESPAN = 80
 private const val WAKING_HOURS = 16f
+
+// ── Pacing — tune the whole page's tempo from here ──
+/** How long a single letter takes to go from blurred to sharp. */
+private const val REVEAL_CHAR_MS = 800
+/** A sentence never takes longer than about this to type out; long ones speed up to fit. */
+private const val REVEAL_BUDGET_MS = 3600
+private const val REVEAL_MIN_STAGGER = 24
+private const val REVEAL_MAX_STAGGER = 55
+/** Pause after a sentence finishes, before the next one starts. */
+private const val PAUSE_SHORT = 900
+private const val PAUSE_LONG = 1300
+/** How dim a line is while it is carried at the top of the next page. */
+private const val CARRY_LEVEL = 0.45f
+
+// ── Text sizes, as fractions of the layout unit ──
+private const val T_ASK_BIG = 0.080f
+private const val T_ASK = 0.074f
+private const val T_BODY = 0.064f
+private const val T_SMALL = 0.057f
+
+private fun staggerFor(length: Int): Int =
+    (REVEAL_BUDGET_MS / length.coerceAtLeast(1)).coerceIn(REVEAL_MIN_STAGGER, REVEAL_MAX_STAGGER)
+
+/** How long [text] takes to finish revealing. Used to chain sentences with a pause between. */
+private fun revealMs(text: String): Int =
+    (text.length - 1).coerceAtLeast(0) * staggerFor(text.length) + REVEAL_CHAR_MS
 
 private val RollerColor = Color(0xFFB9F6D8)
 
@@ -1306,20 +1340,49 @@ private val SCREEN_OPTIONS = listOf(
     ScreenTimeOption("No idea", 4.5f),
 )
 
+// ── Haptics ─────────────────────────────────────────────────────────────────
+
+/** Tick = barely there, Soft = a light tap, Strong = a firm confirmation. */
+private enum class Haptic { Tick, Soft, Strong }
+
+private fun View.buzz(kind: Haptic) {
+    val constant = when (kind) {
+        Haptic.Tick -> HapticFeedbackConstants.CLOCK_TICK
+        Haptic.Soft -> HapticFeedbackConstants.VIRTUAL_KEY
+        Haptic.Strong ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+            else HapticFeedbackConstants.LONG_PRESS
+    }
+    performHapticFeedback(constant)
+}
+
+/** Remembers where a line sits, so the page can scroll that line to the top slot. */
+private fun Modifier.anchor(
+    registry: MutableMap<String, LayoutCoordinates>?,
+    key: String?,
+): Modifier =
+    if (registry == null || key == null) this
+    else this.onGloballyPositioned { registry[key] = it }
+
 /**
- * One continuous conversation. Every answer settles into a dimmed stack that
- * drifts up under the orb while the next question reveals below it:
+ * One continuous conversation.
+ *
+ * Every page shows its own new lines plus only the last one or two lines of the
+ * page before, dimmed and parked right under the mark. When an answer is given the
+ * old lines drift up and fade, the answer reveals in place, then scrolls up to
+ * become that dimmed line while the next question reveals underneath it.
  *
  *   name → goal → age → what fills your days → screen time
- *        → "putting your answers together" progress bar
- *        → the finale: two lines of setup, a day count, and a years counter
- *          that rolls up like a slot reel.
+ *        → "putting your answers together" bar
+ *        → finale: an opener, a day count, and a years counter that rolls like a reel.
  *
- * The back arrow steps one question back. The finale hands the answers to
- * [onFinished]; the next page (permissions) takes over from there.
+ * The back arrow is on every page. The finale hands the answers to [onFinished].
  */
 @Composable
-private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
+private fun SetupPage(
+    onBack: () -> Unit,
+    onFinished: (OnboardingProfile) -> Unit,
+) {
     var step by rememberSaveable { mutableStateOf(STEP_NAME) }
     var name by rememberSaveable { mutableStateOf("") }
     var goal by rememberSaveable { mutableStateOf("") }
@@ -1327,50 +1390,81 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
     var role by rememberSaveable { mutableStateOf("") }
     var screenIndex by rememberSaveable { mutableStateOf(-1) }
 
-    // Steps before this one were restored (rotation etc.), so they skip their reveal.
+    // Lines from steps before this one were restored (rotation etc.), so they skip their reveal.
     val firstStep = remember { step }
     var reviewDone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    val view = LocalView.current
     var locked by remember { mutableStateOf(false) }
-    var furthest by remember { mutableStateOf(step) }
 
-    val nameLine1 = "Let's tune things to you."
-    val nameLine2 = "What should I call you?"
-    val goalLine1 = "I'll ask a few easy questions first. Don't worry about getting them perfect, " +
-        "I'll set things up based on your answers."
-    val goalLine2 = "Where do you want to put your energy?"
-    val ageLine = "How old are you?"
-    val roleLine = "What fills most of your days?"
-    val screenLine = "On a normal day, how long are you on your phone? A guess is fine."
+    // Layout coordinates used to park the carried line right under the mark.
+    val anchors = remember { HashMap<String, LayoutCoordinates>() }
+    val viewportRef = remember { arrayOfNulls<LayoutCoordinates>(2) } // [0] viewport, [1] end of content
 
     val cleanName = name.trim()
-    // Each page waits for the answer above it to finish revealing.
-    val greeting = "Lovely to meet you, $cleanName."
-    fun replyMs(reply: String) = ANSWER_START + revealMs(reply) + READ_PAUSE
-    val goalStart = replyMs(greeting)
-    val ageStart = replyMs(goal)
-    val roleStart = replyMs("$age")
-    val screenStart = replyMs(role)
     val screenOption = SCREEN_OPTIONS.getOrNull(screenIndex)
-    val reviewStart = replyMs(screenOption?.label.orEmpty())
-    val canGoBack = step in STEP_GOAL..STEP_SCREEN
 
-    BackHandler(enabled = canGoBack) { step -= 1 }
+    fun goBack() {
+        if (locked) return
+        view.buzz(Haptic.Tick)
+        focus.clearFocus()
+        when {
+            step <= STEP_NAME -> onBack()
+            step >= STEP_FINALE -> step = STEP_SCREEN
+            else -> step -= 1
+        }
+    }
+    BackHandler { goBack() }
 
-    /** Tapping an answer: let it flash for a beat, then move on. */
-    fun choose(save: () -> Unit) {
+    /** Tapping an answer: buzz, let it flash for a beat, then move on. */
+    fun choose(kind: Haptic = Haptic.Soft, save: () -> Unit) {
         if (locked) return
         locked = true
+        view.buzz(kind)
         focus.clearFocus()
         save()
         scope.launch {
             delay(380)
             step += 1
-            furthest = maxOf(furthest, step)
             locked = false
         }
     }
+
+    // ── Every sentence, written once so timings can be chained from their lengths ──
+    val nameLead = "Let's tune things\nto you."
+    val nameAsk = "What should I\ncall you?"
+    val nameMeet = "Lovely to meet you, $cleanName."
+    val intro = "I'll ask a few easy questions first. Don't worry about getting them " +
+        "perfect, I'll set things up based on your answers."
+    val goalAsk = "Where do you want to\nput your energy?"
+    val ageAsk = "How old are you?"
+    val roleAsk = "What fills most of\nyour days?"
+    val screenAsk = "On a normal day, how long\nare you on your phone?\nA guess is fine."
+    val reviewAsk = "Putting your answers\ntogether…"
+    val reviewClosing = "Thanks, $cleanName.\nI know where to start."
+
+    // ── Timeline (ms after each page appears) ──
+    val carryStart = 700                       // the answer reveals while the page scrolls up
+    val t0Lead = 800
+    val t0Ask = t0Lead + revealMs(nameLead) + PAUSE_SHORT
+    val t0Widget = t0Ask + revealMs(nameAsk) + 500
+
+    val t1Intro = carryStart + revealMs(nameMeet) + PAUSE_SHORT
+    val t1Ask = t1Intro + revealMs(intro) + PAUSE_LONG
+    val t1Widget = t1Ask + revealMs(goalAsk) + 500
+
+    val t2Ask = carryStart + revealMs(goal) + PAUSE_SHORT
+    val t2Widget = t2Ask + revealMs(ageAsk) + 500
+
+    val t3Ask = carryStart + revealMs("$age") + PAUSE_SHORT
+    val t3Widget = t3Ask + revealMs(roleAsk) + 500
+
+    val t4Ask = carryStart + revealMs(role) + PAUSE_SHORT
+    val t4Widget = t4Ask + revealMs(screenAsk) + 500
+
+    val t5Ask = carryStart + revealMs(screenOption?.label.orEmpty()) + PAUSE_SHORT
+    val t5Bar = t5Ask + revealMs(reviewAsk) + 700
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1380,9 +1474,12 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
     ) {
         val width = maxWidth
         val height = maxHeight
+        // Sizes follow the smaller of "wide" and "tall", so short phones don't overflow.
+        val unit = minOf(width, height * 0.46f)
         val density = LocalDensity.current
         val scroll = rememberScrollState()
         val keyboardUp = WindowInsets.ime.getBottom(density) > 0
+        val navBottomPx = WindowInsets.navigationBars.getBottom(density)
         val inFinale = step >= STEP_FINALE
 
         val stackAlpha by animateFloatAsState(
@@ -1390,33 +1487,69 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
             animationSpec = tween(700),
             label = "stackAlpha",
         )
-        val backAlpha by animateFloatAsState(
-            targetValue = if (canGoBack) 1f else 0f,
-            animationSpec = tween(300),
-            label = "backAlpha",
-        )
 
-        // Keep the newest line parked near the middle of the screen.
-        LaunchedEffect(step, scroll.maxValue, keyboardUp) {
-            scroll.animateScrollTo(scroll.maxValue, tween(650, easing = LinearOutSlowInEasing))
+        // ── Scrolling: park the carried line just under the mark; keep the widget on screen ──
+        val topSlotPx = with(density) { (height * 0.171f + width * 0.12f).toPx() }
+        val bottomGapPx = with(density) { (height * 0.03f).toPx() }
+        LaunchedEffect(step, keyboardUp) {
+            var lastTarget = Int.MIN_VALUE
+            while (true) {
+                withFrameNanos { }
+                val viewport = viewportRef[0]
+                val end = viewportRef[1]
+                if (viewport != null && viewport.isAttached && end != null && end.isAttached) {
+                    val key = when (step) {
+                        STEP_GOAL -> "a0"
+                        STEP_AGE -> "a1"
+                        STEP_ROLE -> "p2"
+                        STEP_SCREEN -> "a3"
+                        STEP_REVIEW -> "a4"
+                        else -> null
+                    }
+                    val anchor = key?.let { anchors[it] }
+                    if (key == null || (anchor != null && anchor.isAttached)) {
+                        val viewportTop = viewport.positionInRoot().y
+                        val viewportHeight = viewport.size.height.toFloat()
+                        val anchorTarget = if (anchor != null) {
+                            anchor.positionInRoot().y - viewportTop + scroll.value - topSlotPx
+                        } else {
+                            0f
+                        }
+                        val gap = if (keyboardUp) bottomGapPx else navBottomPx + bottomGapPx
+                        val bottomTarget =
+                            end.positionInRoot().y - viewportTop + scroll.value - (viewportHeight - gap)
+                        val target = maxOf(anchorTarget, bottomTarget)
+                            .coerceIn(0f, scroll.maxValue.toFloat())
+                            .roundToInt()
+                        if (abs(target - lastTarget) > 3) {
+                            lastTarget = target
+                            scroll.animateScrollTo(target, tween(850, easing = LinearOutSlowInEasing))
+                        }
+                    }
+                }
+                delay(120)
+            }
         }
 
-        // Review: bar fills, then the closing line shows, then the finale takes over.
+        // ── Review: bar fills, the closing line shows, then the finale takes over ──
         val progress = remember { Animatable(0f) }
         LaunchedEffect(step) {
             if (step == STEP_REVIEW) {
-                delay((reviewStart + revealMs("Putting your answers together…") + READ_PAUSE).toLong())
-                progress.animateTo(1f, tween(3200, easing = FastOutSlowInEasing))
-                delay(250)
+                delay(t5Bar.toLong())
+                progress.animateTo(1f, tween(3600, easing = FastOutSlowInEasing))
+                delay(300)
                 reviewDone = true
-                delay(2300)
+                delay(revealMs(reviewClosing) + 1900L)
                 step = STEP_FINALE
+            } else if (step < STEP_REVIEW) {
+                reviewDone = false
+                progress.snapTo(0f)
             }
         }
 
         // ── The stack ──
-        val fadeStartPx = with(density) { (height * 0.09f).toPx() }
-        val fadeEndPx = with(density) { (height * 0.27f).toPx() }
+        val fadeEndPx = topSlotPx
+        val fadeStartPx = fadeEndPx - with(density) { (height * 0.06f).toPx() }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1427,7 +1560,7 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
                 }
                 .drawWithContent {
                     drawContent()
-                    // Older lines melt away under the orb.
+                    // Anything that drifts above the top slot melts away under the mark.
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(Color.Transparent, Color.Black),
@@ -1437,196 +1570,222 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
                         blendMode = BlendMode.DstIn,
                     )
                 }
+                .onGloballyPositioned { viewportRef[0] = it }
                 .verticalScroll(scroll, enabled = false)
                 .padding(horizontal = width * 0.067f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(height * 0.38f))
 
-            val gap = height * 0.034f
+            val gap = height * 0.032f
 
-            // Only the answer that just landed stays above the current question;
-            // everything older collapses and fades away under the mark.
-            // ── 1. Name ──
-            StepLines(visible = step == STEP_NAME) {
-                StackLine(
-                    text = nameLine1,
-                    width = width,
-                    latest = true,
-                    dimAfterMillis = 2600,
-                    delayMillis = LINE_START,
-                    instant = firstStep > STEP_NAME,
-                    fontSize = (width.value * 0.062f).sp,
-                    lineHeight = (width.value * 0.082f).sp,
-                )
-                StackLine(
-                    text = nameLine2,
-                    width = width,
-                    latest = step == STEP_NAME,
-                    delayMillis = LINE_START + revealMs(nameLine1) + READ_PAUSE,
-                    instant = firstStep > STEP_NAME,
-                    modifier = Modifier.padding(top = gap),
-                    fontSize = (width.value * 0.075f).sp,
-                    lineHeight = (width.value * 0.094f).sp,
-                )
-            }
+            // ── Page 1 · name ──
+            Beat(
+                text = nameLead,
+                unit = unit,
+                step = step,
+                ownStep = STEP_NAME,
+                lastStep = STEP_NAME,
+                sizeFactor = T_BODY,
+                delayMillis = t0Lead,
+                dimAfterMillis = t0Ask,
+                instant = firstStep > STEP_NAME,
+            )
+            Beat(
+                text = nameAsk,
+                unit = unit,
+                step = step,
+                ownStep = STEP_NAME,
+                lastStep = STEP_NAME,
+                sizeFactor = T_ASK_BIG,
+                delayMillis = t0Ask,
+                instant = firstStep > STEP_NAME,
+                modifier = Modifier.padding(top = gap),
+            )
             StepSlot(
-                active = step == STEP_NAME,
-                answered = step > STEP_NAME,
-                answer = greeting,
-                width = width,
+                index = STEP_NAME,
+                step = step,
+                answer = nameMeet,
+                unit = unit,
                 gap = gap,
-                widgetDelay = LINE_START + revealMs(nameLine1) + READ_PAUSE +
-                    revealMs(nameLine2) + READ_PAUSE,
-                visible = step <= STEP_NAME + 1,
-                remembered = step < furthest,
+                answerDelay = carryStart,
+                widgetDelay = t0Widget,
+                anchorKey = "a0",
+                anchors = anchors,
+                instant = firstStep > STEP_NAME + 1,
             ) {
                 NameEntry(
                     name = name,
                     onName = { if (it.length <= 24) name = it },
-                    width = width,
-                    onDone = { if (cleanName.isNotEmpty()) choose { } },
+                    unit = unit,
+                    onDone = { if (cleanName.isNotEmpty()) choose(Haptic.Strong) { } },
                 )
             }
 
-            // ── 2. Goal ──
-            StepLines(visible = step == STEP_GOAL) {
-                StackLine(
-                    text = goalLine1,
-                    width = width,
-                    latest = true,
-                    delayMillis = goalStart,
-                    instant = firstStep > STEP_GOAL,
-                    modifier = Modifier.padding(top = gap * 1.3f),
-                )
-                StackLine(
-                    text = goalLine2,
-                    width = width,
-                    latest = step == STEP_GOAL,
-                    delayMillis = goalStart + revealMs(goalLine1) + READ_PAUSE,
+            // ── Page 2 · goal ──
+            if (step >= STEP_GOAL) {
+                Beat(
+                    text = intro,
+                    unit = unit,
+                    step = step,
+                    ownStep = STEP_GOAL,
+                    lastStep = STEP_GOAL,
+                    sizeFactor = T_SMALL,
+                    delayMillis = t1Intro,
+                    dimAfterMillis = t1Ask,
                     instant = firstStep > STEP_GOAL,
                     modifier = Modifier.padding(top = gap),
                 )
-            }
-            StepSlot(
-                active = step == STEP_GOAL,
-                answered = step > STEP_GOAL,
-                answer = goal,
-                width = width,
-                gap = gap,
-                widgetDelay = goalStart + revealMs(goalLine1) + READ_PAUSE +
-                    revealMs(goalLine2) + READ_PAUSE,
-                visible = step <= STEP_GOAL + 1,
-                remembered = step < furthest,
-            ) {
-                ChipGroup(
-                    options = GOALS,
-                    selected = goal,
-                    width = width,
-                    onPick = { picked -> choose { goal = picked } },
+                Beat(
+                    text = goalAsk,
+                    unit = unit,
+                    step = step,
+                    ownStep = STEP_GOAL,
+                    lastStep = STEP_GOAL,
+                    sizeFactor = T_ASK,
+                    delayMillis = t1Ask,
+                    instant = firstStep > STEP_GOAL,
+                    modifier = Modifier.padding(top = gap),
                 )
+                StepSlot(
+                    index = STEP_GOAL,
+                    step = step,
+                    answer = goal,
+                    unit = unit,
+                    gap = gap,
+                    answerDelay = carryStart,
+                    widgetDelay = t1Widget,
+                    anchorKey = "a1",
+                    anchors = anchors,
+                    instant = firstStep > STEP_GOAL + 1,
+                ) {
+                    ChipGroup(
+                        options = GOALS,
+                        selected = goal,
+                        unit = unit,
+                        onPick = { picked -> choose { goal = picked } },
+                    )
+                }
             }
 
-            // ── 3. Age ──
-            StepLines(visible = step == STEP_AGE) {
-                StackLine(
-                    text = ageLine,
-                    width = width,
-                    latest = step == STEP_AGE,
-                    delayMillis = ageStart,
+            // ── Page 3 · age ──
+            if (step >= STEP_AGE) {
+                Beat(
+                    text = ageAsk,
+                    unit = unit,
+                    step = step,
+                    ownStep = STEP_AGE,
+                    lastStep = STEP_ROLE, // short enough to ride along onto the next page too
+                    sizeFactor = T_ASK,
+                    delayMillis = t2Ask,
                     instant = firstStep > STEP_AGE,
-                    modifier = Modifier.padding(top = gap * 1.3f),
+                    anchorKey = "p2",
+                    anchors = anchors,
+                    modifier = Modifier.padding(top = gap),
                 )
-            }
-            StepSlot(
-                active = step == STEP_AGE,
-                answered = step > STEP_AGE,
-                answer = "$age",
-                width = width,
-                gap = gap,
-                widgetDelay = ageStart + revealMs(ageLine) + READ_PAUSE,
-                visible = step <= STEP_AGE + 1,
-                remembered = step < furthest,
-            ) {
-                AgeEntry(
-                    age = age,
-                    onAge = { age = it },
-                    width = width,
-                    onDone = { choose { } },
-                )
+                StepSlot(
+                    index = STEP_AGE,
+                    step = step,
+                    answer = "$age",
+                    unit = unit,
+                    gap = gap,
+                    answerDelay = carryStart,
+                    widgetDelay = t2Widget,
+                    anchorKey = null,
+                    anchors = anchors,
+                    instant = firstStep > STEP_AGE + 1,
+                ) {
+                    AgeEntry(
+                        age = age,
+                        onAge = { age = it },
+                        unit = unit,
+                        onDone = { choose(Haptic.Strong) { } },
+                    )
+                }
             }
 
-            // ── 4. What fills your days ──
-            StepLines(visible = step == STEP_ROLE) {
-                StackLine(
-                    text = roleLine,
-                    width = width,
-                    latest = step == STEP_ROLE,
-                    delayMillis = roleStart,
+            // ── Page 4 · what fills your days ──
+            if (step >= STEP_ROLE) {
+                Beat(
+                    text = roleAsk,
+                    unit = unit,
+                    step = step,
+                    ownStep = STEP_ROLE,
+                    lastStep = STEP_ROLE,
+                    sizeFactor = T_ASK,
+                    delayMillis = t3Ask,
                     instant = firstStep > STEP_ROLE,
-                    modifier = Modifier.padding(top = gap * 1.3f),
+                    modifier = Modifier.padding(top = gap),
                 )
-            }
-            StepSlot(
-                active = step == STEP_ROLE,
-                answered = step > STEP_ROLE,
-                answer = role,
-                width = width,
-                gap = gap,
-                widgetDelay = roleStart + revealMs(roleLine) + READ_PAUSE,
-                visible = step <= STEP_ROLE + 1,
-                remembered = step < furthest,
-            ) {
-                ChipGroup(
-                    options = ROLES,
-                    selected = role,
-                    width = width,
-                    onPick = { picked -> choose { role = picked } },
-                )
+                StepSlot(
+                    index = STEP_ROLE,
+                    step = step,
+                    answer = role,
+                    unit = unit,
+                    gap = gap,
+                    answerDelay = carryStart,
+                    widgetDelay = t3Widget,
+                    anchorKey = "a3",
+                    anchors = anchors,
+                    instant = firstStep > STEP_ROLE + 1,
+                ) {
+                    ChipGroup(
+                        options = ROLES,
+                        selected = role,
+                        unit = unit,
+                        onPick = { picked -> choose { role = picked } },
+                    )
+                }
             }
 
-            // ── 5. Screen time ──
-            StepLines(visible = step == STEP_SCREEN) {
-                StackLine(
-                    text = screenLine,
-                    width = width,
-                    latest = step == STEP_SCREEN,
-                    delayMillis = screenStart,
+            // ── Page 5 · screen time ──
+            if (step >= STEP_SCREEN) {
+                Beat(
+                    text = screenAsk,
+                    unit = unit,
+                    step = step,
+                    ownStep = STEP_SCREEN,
+                    lastStep = STEP_SCREEN,
+                    sizeFactor = T_BODY,
+                    delayMillis = t4Ask,
                     instant = firstStep > STEP_SCREEN,
-                    modifier = Modifier.padding(top = gap * 1.3f),
+                    modifier = Modifier.padding(top = gap),
                 )
-            }
-            StepSlot(
-                active = step == STEP_SCREEN,
-                answered = step > STEP_SCREEN,
-                answer = screenOption?.label.orEmpty(),
-                width = width,
-                gap = gap,
-                widgetDelay = screenStart + revealMs(screenLine) + READ_PAUSE,
-                visible = step <= STEP_SCREEN + 1,
-                remembered = step < furthest,
-            ) {
-                ChipGroup(
-                    options = SCREEN_OPTIONS.map { it.label },
-                    selected = screenOption?.label.orEmpty(),
-                    width = width,
-                    onPick = { picked ->
-                        choose { screenIndex = SCREEN_OPTIONS.indexOfFirst { it.label == picked } }
-                    },
-                )
+                StepSlot(
+                    index = STEP_SCREEN,
+                    step = step,
+                    answer = screenOption?.label.orEmpty(),
+                    unit = unit,
+                    gap = gap,
+                    answerDelay = carryStart,
+                    widgetDelay = t4Widget,
+                    anchorKey = "a4",
+                    anchors = anchors,
+                    instant = firstStep > STEP_SCREEN + 1,
+                ) {
+                    ChipGroup(
+                        options = SCREEN_OPTIONS.map { it.label },
+                        selected = screenOption?.label.orEmpty(),
+                        unit = unit,
+                        onPick = { picked ->
+                            choose { screenIndex = SCREEN_OPTIONS.indexOfFirst { it.label == picked } }
+                        },
+                    )
+                }
             }
 
-            // ── 6. Review ──
-            StepLines(visible = step == STEP_REVIEW) {
-                StackLine(
-                    text = "Putting your answers together…",
-                    width = width,
-                    latest = !reviewDone,
-                    delayMillis = reviewStart,
-                    modifier = Modifier.padding(top = gap * 1.3f),
-                )
-            }
+            // ── Page 6 · review ──
             if (step >= STEP_REVIEW) {
+                Beat(
+                    text = reviewAsk,
+                    unit = unit,
+                    step = step,
+                    ownStep = STEP_REVIEW,
+                    lastStep = STEP_REVIEW,
+                    sizeFactor = T_ASK,
+                    delayMillis = t5Ask,
+                    modifier = Modifier.padding(top = gap),
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1635,27 +1794,37 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
                 ) {
                     BlurInOut(
                         visible = !reviewDone,
-                        delayMillis = reviewStart + revealMs("Putting your answers together…") + READ_PAUSE,
+                        delayMillis = (t5Bar - 300).coerceAtLeast(0),
                         keepComposed = false,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        ReviewBar(progress = { progress.value }, width = width)
+                        ReviewBar(progress = { progress.value }, unit = unit)
                     }
                     if (reviewDone) {
-                        StackLine(
-                            text = "Thanks, $cleanName. I know where to start.",
-                            width = width,
-                            latest = true,
+                        Beat(
+                            text = reviewClosing,
+                            unit = unit,
+                            step = step,
+                            ownStep = STEP_REVIEW,
+                            lastStep = STEP_REVIEW,
+                            sizeFactor = T_BODY,
+                            delayMillis = 100,
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(if (keyboardUp) height * 0.03f else height * 0.28f))
+            // Marks where the real content ends, so the page can keep it above the keyboard.
+            Spacer(
+                Modifier
+                    .height(1.dp)
+                    .onGloballyPositioned { viewportRef[1] = it },
+            )
+            Spacer(Modifier.height(if (keyboardUp) height * 0.03f else height))
         }
 
-        // ── The mark + back arrow. Same size and spot it settles into after the
-        // intro flight, so the two pages line up through the crossfade.
+        // ── The mark. Same size and spot it settles into after the intro flight,
+        // so the two pages line up through the crossfade.
         val markSize = width * 0.24f
         Box(
             modifier = Modifier
@@ -1676,14 +1845,6 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
             )
             Image(painterResource(R.drawable.koma_mark), null, Modifier.size(markSize))
         }
-        BackArrow(
-            width = width,
-            height = height,
-            alpha = { backAlpha },
-            modifier = Modifier.align(Alignment.TopStart),
-            enabled = canGoBack,
-            onClick = { if (canGoBack) step -= 1 },
-        )
 
         // ── Finale ──
         if (inFinale) {
@@ -1695,9 +1856,11 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
             SetupFinale(
                 days = days,
                 years = years,
+                unit = unit,
                 width = width,
                 height = height,
                 onContinue = {
+                    view.buzz(Haptic.Strong)
                     onFinished(
                         OnboardingProfile(
                             name = cleanName,
@@ -1711,99 +1874,109 @@ private fun SetupPage(onFinished: (OnboardingProfile) -> Unit) {
                 },
             )
         }
+
+        // Last = on top, so it is never covered. On every page.
+        BackArrow(
+            width = width,
+            height = height,
+            alpha = { 1f },
+            modifier = Modifier.align(Alignment.TopStart),
+            onClick = { goBack() },
+        )
     }
 }
 
 // ── Stack pieces ────────────────────────────────────────────────────────────
 
 /**
- * One white line in the stack. Reveals letter by letter; once it is no longer
- * [latest] (or after [dimAfterMillis]) it settles to a dim grey.
+ * One line of the conversation.
+ *
+ * It is bright on its own page ([ownStep]) and dims once it is being carried; after
+ * [lastStep] it fades out entirely (it still holds its space, so nothing jumps).
+ * [dimAfterMillis] dims it early, e.g. when the next sentence starts revealing;
+ * [settle] does the same for answers, a moment after they finish revealing.
  */
 @Composable
-private fun StackLine(
+private fun Beat(
     text: String,
-    width: Dp,
-    latest: Boolean,
+    unit: Dp,
+    step: Int,
+    ownStep: Int,
+    lastStep: Int,
     modifier: Modifier = Modifier,
+    sizeFactor: Float = T_BODY,
     delayMillis: Int = 0,
     dimAfterMillis: Int? = null,
+    settle: Boolean = false,
     instant: Boolean = false,
     color: Color = Color.White,
-    fontSize: TextUnit = (width.value * 0.056f).sp,
-    lineHeight: TextUnit = (width.value * 0.078f).sp,
+    anchorKey: String? = null,
+    anchors: MutableMap<String, LayoutCoordinates>? = null,
 ) {
+    val dimAfter = dimAfterMillis ?: if (settle) delayMillis + revealMs(text) + 1100 else null
     var timedOut by remember { mutableStateOf(false) }
-    LaunchedEffect(dimAfterMillis) {
-        if (dimAfterMillis != null) {
-            delay(dimAfterMillis.toLong())
+    LaunchedEffect(dimAfter) {
+        if (dimAfter != null) {
+            delay(dimAfter.toLong())
             timedOut = true
         }
     }
+    val target = when {
+        step > lastStep -> 0f
+        step > ownStep -> CARRY_LEVEL
+        timedOut -> 0.42f
+        else -> 1f
+    }
     val level by animateFloatAsState(
-        targetValue = if (latest && !timedOut) 1f else 0.38f,
-        animationSpec = tween(600),
-        label = "lineDim",
+        targetValue = target,
+        animationSpec = tween(if (target == 0f) 900 else 700),
+        label = "beatLevel",
     )
     RevealText(
         text = text,
-        fontSize = fontSize,
-        lineHeight = lineHeight,
+        fontSize = (unit.value * sizeFactor).sp,
+        lineHeight = (unit.value * sizeFactor * 1.28f).sp,
         delayMillis = delayMillis,
         instant = instant,
         color = color,
         modifier = modifier
             .fillMaxWidth()
+            .anchor(anchors, anchorKey)
             .graphicsLayer { alpha = level },
     )
 }
 
-/** The lines of the page that is open. Past pages leave the layout entirely. */
-@Composable
-private fun StepLines(visible: Boolean, content: @Composable () -> Unit) {
-    if (visible) content()
-}
-
 /**
- * The spot under a question. While the question is open it holds the widget;
- * once answered the widget fades out and the answer — in green — reveals in
- * the same place, so nothing jumps.
+ * The spot under a question. While the question is open it holds the widget; once
+ * answered the widget fades out and the answer — in green — reveals in the same
+ * place, then the page scrolls it up under the mark to be carried onto the next page.
  */
 @Composable
 private fun StepSlot(
-    active: Boolean,
-    answered: Boolean,
+    index: Int,
+    step: Int,
     answer: String,
-    width: Dp,
+    unit: Dp,
     gap: Dp,
+    answerDelay: Int,
     widgetDelay: Int,
-    visible: Boolean = true,
-    remembered: Boolean = false,
+    anchorKey: String?,
+    anchors: MutableMap<String, LayoutCoordinates>,
+    instant: Boolean,
     widget: @Composable () -> Unit,
 ) {
-    if (!visible) return
-    // The answer glows for a moment, then settles back like the lines above it.
-    var settled by remember { mutableStateOf(false) }
+    val answered = step > index
+    var visited by remember { mutableStateOf(false) }
     LaunchedEffect(answered) {
-        if (answered) {
-            delay(ANSWER_DIM.toLong())
-            settled = true
-        } else {
-            settled = false
-        }
+        if (answered) visited = true
     }
-    val answerLevel by animateFloatAsState(
-        targetValue = if (settled) 0.5f else 1f,
-        animationSpec = tween(600),
-        label = "answerDim",
-    )
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopCenter,
     ) {
         BlurInOut(
-            visible = active,
-            delayMillis = if (remembered) 500 else widgetDelay,
+            visible = step == index,
+            delayMillis = if (visited) 500 else widgetDelay,
             keepComposed = false,
             modifier = Modifier
                 .fillMaxWidth()
@@ -1812,25 +1985,30 @@ private fun StepSlot(
             widget()
         }
         if (answered) {
-            RevealText(
+            Beat(
                 text = answer,
-                fontSize = (width.value * 0.056f).sp,
-                lineHeight = (width.value * 0.078f).sp,
+                unit = unit,
+                step = step,
+                ownStep = index + 1,
+                lastStep = index + 1,
+                sizeFactor = T_BODY,
+                delayMillis = answerDelay,
+                settle = true,
+                instant = instant,
                 color = KomaColors.Sage,
-                delayMillis = ANSWER_START,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = gap)
-                    .graphicsLayer { alpha = answerLevel },
+                anchorKey = anchorKey,
+                anchors = anchors,
+                modifier = Modifier.padding(top = gap),
             )
         }
     }
 }
 
 /**
- * Letter-by-letter blur reveal that wraps and centres like normal text.
- * Each letter starts as a soft smear (a blurred glow) and sharpens in turn.
- * [highlight] recolours one phrase.
+ * Letter-by-letter blur reveal that wraps and centres like normal text. Each
+ * letter starts as a soft smear and sharpens in turn, left to right — slower for
+ * short lines, speeding up for long ones so nothing drags. [highlight] recolours
+ * one phrase. Line breaks (\n) in [text] are kept.
  */
 @Composable
 private fun RevealText(
@@ -1846,11 +2024,10 @@ private fun RevealText(
     fontWeight: FontWeight = FontWeight.Medium,
     fontFamily: FontFamily? = CalSansFamily,
     lineHeight: TextUnit = TextUnit.Unspecified,
-    maxBlur: Dp = 10.dp,
+    maxBlur: Dp = 12.dp,
 ) {
-    val staggerMs = revealStagger(text.length)
-    val charMs = REVEAL_CHAR
-    val total = ((text.length - 1).coerceAtLeast(0) * staggerMs + charMs).toFloat()
+    val staggerMs = staggerFor(text.length)
+    val total = revealMs(text).toFloat()
     val clock = remember(text) { Animatable(if (instant) total else 0f) }
     LaunchedEffect(text, start) {
         if (start && clock.value < total) {
@@ -1870,17 +2047,18 @@ private fun RevealText(
     val now = clock.value
     val styled = buildAnnotatedString {
         text.forEachIndexed { i, ch ->
-            val r = ((now - i * staggerMs) / charMs).coerceIn(0f, 1f)
+            val raw = ((now - i * staggerMs) / REVEAL_CHAR_MS).coerceIn(0f, 1f)
+            val r = 1f - (1f - raw) * (1f - raw) // ease-out: soft start, settles gently
             val base = if (i in hlRange) highlightColor else color
-            val ghost = 4f * r * (1f - r)
+            val ghost = 4f * raw * (1f - raw)
             withStyle(
                 SpanStyle(
                     color = base.copy(alpha = r),
-                    shadow = if (r >= 1f) {
+                    shadow = if (raw >= 1f) {
                         null
                     } else {
                         Shadow(
-                            color = base.copy(alpha = ghost * 0.85f),
+                            color = base.copy(alpha = ghost * 0.9f),
                             offset = Offset.Zero,
                             blurRadius = (1f - r) * blurPx + 1f,
                         )
@@ -1907,7 +2085,7 @@ private fun RevealText(
 private fun NameEntry(
     name: String,
     onName: (String) -> Unit,
-    width: Dp,
+    unit: Dp,
     onDone: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -1920,22 +2098,26 @@ private fun NameEntry(
             value = name,
             onValueChange = onName,
             placeholder = "Your name",
-            width = width,
+            width = unit,
             enabled = true,
             keyboardType = KeyboardType.Text,
             imeAction = ImeAction.Done,
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.focusRequester(focusRequester),
+            fontFactor = 0.058f,
+            heightFactor = 0.165f,
         )
-        Spacer(Modifier.height(width * 0.04f))
+        Spacer(Modifier.height(unit * 0.04f))
         AuthPill(
             label = "Continue",
-            width = width,
+            width = unit,
             primary = true,
             enabled = name.isNotBlank(),
             loading = false,
             dimmed = name.isBlank(),
             onClick = onDone,
+            heightFactor = 0.15f,
+            fontFactor = 0.046f,
         )
     }
 }
@@ -1944,7 +2126,7 @@ private fun NameEntry(
 private fun AgeEntry(
     age: Int,
     onAge: (Int) -> Unit,
-    width: Dp,
+    unit: Dp,
     onDone: () -> Unit,
 ) {
     val currentAge by rememberUpdatedState(age)
@@ -1954,58 +2136,71 @@ private fun AgeEntry(
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            StepperButton(symbol = "−", width = width) {
-                onAge((currentAge - 1).coerceAtLeast(MIN_AGE))
+            StepperButton(symbol = "−", unit = unit) {
+                val next = currentAge - 1
+                if (next < MIN_AGE) false else { onAge(next); true }
             }
             Text(
                 text = "$age",
                 color = Color.White,
-                fontSize = (width.value * 0.12f).sp,
+                fontSize = (unit.value * 0.15f).sp,
                 fontFamily = CalSansFamily,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(width * 0.3f),
+                modifier = Modifier.width(unit * 0.36f),
             )
-            StepperButton(symbol = "+", width = width) {
-                onAge((currentAge + 1).coerceAtMost(MAX_AGE))
+            StepperButton(symbol = "+", unit = unit) {
+                val next = currentAge + 1
+                if (next > MAX_AGE) false else { onAge(next); true }
             }
         }
-        Spacer(Modifier.height(width * 0.05f))
+        Spacer(Modifier.height(unit * 0.05f))
         AuthPill(
             label = "Continue",
-            width = width,
+            width = unit,
             primary = true,
             enabled = true,
             loading = false,
             dimmed = false,
             onClick = onDone,
+            heightFactor = 0.15f,
+            fontFactor = 0.046f,
         )
     }
 }
 
-/** Round − / + button. Tap once to step; hold to keep stepping. */
+/**
+ * Round − / + button. Tap to step; hold to keep stepping. [onStep] returns false
+ * when the limit is reached. Haptics: a light tap on press, a barely-there tick
+ * while repeating, a firm buzz when the limit stops it.
+ */
 @Composable
 private fun StepperButton(
     symbol: String,
-    width: Dp,
-    onStep: () -> Unit,
+    unit: Dp,
+    onStep: () -> Boolean,
 ) {
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
     val latestStep by rememberUpdatedState(onStep)
     Box(
         modifier = Modifier
-            .size(width * 0.14f)
+            .size(unit * 0.17f)
             .clip(CircleShape)
             .background(IntroButton)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
-                        latestStep()
+                        if (latestStep()) view.buzz(Haptic.Soft) else view.buzz(Haptic.Strong)
                         val repeat = scope.launch {
                             delay(420)
                             while (true) {
-                                latestStep()
-                                delay(70)
+                                if (!latestStep()) {
+                                    view.buzz(Haptic.Strong)
+                                    break
+                                }
+                                view.buzz(Haptic.Tick)
+                                delay(75)
                             }
                         }
                         tryAwaitRelease()
@@ -2018,8 +2213,8 @@ private fun StepperButton(
         Text(
             text = symbol,
             color = Color.White,
-            fontSize = (width.value * 0.07f).sp,
             fontFamily = CalSansFamily,
+            fontSize = (unit.value * 0.085f).sp,
             fontWeight = FontWeight.Medium,
         )
     }
@@ -2030,24 +2225,25 @@ private fun StepperButton(
 private fun ChipGroup(
     options: List<String>,
     selected: String,
-    width: Dp,
+    unit: Dp,
     onPick: (String) -> Unit,
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(width * 0.022f, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(width * 0.024f),
+        horizontalArrangement = Arrangement.spacedBy(unit * 0.026f, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(unit * 0.03f),
     ) {
         options.forEachIndexed { index, label ->
             BlurInOut(
                 visible = true,
-                delayMillis = index * 90,
-                maxBlur = 8.dp,
+                delayMillis = index * 110,
+                durationIn = 800,
+                maxBlur = 10.dp,
                 rise = 10.dp,
             ) {
                 AnswerChip(
                     label = label,
-                    width = width,
+                    unit = unit,
                     selected = label == selected,
                     onClick = { onPick(label) },
                 )
@@ -2059,7 +2255,7 @@ private fun ChipGroup(
 @Composable
 private fun AnswerChip(
     label: String,
-    width: Dp,
+    unit: Dp,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -2088,27 +2284,27 @@ private fun AnswerChip(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = width * 0.05f, vertical = width * 0.031f),
+            .padding(horizontal = unit * 0.058f, vertical = unit * 0.034f),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = if (selected) Color.Black else Color.White,
-            fontSize = (width.value * 0.04f).sp,
             fontFamily = CalSansFamily,
+            fontSize = (unit.value * 0.044f).sp,
             fontWeight = FontWeight.Medium,
         )
     }
 }
 
-/** Thin track with a lime → aqua fill. [progress] is read at draw time. */
+/** Track with a lime → aqua fill. [progress] is read at draw time. */
 @Composable
-private fun ReviewBar(progress: () -> Float, width: Dp) {
+private fun ReviewBar(progress: () -> Float, unit: Dp) {
     val shape = RoundedCornerShape(50)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(width * 0.022f)
+            .height(unit * 0.022f)
             .clip(shape)
             .background(Color.White.copy(alpha = 0.1f)),
     ) {
@@ -2134,49 +2330,59 @@ private fun ReviewBar(progress: () -> Float, width: Dp) {
 // ── Finale ──────────────────────────────────────────────────────────────────
 
 /**
- * The reveal at the end: one centred line, then the day count, then the
- * years counter rolling up beneath a lead-in line, then Continue.
+ * The reveal at the end: one centred line, then the day count, then the years
+ * counter rolling up beneath a lead-in line, then Continue. Each line finishes
+ * and holds for a beat before the next begins.
  */
 @Composable
 private fun SetupFinale(
     days: Int,
     years: Int,
+    unit: Dp,
     width: Dp,
     height: Dp,
     onContinue: () -> Unit,
 ) {
+    val opener = "Two things to show you.\nA hard one first,\nthen a hopeful one."
+    val hard = "The hard part: at this pace you'll spend about $days full days on your phone this year."
+    val leadIn = "Over a lifetime, that adds up to roughly"
+    val closing = "of your waking hours, spent looking at a screen. Not a verdict, just the math."
+
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        delay(900)
-        phase = 1       // centred opener
-        delay(3500)
-        phase = 2       // opener leaves, day count reveals
-        delay(4300)
-        phase = 3       // lead-in to the counter
-        delay(2300)
-        phase = 4       // counter rolls
-        delay(3400)
-        phase = 5       // closing line
-        delay(3200)
-        phase = 6       // footnote + Continue
+        delay(1000)
+        phase = 1                                   // centred opener
+        delay(revealMs(opener) + 2000L)
+        phase = 2                                   // opener leaves, day count reveals
+        delay(revealMs(hard) + 1700L)
+        phase = 3                                   // lead-in to the counter
+        delay(revealMs(leadIn) + 1000L)
+        phase = 4                                   // counter rolls
+        delay(3600L + 900L)
+        phase = 5                                   // closing line
+        delay(revealMs(closing) + 1300L)
+        phase = 6                                   // footnote + Continue
     }
 
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val size = unit.value * 0.06f
+    val line = size.sp
+    val leading = (size * 1.3f).sp
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Opener, dead centre.
         AnimatedVisibility(
             visible = phase == 1,
             enter = EnterTransition.None,
-            exit = fadeOut(tween(500)),
+            exit = fadeOut(tween(600)),
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(horizontal = width * 0.1f),
         ) {
             RevealText(
-                text = "Two things to show you. A hard one first, then a hopeful one.",
-                fontSize = (width.value * 0.056f).sp,
-                lineHeight = (width.value * 0.078f).sp,
+                text = opener,
+                fontSize = (unit.value * 0.07f).sp,
+                lineHeight = (unit.value * 0.07f * 1.3f).sp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -2185,82 +2391,88 @@ private fun SetupFinale(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = width * 0.067f)
-                .padding(top = height * 0.17f),
+                .padding(top = height * 0.15f, bottom = bottomInset + height * 0.025f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val line = (width.value * 0.057f).sp
-            val leading = (width.value * 0.079f).sp
-
-            RevealText(
-                text = "The hard part: at this pace you'll spend about $days full days on your phone this year.",
-                start = phase >= 2,
-                highlight = "$days full days",
-                fontSize = line,
-                lineHeight = leading,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(height * 0.035f))
-
-            RevealText(
-                text = "Over a lifetime, that adds up to roughly",
-                start = phase >= 3,
-                fontSize = line,
-                lineHeight = leading,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(height * 0.012f))
-
-            BlurInOut(
-                visible = phase >= 4,
-                durationIn = 900,
-                maxBlur = 18.dp,
-                rise = 0.dp,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                YearsRoller(target = years, play = phase >= 4, width = width)
+                RevealText(
+                    text = hard,
+                    start = phase >= 2,
+                    highlight = "$days full days",
+                    fontSize = line,
+                    lineHeight = leading,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(height * 0.035f))
+
+                RevealText(
+                    text = leadIn,
+                    start = phase >= 3,
+                    fontSize = line,
+                    lineHeight = leading,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(height * 0.01f))
+
+                BlurInOut(
+                    visible = phase >= 4,
+                    durationIn = 1000,
+                    maxBlur = 18.dp,
+                    rise = 0.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    YearsRoller(target = years, play = phase >= 4, unit = unit)
+                }
+
+                Spacer(Modifier.height(height * 0.01f))
+
+                RevealText(
+                    text = closing,
+                    start = phase >= 5,
+                    fontSize = line,
+                    lineHeight = leading,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
-            Spacer(Modifier.height(height * 0.012f))
-
-            RevealText(
-                text = "of your waking hours, spent looking at a screen. Not a verdict, just the math.",
-                start = phase >= 5,
-                fontSize = line,
-                lineHeight = leading,
+            BlurInOut(
+                visible = phase >= 6,
+                keepComposed = false,
                 modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        BlurInOut(
-            visible = phase >= 6,
-            keepComposed = false,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = width * 0.067f)
-                .padding(bottom = bottomInset + height * 0.03f),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "An estimate from your answers, an $LIFESPAN-year lifespan and " +
-                        "${WAKING_HOURS.roundToInt()} waking hours a day.",
-                    color = IntroDim,
-                    fontSize = (width.value * 0.034f).sp,
-                    fontFamily = CalSansFamily,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(width * 0.04f))
-                AuthPill(
-                    label = "Continue",
-                    width = width,
-                    primary = true,
-                    enabled = true,
-                    loading = false,
-                    dimmed = false,
-                    onClick = onContinue,
-                )
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(top = height * 0.02f),
+                ) {
+                    Text(
+                        text = "An estimate from your answers, an $LIFESPAN-year lifespan and " +
+                            "${WAKING_HOURS.roundToInt()} waking hours a day.",
+                        color = IntroDim,
+                        fontFamily = CalSansFamily,
+                        fontSize = (unit.value * 0.032f).sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(unit * 0.04f))
+                    AuthPill(
+                        label = "Continue",
+                        width = unit,
+                        primary = true,
+                        enabled = true,
+                        loading = false,
+                        dimmed = false,
+                        onClick = onContinue,
+                        heightFactor = 0.15f,
+                        fontFactor = 0.046f,
+                    )
+                }
             }
         }
     }
@@ -2268,23 +2480,37 @@ private fun SetupFinale(
 
 /**
  * A years counter that rolls like a slot reel: the centre row is sharp and
- * bright, the rows above and below blur and dim with distance.
+ * bright, the rows above and below blur and dim with distance. Every number it
+ * passes gives a tick of haptics (a touch firmer near the end), and it lands
+ * with a firm buzz.
  */
 @Composable
-private fun YearsRoller(target: Int, play: Boolean, width: Dp) {
+private fun YearsRoller(target: Int, play: Boolean, unit: Dp) {
+    val view = LocalView.current
     val from = (target - 14).coerceAtLeast(0)
     val position = remember { Animatable(from.toFloat()) }
     LaunchedEffect(play) {
         if (play && position.value != target.toFloat()) {
-            position.animateTo(target.toFloat(), tween(2600, easing = FastOutSlowInEasing))
+            val ticks = launch {
+                var previous = floor(position.value).toInt()
+                snapshotFlow { floor(position.value).toInt() }.collect { current ->
+                    if (current != previous) {
+                        previous = current
+                        view.buzz(if (target - current <= 2) Haptic.Soft else Haptic.Tick)
+                    }
+                }
+            }
+            position.animateTo(target.toFloat(), tween(3600, easing = FastOutSlowInEasing))
+            ticks.cancel()
+            view.buzz(Haptic.Strong)
         }
     }
 
-    val rowHeight = width * 0.17f
+    val rowHeight = unit * 0.17f
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(rowHeight * 3)
+            .height(rowHeight * 2.7f)
             .clipToBounds(),
         contentAlignment = Alignment.Center,
     ) {
@@ -2300,7 +2526,7 @@ private fun YearsRoller(target: Int, play: Boolean, width: Dp) {
             Text(
                 text = if (k == 1) "1 year" else "$k years",
                 color = RollerColor,
-                fontSize = (width.value * 0.115f).sp,
+                fontSize = (unit.value * 0.12f).sp,
                 fontFamily = CalSansFamily,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
