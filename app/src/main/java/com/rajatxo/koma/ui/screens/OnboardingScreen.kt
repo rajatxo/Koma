@@ -131,7 +131,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -148,7 +147,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -200,7 +199,6 @@ import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -814,11 +812,11 @@ private const val WAKING_HOURS = 16f
  * the blur then reads as a small edge travelling along the line, with sharp text behind
  * it, instead of the whole sentence hanging in a haze.
  */
-private const val REVEAL_CHAR_MS = 260
+private const val REVEAL_CHAR_MS = 220
 /** A sentence never takes longer than about this to reveal; long ones speed up to fit. */
-private const val REVEAL_BUDGET_MS = 4300
-private const val REVEAL_MIN_STAGGER = 28
-private const val REVEAL_MAX_STAGGER = 48
+private const val REVEAL_BUDGET_MS = 3700
+private const val REVEAL_MIN_STAGGER = 26
+private const val REVEAL_MAX_STAGGER = 42
 /** Pause after a sentence finishes, before the next one starts. */
 private const val PAUSE_SHORT = 900
 private const val PAUSE_LONG = 1300
@@ -1629,56 +1627,59 @@ private fun StepSlot(
 // ── The blur reveal ─────────────────────────────────────────────────────────
 //
 // How the reference does it: the sentence is revealed left to right at a steady
-// ~45 ms per letter. Behind the leading edge the text is already razor sharp; at
-// the edge there is a small, soft smear about two letters wide that tightens into
-// the letter as the edge moves on. It is a travelling edge, not a haze over the line.
+// pace. Behind the leading edge the text is already razor sharp; at the edge there
+// is a small, soft smear about two letters wide that tightens into the letter as the
+// edge moves on. It is a travelling edge, not a haze over the line.
 //
-// Here that is three stacked copies of the same text — a heavy blur, a light blur and
-// the sharp one. Every letter has its own clock (stagger × index) and hands over from
-// the heavy copy to the light one to the sharp one as its clock runs 0 → 1. The
-// copies are masked per letter with the letter's real bounding box, so wrapping,
-// centring and line breaks behave exactly like normal text.
-//
-// All of it happens at draw time, so a reveal costs no recomposition. Once a line has
-// finished it drops back to one plain Text, so a settled page is just text.
+// Here that is two copies of the same text — one blurred at a fixed radius, the sharp
+// one on top. Each line is wiped left to right by a single soft-edged gradient mask,
+// and the lines follow one another. All of it happens at draw time, so a reveal costs
+// no recomposition: the only per-frame work is one gradient rectangle per line. Once a
+// line has finished it drops back to one plain Text, so a settled page is just text.
 
 private fun smooth(x: Float): Float {
     val t = x.coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
 
-// Per-letter opacity of each stacked copy as the letter's clock `raw` runs 0 → 1.
-private fun hazeAlpha(raw: Float): Float =
-    smooth(raw / 0.18f) * (1f - smooth((raw - 0.10f) / 0.55f)) * 0.85f
+/** One line of a text layout: where it sits and which glyphs it holds. */
+private data class LineBox(
+    val left: Float,
+    val right: Float,
+    val top: Float,
+    val bottom: Float,
+    val firstGlyph: Int,
+    val glyphs: Int,
+)
 
-private fun softAlpha(raw: Float): Float =
-    smooth(raw / 0.35f) * (1f - smooth((raw - 0.50f) / 0.50f)) * 0.90f
-
-private fun sharpAlpha(raw: Float): Float = smooth((raw - 0.40f) / 0.60f)
-
-/** Phones older than Android 12 can't blur a layer, so letters just fade in one by one. */
-private fun fadeAlpha(raw: Float): Float = smooth(raw)
-
-/** Whole-pixel box, grown outward, so neighbouring letters never leave a hairline seam. */
-private fun Rect.snapped(): Rect = Rect(floor(left), floor(top), ceil(right), ceil(bottom))
-
-private fun ContentDrawScope.eraseUnrevealed(
-    rects: List<Rect>,
-    now: Float,
-    stagger: Int,
-    charMs: Int,
-    alphaOf: (Float) -> Float,
-) {
-    for (i in rects.indices) {
-        val raw = ((now - i * stagger) / charMs).coerceIn(0f, 1f)
-        val a = alphaOf(raw)
-        if (a >= 0.999f) continue
-        val r = rects[i]
+/**
+ * Erases the part of the text that has not been revealed yet.
+ *
+ * One soft-edged wipe per line instead of one rectangle per glyph: the line is wiped
+ * left to right, the lines follow one another, and the edge itself is a gradient, so a
+ * reveal is a handful of draw calls rather than one per letter.
+ */
+private fun DrawScope.maskUnrevealed(boxes: List<LineBox>, now: Float, stagger: Int, charMs: Int) {
+    for (box in boxes) {
+        val span = (box.glyphs * stagger + charMs).coerceAtLeast(1)
+        val raw = ((now - box.firstGlyph * stagger) / span).coerceIn(0f, 1f)
+        if (raw >= 1f) continue
+        val w = box.right - box.left
+        if (w <= 0f) continue
+        val p = smooth(raw)
+        val soft = (w * (2f / box.glyphs)).coerceIn(2f, w * 0.3f)
+        val edge = box.left + w * p
+        val a = if (p <= 0f) 0f else ((edge - soft - box.left) / w).coerceIn(0f, 0.999f)
+        val b = if (p <= 0f) 1e-4f else ((edge + soft - box.left) / w).coerceIn(a + 1e-4f, 1f)
         drawRect(
-            color = Color.Black,
-            topLeft = Offset(r.left, r.top),
-            size = Size(r.width, r.height),
-            alpha = 1f - a,
+            brush = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                a to Color.Transparent,
+                b to Color.Black,
+                1f to Color.Black,
+            ),
+            topLeft = Offset(box.left, box.top),
+            size = Size(w, box.bottom - box.top),
             blendMode = BlendMode.DstOut,
         )
     }
@@ -1702,6 +1703,10 @@ private fun RevealGlyphs(
 /**
  * Left-to-right blur reveal that wraps and centres like normal text. Line breaks (\n)
  * are kept. Use it for every line of copy so the whole app reveals the same way.
+ *
+ * Two layers at most: one sharp, one blurred at a fixed radius (the blur is never
+ * animated, so it is computed once per texture rather than once per frame), and the
+ * mask is one gradient per line. Nothing outside the draw phase changes per frame.
  *
  *  - [gradient] paints the text in a palette gradient; otherwise [color] is used.
  *  - [highlight] recolours one phrase in [highlightColor].
@@ -1731,19 +1736,19 @@ internal fun RevealText(
     staggerMs: Int = staggerFor(text.length),
 ) {
     val total = (text.length - 1).coerceAtLeast(0) * staggerMs + charMs
-    val clock = remember(text, staggerMs, charMs) { Animatable(if (instant) total.toFloat() else 0f) }
+    val totalF = total.toFloat()
+    val clock = remember(text, staggerMs, charMs) { Animatable(if (instant) totalF else 0f) }
     var done by remember(text, staggerMs, charMs) { mutableStateOf(instant) }
     LaunchedEffect(text, start) {
         if (start && !done) {
             delay(delayMillis.toLong())
-            clock.animateTo(total.toFloat(), tween(total, easing = LinearEasing))
+            clock.animateTo(totalF, tween(total, easing = LinearEasing))
             done = true
         }
     }
 
     val density = LocalDensity.current
     val hazePx = with(density) { maxBlur.toPx() }
-    val softPx = hazePx * 0.4f
     val blurOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val styled = remember(text, highlight, highlightColor) {
@@ -1777,21 +1782,21 @@ internal fun RevealText(
         )
     }
 
-    // Where each letter sits, from the text's own layout. Read at draw time only.
-    val rects = remember(text) { mutableStateOf<List<Rect>>(emptyList()) }
+    // Where each line sits, from the text's own layout. Read at draw time only.
+    val lines = remember(text) { mutableStateOf<List<LineBox>>(emptyList()) }
 
-    fun layerMod(blurPx: Float, alphaOf: (Float) -> Float): Modifier = Modifier
+    fun layerMod(blurPx: Float): Modifier = Modifier
         .graphicsLayer {
             compositingStrategy = CompositingStrategy.Offscreen
             if (blurPx > 0f && blurOk) renderEffect = BlurEffect(blurPx, blurPx, TileMode.Decal)
         }
         .drawWithContent {
-            val boxes = rects.value
             val now = clock.value
-            // Nothing is shown before the first letter's clock starts.
-            if (boxes.isEmpty() || now <= 0f) return@drawWithContent
+            if (now <= 0f) return@drawWithContent
+            // The blurred copy is gone the frame the reveal lands.
+            if (blurPx > 0f && now >= totalF) return@drawWithContent
             drawContent()
-            eraseUnrevealed(boxes, now, staggerMs, charMs, alphaOf)
+            if (now < totalF) maskUnrevealed(lines.value, now, staggerMs, charMs)
         }
 
     Box(modifier = modifier) {
@@ -1799,20 +1804,27 @@ internal fun RevealText(
             RevealGlyphs(
                 text = styled,
                 style = style,
-                modifier = Modifier.clearAndSetSemantics { }.then(layerMod(hazePx, ::hazeAlpha)),
-            )
-            RevealGlyphs(
-                text = styled,
-                style = style,
-                modifier = Modifier.clearAndSetSemantics { }.then(layerMod(softPx, ::softAlpha)),
+                modifier = Modifier.clearAndSetSemantics { }.then(layerMod(hazePx)),
             )
         }
         RevealGlyphs(
             text = styled,
             style = style,
-            modifier = if (done) Modifier else layerMod(0f, if (blurOk) ::sharpAlpha else ::fadeAlpha),
+            modifier = if (done) Modifier else layerMod(0f),
             onLayout = { layout ->
-                rects.value = List(text.length) { i -> layout.getBoundingBox(i).snapped() }
+                val boxes = List(layout.lineCount) { i ->
+                    val from = layout.getLineStart(i)
+                    val to = layout.getLineEnd(i, visibleEnd = true)
+                    LineBox(
+                        left = layout.getLineLeft(i),
+                        right = layout.getLineRight(i),
+                        top = layout.getLineTop(i),
+                        bottom = layout.getLineBottom(i),
+                        firstGlyph = from,
+                        glyphs = (to - from).coerceAtLeast(1),
+                    )
+                }
+                lines.value = boxes
             },
         )
     }
