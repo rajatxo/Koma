@@ -49,6 +49,16 @@ fun KomaRoot() {
                     IllegalStateException("Email accounts aren't live yet — use Google for now.")
                 )
             },
+            onProfile = { profile ->
+                prefs.edit()
+                    .putString("profile_name", profile.name)
+                    .putString("profile_goal", profile.goal)
+                    .putInt("profile_age", profile.age)
+                    .putString("profile_role", profile.role)
+                    .putString("profile_screen_time", profile.screenTimeLabel)
+                    .putFloat("profile_screen_hours", profile.screenTimeHours)
+                    .apply()
+            },
         )
     }
 }
