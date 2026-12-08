@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.rajatxo.koma.data.KomaAccount
+import com.rajatxo.koma.data.KomaAccountStore
 import com.rajatxo.koma.ui.screens.HomeScreen
 import com.rajatxo.koma.ui.screens.OnboardingScreen
 
@@ -43,7 +43,7 @@ fun KomaRoot() {
                 onboardingComplete = true
                 introDone = true
             },
-            onGoogleIdToken = { token -> KomaAccount.signInWithGoogle(context, token) },
+            onGoogleIdToken = { token -> KomaAccountStore.signInWithGoogle(context, token) },
             onEmailAuth = { _, _, _ ->
                 Result.failure(
                     IllegalStateException("Email accounts aren't live yet — use Google for now.")

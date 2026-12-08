@@ -11,7 +11,7 @@ data class KomaAccount(val provider: String, val email: String?, val name: Strin
  * Stores who signed in. There is no backend yet, so nothing is uploaded or
  * downloaded — this only remembers the account on this device.
  */
-object KomaAccount {
+object KomaAccountStore {
     private const val PREFS = "koma_account"
     private const val PROVIDER = "provider"
     private const val EMAIL = "email"
