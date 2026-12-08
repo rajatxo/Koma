@@ -8,8 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.rajatxo.koma.ui.screens.HomeScreen
-import com.rajatxo.koma.ui.screens.IntroScreen
-import com.rajatxo.koma.ui.screens.PermissionScreen
+import com.rajatxo.koma.ui.screens.OnboardingScreen
 
 @Composable
 fun KomaRoot() {
@@ -23,27 +22,25 @@ fun KomaRoot() {
     val versionCode = remember {
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     }
-    var introDone by remember {
-        mutableStateOf(prefs.getLong("intro_seen", -1L) == versionCode)
-    }
+
     var onboardingComplete by remember {
         mutableStateOf(prefs.getBoolean("onboarding_complete", false))
     }
+    var introDone by remember {
+        mutableStateOf(prefs.getLong("intro_seen", -1L) == versionCode)
+    }
 
-    if (!introDone) {
-        IntroScreen(
-            onFinished = {
-                prefs.edit().putLong("intro_seen", versionCode).apply()
-                introDone = true
-            },
-        )
-    } else if (onboardingComplete) {
+    if (onboardingComplete && introDone) {
         HomeScreen()
     } else {
-        PermissionScreen(
+        OnboardingScreen(
             onComplete = {
-                prefs.edit().putBoolean("onboarding_complete", true).apply()
+                prefs.edit()
+                    .putBoolean("onboarding_complete", true)
+                    .putLong("intro_seen", versionCode)
+                    .apply()
                 onboardingComplete = true
+                introDone = true
             },
         )
     }
