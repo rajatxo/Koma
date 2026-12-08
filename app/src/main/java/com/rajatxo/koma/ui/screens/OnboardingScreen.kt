@@ -10,13 +10,17 @@ import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Patterns
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -24,6 +28,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -42,6 +47,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -51,15 +57,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -68,42 +84,76 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.components.BlurRevealText
 import com.rajatxo.koma.ui.components.KomaBackground
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * The whole first-run flow lives in this one file: the intro, the question and
- * the permission surface. New pages go in here too — [OnboardingScreen] is the
- * only entry point the rest of the app knows about.
+ * The whole first-run flow lives in this one file: intro → sign-in → permissions.
+ * [OnboardingScreen] is the only entry point the rest of the app knows about.
+ *
+ * Auth is handed back through callbacks, so this file stays UI-only:
+ *  - [onGoogleIdToken]  receives the Google ID token from the system account picker.
+ *  - [onEmailAuth]      receives the email + password from the email page
+ *                       (createAccount = true when the person is signing up).
+ *  - [onGuest]          fires when the person continues without an account.
+ * Returning Result.success moves on to the permissions page; a failure shows its
+ * message on the page.
  */
 @Composable
-fun OnboardingScreen(onComplete: () -> Unit) {
-    // 0 = intro (mark + question), 1 = permissions.
+fun OnboardingScreen(
+    onComplete: () -> Unit,
+    onGoogleIdToken: suspend (idToken: String) -> Result<Unit> = { Result.success(Unit) },
+    onEmailAuth: suspend (email: String, password: String, createAccount: Boolean) -> Result<Unit> =
+        { _, _, _ -> Result.success(Unit) },
+    onGuest: () -> Unit = {},
+) {
+    // 0 = intro + sign-in (one scene), 1 = permissions.
     var page by remember { mutableStateOf(0) }
 
     Crossfade(
@@ -112,11 +162,60 @@ fun OnboardingScreen(onComplete: () -> Unit) {
         label = "onboardingPage",
     ) { current ->
         when (current) {
-            0 -> IntroPage(onFinished = { page = 1 })
+            0 -> AuthFlow(
+                onGoogleIdToken = onGoogleIdToken,
+                onEmailAuth = onEmailAuth,
+                onGuest = onGuest,
+                onFinished = { page = 1 },
+            )
             else -> PermissionPage(onComplete = onComplete)
         }
     }
 }
+
+/**
+ * The intro scene with the email page layered on top of it. The intro stays
+ * composed underneath, so backing out of the email page returns to the sign-in
+ * options exactly as they were — nothing replays.
+ */
+@Composable
+private fun AuthFlow(
+    onGoogleIdToken: suspend (String) -> Result<Unit>,
+    onEmailAuth: suspend (String, String, Boolean) -> Result<Unit>,
+    onGuest: () -> Unit,
+    onFinished: () -> Unit,
+) {
+    var emailOpen by remember { mutableStateOf(false) }
+    var startAsNew by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        IntroPage(
+            onChoseMode = { startAsNew = it },
+            onGoogleIdToken = onGoogleIdToken,
+            onEmail = { emailOpen = true },
+            onGuest = {
+                onGuest()
+                onFinished()
+            },
+            onFinished = onFinished,
+        )
+
+        AnimatedVisibility(
+            visible = emailOpen,
+            enter = fadeIn(tween(350)),
+            exit = fadeOut(tween(250)),
+        ) {
+            EmailPage(
+                startAsNew = startAsNew,
+                onEmailAuth = onEmailAuth,
+                onBack = { emailOpen = false },
+                onFinished = onFinished,
+            )
+        }
+    }
+}
+
+
 
 /**
  * PermissionPage — first-run onboarding — Koma's welcome, told the way Lutea tells its name.
@@ -676,32 +775,77 @@ private fun openOverlaySettings(context: Context) {
 }
 
 
+
 // ────────────────────────────────────────────────────────────────────────────
-// Intro pages
+// Intro + sign-in — one scene, laid out and animated like Opal's
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
  * IntroPage — the mark and the wordmark sit in the middle, then the wordmark blurs
- * out while the mark flies up to the gem slot and the question blur-reveals.
+ * out while the mark flies up to the top and the glow fades in behind it.
  *
- * Every text uses Lutea's per-character blur-reveal ([BlurRevealText]):
+ *   1. "I'll keep your focus safe." blur-reveals alone, centred on the screen
+ *   2. it floats up and dims while "Quick check, have we met before?" blur-reveals under it
+ *   3. the two answer pills blur in
+ *   4. on either answer the two lines dim and drift up, the pills blur out, and
+ *      "Let's get your journey started." + the sign-in options blur in
  *
- *   t≈0.25s   the wordmark "Koma" blur-reveals per char
- *   t≈1.6s    the mark flies to the gem slot; the wordmark blurs away
- *   mid-flight the question mounts — the dim line, then the two question
- *             lines, each blur-revealing per char
- *   +1.8s     the answer pills rise in; their labels blur-reveal
+ * Every y position is `mid + k * width`, with `mid` at 48.6% of the screen height.
+ * That is how the K_* numbers below were measured off Opal's recording.
  */
 
 private val IntroBg = Color(0xFF0C0C0C)
 private val IntroDim = Color(0xFF8A8A8A)
-private val IntroButton = Color(0xFF262626)
+private val IntroButton = Color(0xFF1E1E1E)
+private val IntroGlow = Color(0xFF2B392F)
+private val IntroError = Color(0xFFE5736B)
+
+/** OAuth *Web application* client ID from Google Cloud Console (not the Android one). */
+private const val GOOGLE_WEB_CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
 
 /** How long the splash stays still before it moves. */
 private const val INTRO_HOLD_MS = 1600L
 
+// How far the white text is dimmed (alpha over black).
+private const val DIM_UNDER_QUESTION = 0.54f
+private const val DIM_SIGN_IN = 0.36f
+
+// Vertical layout, as multiples of the screen width from the mid line.
+private const val MID = 0.486f
+private const val K_LINE1_Q = -0.199f
+private const val K_LINE1_SIGN = -0.389f
+private const val K_Q1_Q = -0.038f
+private const val K_Q2_Q = 0.036f
+private const val K_Q1_SIGN = -0.226f
+private const val K_Q2_SIGN = -0.152f
+private const val K_PILLS = 0.181f
+private const val K_LETS = 0f
+private const val K_GOOGLE = 0.156f
+private const val K_OR = 0.328f
+private const val K_EMAIL = 0.487f
+private const val K_GUEST = 0.650f
+private const val K_ERROR = 0.790f
+
+/** A full-width row of [rowHeight] whose vertical centre sits at [centerY] px. */
+private fun Modifier.rowAt(rowHeight: Dp, centerY: () -> Float): Modifier =
+    this
+        .fillMaxWidth()
+        .height(rowHeight)
+        .offset { IntOffset(0, (centerY() - rowHeight.toPx() / 2f).roundToInt()) }
+
 @Composable
-private fun IntroPage(onFinished: () -> Unit) {
+private fun IntroPage(
+    onChoseMode: (isNew: Boolean) -> Unit,
+    onGoogleIdToken: suspend (String) -> Result<Unit>,
+    onEmail: () -> Unit,
+    onGuest: () -> Unit,
+    onFinished: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -709,7 +853,11 @@ private fun IntroPage(onFinished: () -> Unit) {
     ) {
         val width = maxWidth
         val height = maxHeight
-        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val gutter = width * 0.067f
+        val widthPx = with(density) { width.toPx() }
+        val midPx = with(density) { (height * MID).toPx() }
+        val textRow = width * 0.10f
+        val pillRow = width * 0.139f
 
         // move = the mark's flight, fade = the wordmark's blur-out.
         val move = remember { Animatable(0f) }
@@ -732,27 +880,85 @@ private fun IntroPage(onFinished: () -> Unit) {
             }
         }
 
-        // The question block mounts once the flight is halfway — from there
-        // each line blur-reveals per character, Lutea-style.
+        // ── Scene state ─────────────────────────────────────────────────────
+        var line1Started by remember { mutableStateOf(false) }
         var questionStarted by remember { mutableStateOf(false) }
         var buttonsShown by remember { mutableStateOf(false) }
+        var signIn by remember { mutableStateOf(false) }       // false = question, true = sign-in
+        var signInEver by remember { mutableStateOf(false) }   // latch: sign-in rows exist
+        var googleBusy by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+
         LaunchedEffect(Unit) {
             snapshotFlow { move.value }.first { it >= 0.45f }
-            questionStarted = true
-            delay(1800)
-            buttonsShown = true
+            line1Started = true       // line 1 reveals alone, centred
+            delay(1500)
+            questionStarted = true    // line 1 floats up + dims, question reveals
+            delay(1600)
+            buttonsShown = true       // answer pills blur in
         }
+
+        fun showSignIn(isNew: Boolean) {
+            onChoseMode(isNew)
+            error = null
+            signInEver = true
+            signIn = true
+        }
+
+        BackHandler(enabled = signIn && !googleBusy) { signIn = false }
+
+        // ── Positions + dimming (read only at layout/draw time, no recomposition) ──
+        val line1K = animateFloatAsState(
+            targetValue = when {
+                signIn -> K_LINE1_SIGN
+                questionStarted -> K_LINE1_Q
+                else -> 0f
+            },
+            animationSpec = tween(750, easing = FastOutSlowInEasing),
+            label = "line1K",
+        )
+        val line1Dim = animateFloatAsState(
+            targetValue = when {
+                signIn -> DIM_SIGN_IN
+                questionStarted -> DIM_UNDER_QUESTION
+                else -> 1f
+            },
+            animationSpec = tween(650),
+            label = "line1Dim",
+        )
+        val q1K = animateFloatAsState(
+            targetValue = if (signIn) K_Q1_SIGN else K_Q1_Q,
+            animationSpec = tween(750, easing = FastOutSlowInEasing),
+            label = "q1K",
+        )
+        val q2K = animateFloatAsState(
+            targetValue = if (signIn) K_Q2_SIGN else K_Q2_Q,
+            animationSpec = tween(750, easing = FastOutSlowInEasing),
+            label = "q2K",
+        )
+        val questionDim = animateFloatAsState(
+            targetValue = if (signIn) DIM_SIGN_IN else 1f,
+            animationSpec = tween(650),
+            label = "questionDim",
+        )
 
         val p = move.value
 
-        // Where the pair sits on the splash.
+        // ── Top glow — fades in as the mark settles ──
+        TopGlow(
+            height = height,
+            alpha = p.coerceIn(0f, 1f),
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // ── The mark: mid-screen -> top ──
         val splashTop = height * 0.33f
         val splashLogo = width * 0.36f
         val splashGap = height * 0.018f
-
-        // The mark: mid-screen -> gem slot at the top.
-        val logoSize = lerp(splashLogo, width * 0.30f, p)
-        val logoTop = lerp(splashTop, statusTop + height * 0.05f, p)
+        val finalSize = width * 0.24f
+        val finalTop = height * 0.159f - finalSize / 2
+        val logoSize = lerp(splashLogo, finalSize, p)
+        val logoTop = lerp(splashTop, finalTop, p)
         Image(
             painter = painterResource(R.drawable.koma_mark),
             contentDescription = null,
@@ -762,8 +968,7 @@ private fun IntroPage(onFinished: () -> Unit) {
                 .size(logoSize),
         )
 
-        // The wordmark: blur-reveals per character, then blurs and fades away
-        // while the mark flies up.
+        // ── The wordmark: blur-reveals per character, then blurs away as the mark flies up ──
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -784,61 +989,268 @@ private fun IntroPage(onFinished: () -> Unit) {
             )
         }
 
-        // The question, blur-revealing behind the flight.
-        if (questionStarted) {
-            Column(
+        // ── Back arrow — fades in with the mark ──
+        BackArrow(
+            width = width,
+            height = height,
+            alpha = ((p - 0.35f) / 0.45f).coerceIn(0f, 1f),
+            modifier = Modifier.align(Alignment.TopStart),
+            onClick = {
+                if (signIn) {
+                    if (!googleBusy) signIn = false
+                } else {
+                    backDispatcher?.onBackPressed()
+                }
+            },
+        )
+
+        // ── Line 1: reveals alone in the middle, then floats up and dims ──
+        if (line1Started) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = width * 0.07f)
-                    .offset(y = height * 0.40f),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .rowAt(textRow) { midPx + line1K.value * widthPx }
+                    .padding(horizontal = gutter)
+                    .graphicsLayer { alpha = line1Dim.value },
+                contentAlignment = Alignment.Center,
             ) {
                 BlurRevealText(
                     text = "I'll keep your focus safe.",
-                    color = IntroDim,
-                    fontSize = (width.value * 0.052f).toInt(),
+                    color = Color.White,
+                    fontSize = (width.value * 0.055f).toInt(),
                     delayMillis = 150,
                     perCharDurationMillis = 300,
                     staggerMillis = 30,
                     maxBlurDp = 10.dp,
                 )
-                Spacer(modifier = Modifier.height(height * 0.035f))
+            }
+        }
+
+        // ── The question, blur-revealing under it ──
+        if (questionStarted) {
+            Box(
+                modifier = Modifier
+                    .rowAt(textRow) { midPx + q1K.value * widthPx }
+                    .padding(horizontal = gutter)
+                    .graphicsLayer { alpha = questionDim.value },
+                contentAlignment = Alignment.Center,
+            ) {
                 BlurRevealText(
-                    text = "Quick check —",
+                    text = "Quick check, have we met",
                     color = Color.White,
                     fontSize = (width.value * 0.062f).toInt(),
-                    fontWeight = FontWeight.SemiBold,
-                    delayMillis = 900,
+                    fontWeight = FontWeight.Medium,
+                    delayMillis = 200,
                     perCharDurationMillis = 300,
                     staggerMillis = 30,
                     maxBlurDp = 10.dp,
                 )
+            }
+            Box(
+                modifier = Modifier
+                    .rowAt(textRow) { midPx + q2K.value * widthPx }
+                    .padding(horizontal = gutter)
+                    .graphicsLayer { alpha = questionDim.value },
+                contentAlignment = Alignment.Center,
+            ) {
                 BlurRevealText(
-                    text = "have we met before?",
+                    text = "before?",
                     color = Color.White,
                     fontSize = (width.value * 0.062f).toInt(),
-                    fontWeight = FontWeight.SemiBold,
-                    delayMillis = 1250,
+                    fontWeight = FontWeight.Medium,
+                    delayMillis = 650,
                     perCharDurationMillis = 300,
                     staggerMillis = 30,
                     maxBlurDp = 10.dp,
                 )
-                Spacer(modifier = Modifier.height(height * 0.045f))
-                AnimatedVisibility(
-                    visible = buttonsShown,
-                    enter = fadeIn(tween(500)) + slideInVertically(
-                        initialOffsetY = { it / 4 },
-                        animationSpec = tween(500),
-                    ),
+            }
+        }
+
+        // ── The two answers — blur in, and blur out when sign-in takes over ──
+        if (buttonsShown) {
+            BlurInOut(
+                visible = !signIn,
+                delayMillis = if (signInEver) 500 else 0,
+                modifier = Modifier.rowAt(pillRow) { midPx + K_PILLS * widthPx },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(width * 0.03f, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(width * 0.03f),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IntroAction("Yes, sign in", width, textDelayMillis = 250, onFinished)
-                        IntroAction("I'm new to Koma", width, textDelayMillis = 400, onFinished)
+                    IntroAction("Yes, sign in", width, textDelayMillis = 250, enabled = !signIn) {
+                        showSignIn(isNew = false)
                     }
+                    IntroAction("I'm new to Koma", width, textDelayMillis = 400, enabled = !signIn) {
+                        showSignIn(isNew = true)
+                    }
+                }
+            }
+        }
+
+        // ── Sign-in: shown for both answers ──
+        if (signInEver) {
+            val onGoogleClick: () -> Unit = {
+                if (!googleBusy) {
+                    googleBusy = true
+                    error = null
+                    scope.launch {
+                        requestGoogleIdToken(context)
+                            .onSuccess { token ->
+                                // token == null means the person closed the picker: stay quiet.
+                                if (token != null) {
+                                    onGoogleIdToken(token)
+                                        .onSuccess { onFinished() }
+                                        .onFailure { error = "Couldn't sign you in. Try again." }
+                                }
+                            }
+                            .onFailure { error = "Google sign-in isn't available right now." }
+                        googleBusy = false
+                    }
+                }
+            }
+
+            BlurInOut(
+                visible = signIn,
+                durationIn = 500,
+                modifier = Modifier
+                    .rowAt(textRow) { midPx + K_LETS * widthPx }
+                    .padding(horizontal = gutter),
+            ) {
+                BlurRevealText(
+                    text = "Let's get your journey started.",
+                    color = Color.White,
+                    fontSize = (width.value * 0.062f).toInt(),
+                    fontWeight = FontWeight.Medium,
+                    delayMillis = 450,
+                    perCharDurationMillis = 300,
+                    staggerMillis = 30,
+                    maxBlurDp = 10.dp,
+                )
+            }
+
+            // Continue with Google
+            BlurInOut(
+                visible = signIn,
+                delayMillis = 1100,
+                modifier = Modifier
+                    .rowAt(pillRow) { midPx + K_GOOGLE * widthPx }
+                    .padding(horizontal = gutter),
+            ) {
+                AuthPill(
+                    label = "Continue with Google",
+                    width = width,
+                    primary = true,
+                    enabled = signIn && !googleBusy,
+                    loading = googleBusy,
+                    dimmed = false,
+                    onClick = onGoogleClick,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_google),
+                        contentDescription = null,
+                        modifier = Modifier.size(width * 0.05f),
+                    )
+                }
+            }
+
+            // — or —
+            BlurInOut(
+                visible = signIn,
+                delayMillis = 1200,
+                modifier = Modifier
+                    .rowAt(width * 0.06f) { midPx + K_OR * widthPx }
+                    .padding(horizontal = gutter),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.12f)),
+                    )
+                    Text(
+                        text = "or",
+                        color = IntroDim,
+                        fontSize = (width.value * 0.034f).sp,
+                        modifier = Modifier.padding(horizontal = width * 0.03f),
+                    )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.12f)),
+                    )
+                }
+            }
+
+            // Continue with email
+            BlurInOut(
+                visible = signIn,
+                delayMillis = 1250,
+                modifier = Modifier
+                    .rowAt(pillRow) { midPx + K_EMAIL * widthPx }
+                    .padding(horizontal = gutter),
+            ) {
+                AuthPill(
+                    label = "Continue with email",
+                    width = width,
+                    primary = false,
+                    enabled = signIn && !googleBusy,
+                    loading = false,
+                    dimmed = googleBusy,
+                    onClick = onEmail,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Email,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(width * 0.05f),
+                    )
+                }
+            }
+
+            // Continue as guest
+            BlurInOut(
+                visible = signIn,
+                delayMillis = 1350,
+                modifier = Modifier
+                    .rowAt(pillRow) { midPx + K_GUEST * widthPx }
+                    .padding(horizontal = gutter),
+            ) {
+                AuthPill(
+                    label = "Continue as guest",
+                    width = width,
+                    primary = false,
+                    enabled = signIn && !googleBusy,
+                    loading = false,
+                    dimmed = googleBusy,
+                    onClick = onGuest,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(width * 0.05f),
+                    )
+                }
+            }
+
+            error?.let { message ->
+                Box(
+                    modifier = Modifier
+                        .rowAt(textRow) { midPx + K_ERROR * widthPx }
+                        .padding(horizontal = gutter),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = message,
+                        color = IntroError,
+                        fontSize = (width.value * 0.034f).sp,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -851,6 +1263,7 @@ private fun IntroAction(
     label: String,
     screenWidth: Dp,
     textDelayMillis: Int = 0,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
@@ -858,6 +1271,7 @@ private fun IntroAction(
             .clip(CircleShape)
             .background(IntroButton)
             .clickable(
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
@@ -878,4 +1292,417 @@ private fun IntroAction(
             fillWidth = false,
         )
     }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Shared pieces
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Blur + fade + small rise, in and out. [visible] flips it; [delayMillis] only
+ * delays the way in. Starts hidden, so the first composition plays the reveal.
+ */
+@Composable
+private fun BlurInOut(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    delayMillis: Int = 0,
+    durationIn: Int = 650,
+    durationOut: Int = 380,
+    maxBlur: Dp = 14.dp,
+    rise: Dp = 14.dp,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable () -> Unit,
+) {
+    val hidden = remember { Animatable(1f) } // 1 = fully blurred + transparent
+    LaunchedEffect(visible) {
+        if (visible) {
+            delay(delayMillis.toLong())
+            hidden.animateTo(0f, tween(durationIn, easing = LinearOutSlowInEasing))
+        } else {
+            hidden.animateTo(1f, tween(durationOut, easing = FastOutLinearInEasing))
+        }
+    }
+    Box(
+        modifier = modifier.graphicsLayer {
+            val h = hidden.value
+            alpha = 1f - h
+            translationY = rise.toPx() * h
+            val radius = maxBlur.toPx() * h
+            if (radius > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                renderEffect = BlurEffect(radius, radius, TileMode.Decal)
+            } else {
+                renderEffect = null
+            }
+        },
+        contentAlignment = contentAlignment,
+    ) {
+        content()
+    }
+}
+
+/** The soft green-grey glow Opal has along the top edge. */
+@Composable
+private fun TopGlow(height: Dp, alpha: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height * 0.10f)
+            .graphicsLayer { this.alpha = alpha }
+            .background(Brush.verticalGradient(listOf(IntroGlow, Color.Transparent))),
+    )
+}
+
+/** Round back button, top-left, in the same spot as Opal's. */
+@Composable
+private fun BackArrow(
+    width: Dp,
+    height: Dp,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val size = width * 0.12f
+    Box(
+        modifier = modifier
+            .offset(x = width * 0.055f, y = height * 0.087f - size / 2)
+            .graphicsLayer { this.alpha = alpha }
+            .size(size)
+            .clip(CircleShape)
+            .background(IntroButton)
+            .clickable(enabled = alpha > 0.9f, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            tint = Color.White,
+            modifier = Modifier.size(width * 0.058f),
+        )
+    }
+}
+
+/**
+ * Full-width pill: white when [primary], dark otherwise. [loading] swaps the icon
+ * for a spinner; [dimmed] fades the whole pill (used while another option is busy).
+ */
+@Composable
+private fun AuthPill(
+    label: String,
+    width: Dp,
+    primary: Boolean,
+    enabled: Boolean,
+    loading: Boolean,
+    dimmed: Boolean,
+    onClick: () -> Unit,
+    icon: (@Composable () -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.98f else 1f,
+        label = "pillPress",
+    )
+    val pillAlpha by animateFloatAsState(
+        targetValue = if (dimmed) 0.35f else 1f,
+        animationSpec = tween(250),
+        label = "pillAlpha",
+    )
+    val foreground = if (primary) Color.Black else Color.White
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(width * 0.139f)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                alpha = pillAlpha
+            }
+            .clip(CircleShape)
+            .background(if (primary) Color.White else IntroButton)
+            .clickable(
+                enabled = enabled && !loading,
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (loading || icon != null) {
+            Box(modifier = Modifier.size(width * 0.05f), contentAlignment = Alignment.Center) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        color = foreground,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(width * 0.044f),
+                    )
+                } else {
+                    icon?.invoke()
+                }
+            }
+            Spacer(Modifier.width(width * 0.025f))
+        }
+        Text(
+            text = label,
+            color = foreground,
+            fontSize = (width.value * 0.04f).sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Email page
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The real email sign-in / sign-up page. Which one it opens as depends on which
+ * answer was tapped ("I'm new" -> create account); a link at the bottom flips it.
+ */
+@Composable
+private fun EmailPage(
+    startAsNew: Boolean,
+    onEmailAuth: suspend (String, String, Boolean) -> Result<Unit>,
+    onBack: () -> Unit,
+    onFinished: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+
+    var createAccount by remember { mutableStateOf(startAsNew) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val valid = Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() && password.length >= 6
+
+    fun submit() {
+        if (!valid || loading) return
+        focus.clearFocus()
+        loading = true
+        error = null
+        scope.launch {
+            onEmailAuth(email.trim(), password, createAccount)
+                .onSuccess { onFinished() }
+                .onFailure { error = it.message ?: "Something went wrong. Try again." }
+            loading = false
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(IntroBg)
+            // Swallows taps so nothing underneath fires; tapping empty space drops the keyboard.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { focus.clearFocus() },
+    ) {
+        val width = maxWidth
+        val height = maxHeight
+
+        TopGlow(height = height, alpha = 1f, modifier = Modifier.align(Alignment.TopCenter))
+        BackArrow(
+            width = width,
+            height = height,
+            alpha = 1f,
+            modifier = Modifier.align(Alignment.TopStart),
+            onClick = onBack,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = width * 0.067f)
+                .padding(top = height * 0.21f, bottom = height * 0.04f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            key(createAccount) {
+                BlurRevealText(
+                    text = if (createAccount) "Create your account." else "Welcome back.",
+                    color = Color.White,
+                    fontSize = (width.value * 0.07f).toInt(),
+                    fontWeight = FontWeight.Medium,
+                    delayMillis = 100,
+                    perCharDurationMillis = 300,
+                    staggerMillis = 30,
+                    maxBlurDp = 10.dp,
+                )
+            }
+
+            Spacer(Modifier.height(width * 0.02f))
+
+            BlurInOut(visible = true, delayMillis = 600, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (createAccount) {
+                        "Use an email and a password you'll remember."
+                    } else {
+                        "Sign in with your email and password."
+                    },
+                    color = IntroDim,
+                    fontSize = (width.value * 0.036f).sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(Modifier.height(height * 0.04f))
+
+            BlurInOut(visible = true, delayMillis = 750, modifier = Modifier.fillMaxWidth()) {
+                AuthField(
+                    value = email,
+                    onValueChange = { email = it; error = null },
+                    placeholder = "Email",
+                    width = width,
+                    enabled = !loading,
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                    keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
+                )
+            }
+
+            Spacer(Modifier.height(width * 0.024f))
+
+            BlurInOut(visible = true, delayMillis = 850, modifier = Modifier.fillMaxWidth()) {
+                AuthField(
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    placeholder = "Password (6+ characters)",
+                    width = width,
+                    enabled = !loading,
+                    password = true,
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                )
+            }
+
+            Spacer(Modifier.height(width * 0.03f))
+
+            error?.let { message ->
+                Text(
+                    text = message,
+                    color = IntroError,
+                    fontSize = (width.value * 0.034f).sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = width * 0.03f),
+                )
+            }
+
+            BlurInOut(visible = true, delayMillis = 950, modifier = Modifier.fillMaxWidth()) {
+                AuthPill(
+                    label = if (createAccount) "Create account" else "Sign in",
+                    width = width,
+                    primary = true,
+                    enabled = valid,
+                    loading = loading,
+                    dimmed = !valid && !loading,
+                    onClick = { submit() },
+                )
+            }
+
+            Spacer(Modifier.height(width * 0.05f))
+
+            BlurInOut(visible = true, delayMillis = 1050) {
+                Text(
+                    text = if (createAccount) {
+                        "Already have an account? Sign in"
+                    } else {
+                        "New here? Create an account"
+                    },
+                    color = IntroDim,
+                    fontSize = (width.value * 0.036f).sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(enabled = !loading, role = Role.Button) {
+                            createAccount = !createAccount
+                            error = null
+                        }
+                        .padding(horizontal = width * 0.04f, vertical = width * 0.02f),
+                )
+            }
+        }
+    }
+}
+
+/** Pill-shaped text field in the same dark as the buttons. */
+@Composable
+private fun AuthField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    width: Dp,
+    enabled: Boolean,
+    keyboardType: KeyboardType,
+    imeAction: ImeAction,
+    keyboardActions: KeyboardActions,
+    password: Boolean = false,
+) {
+    val fontSize = (width.value * 0.04f).sp
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = TextStyle(color = Color.White, fontSize = fontSize),
+        cursorBrush = SolidColor(Color.White),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardActions = keyboardActions,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(width * 0.139f)
+            .clip(CircleShape)
+            .background(IntroButton),
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = width * 0.055f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(text = placeholder, color = IntroDim.copy(alpha = 0.7f), fontSize = fontSize)
+                }
+                inner()
+            }
+        },
+    )
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Google — the system account picker ("Choose an account")
+// ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Opens Google's account picker through Credential Manager.
+ * Success(token) = signed in with Google, Success(null) = the person closed the
+ * picker, Failure = something went wrong (no Play services, bad client ID, …).
+ */
+private suspend fun requestGoogleIdToken(context: Context): Result<String?> = try {
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(GetSignInWithGoogleOption.Builder(GOOGLE_WEB_CLIENT_ID).build())
+        .build()
+    val credential = CredentialManager.create(context).getCredential(context, request).credential
+    if (credential is CustomCredential &&
+        credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+    ) {
+        Result.success(GoogleIdTokenCredential.createFrom(credential.data).idToken)
+    } else {
+        Result.failure(IllegalStateException("Unexpected credential type"))
+    }
+} catch (e: GetCredentialCancellationException) {
+    Result.success(null)
+} catch (e: GetCredentialException) {
+    Result.failure(e)
+} catch (e: GoogleIdTokenParsingException) {
+    Result.failure(e)
 }
