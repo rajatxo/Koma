@@ -198,6 +198,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.KomaAccessibilityService
+import com.rajatxo.koma.ui.components.HoldButton
 import com.rajatxo.koma.ui.components.RevealText
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.revealMs
@@ -255,7 +256,7 @@ fun OnboardingScreen(
     val topApp = report?.apps?.takeIf { it.isNotEmpty() }
         ?.firstOrNull { it.pkg !in removed.value }
 
-    Crossfade(targetState = page, animationSpec = tween(500), label = "onboardingPage") { current ->
+    Crossfade(targetState = page, animationSpec = tween(400), label = "onboardingPage") { current ->
         saved.SaveableStateProvider(current) {
             val p = profile
             when {
@@ -1151,7 +1152,7 @@ private fun SetupPage(
                 progress.animateTo(1f, tween(3600, easing = FastOutSlowInEasing))
                 delay(300)
                 reviewDone = true
-                delay(revealMs(closingNow) + 2600L)
+                delay(revealMs(closingNow) + 1400L)
                 step = STEP_FINALE
             } else if (step < STEP_REVIEW) {
                 reviewDone = false
@@ -1914,17 +1915,17 @@ private fun SetupFinale(
 
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        delay(1000)
+        delay(500)
         phase = 1                                   // centred opener
-        delay(revealMs(opener) + 1900L)
+        delay(revealMs(opener) + 1100L)
         phase = 2                                   // opener leaves, day count reveals
-        delay(revealMs(hard) + 1500L)
+        delay(revealMs(hard) + 900L)
         phase = 3                                   // lead-in to the counter
-        delay(revealMs(leadIn) + 700L)
+        delay(revealMs(leadIn) + 450L)
         phase = 4                                   // counter blurs in, then rolls
-        delay(ROLL_START_MS + ROLL_MS + 800L)
+        delay(ROLL_START_MS + ROLL_MS + 500L)
         phase = 5                                   // closing line
-        delay(revealMs(closing) + 1200L)
+        delay(revealMs(closing) + 700L)
         phase = 6                                   // footnote + Continue
     }
 
@@ -2249,19 +2250,13 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(unit * 0.055f))
-                AuthPill(
-                    label = "🤝  I'm in",
-                    width = unit,
-                    primary = true,
-                    enabled = true,
-                    loading = false,
-                    dimmed = false,
-                    onClick = {
+                HoldButton(
+                    modifier = Modifier.fillMaxWidth().height(unit * 0.14f),
+                    fontSize = (unit.value * 0.044f).sp,
+                    onComplete = {
                         view.buzz(Haptic.Strong)
                         onNext()
                     },
-                    heightFactor = 0.14f,
-                    fontFactor = 0.044f,
                 )
             }
         }

@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hold to end - button</title>
+<!--
+=====================================================================
+HOLD-TO-COMMIT BUTTON  |  END: #ee0039 red + #54091b maroon + #ff6a2b ember orange (added)
+Reference implementation (HTML/CSS/JS) + porting notes. Full spec, design values and
+NATIVE HAPTICS CODE are in hold-button-spec.md (give the AI both files).
+Keep the BEHAVIOUR and NUMBERS; the CSS/JS is only a reference for another stack.
+
+Measured from the screen recording (frame by frame):
+ t = 0       finger down
+ 0 - 280ms   label swap (blur out / blur in) + button shrinks (width 100%->95%, height 56->51)
+             + mesh RETRACTS to the left (soft, slanted edge)
+ 280 - 1980  fill sweeps left -> right, ease-in-out (slow start, fast middle, soft landing)
+ 1980        done: fill flashes brighter + desaturates, white layer fades in (420ms), "Done" blurs in,
+             button grows back to full size.
+NOTE: the translucent circle under the finger in the recording is Android's "Show taps"
+developer overlay, NOT part of the UI. Do not build it.
+
+LOOK (this is what makes it feel premium, do not flatten it into a plain gradient):
+ 1. TOP VIGNETTE  dark colour at the top edge fading out by ~45% height. The pill looks open at the top.
+ 2. BODY          soft light colour wash (two blobs) in the middle.
+ 3. BOTTOM GLOW   bright colour hugging the BOTTOM edge, strongest at the centre, drifting sideways.
+ 4. WINGS         two dim blobs at upper left/right.
+ 5. RIM LIGHT     1px gradient border: bright at the top (~.5 white) fading to ~.1 at the bottom.
+ 6. Blobs are radial-gradients (closest-side -> transparent) that drift forever, so colours keep mixing.
+ 7. While holding, the fill gets slightly brighter and more saturated than idle.
+ Text: white 500 weight on the dark (unfilled) part, DARK on the lit part (a second copy of the
+ label lives inside the masked fill layer, so it flips colour exactly at the gradient edge).
+
+HAPTICS: ONE continuous vibration from finger-down until Done (never separate taps).
+ Web: navigator.vibrate(total) works ONLY in Chrome on Android, and Chrome blocks it until the page
+ has had a tap (user activation), so release once, then hold again. iPhone/Safari/in-app viewers have
+ no vibration API at all. In the real app use the native APIs in hold-button-spec.md.
+ Do NOT use "haptic feedback / click" APIs (Flutter HapticFeedback, Compose LocalHapticFeedback,
+ expo-haptics impact): they only fire single clicks.
+=====================================================================
+-->
+<style>
+  :root{
+    --surface:#1c1c1e; --vig:12,14,16;
+    --glow:#fff; --ba:#fff; --bb:#fff; --base:#fff;
+    --on-surface:#fff; --on-fill:#111; --fill-shadow:none;
+    --finish-bg:#fff; --finish-text:#555;
+    --spring:cubic-bezier(.2,.9,.25,1.12);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:#09090a; color:#e8e8ea;
+    font:400 14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:grid; place-items:end center; padding:0 0 env(safe-area-inset-bottom,0px);
+    -webkit-font-smoothing:antialiased;
+  }
+  .sheet{width:100%;max-width:440px;background:#141415;border-radius:28px 28px 0 0;
+    padding:20px 16px 22px;display:grid;gap:14px;box-shadow:0 -1px 0 rgba(255,255,255,.06)}
+  .status{margin:0;text-align:center;color:#8d8d93;font-size:12.5px;min-height:3em;padding:0 8px}
+  .wrap{height:56px;display:grid;place-items:center}
+
+  .hold{
+    position:relative; width:100%; height:56px; padding:0; border:0; border-radius:999px;
+    background:var(--surface); box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);
+    overflow:hidden; isolation:isolate; cursor:pointer;
+    font:500 16px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:-.005em;
+    touch-action:none; user-select:none; -webkit-user-select:none;
+    -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+    transition:width .3s var(--spring), height .3s var(--spring);
+  }
+  .hold:focus-visible{outline:2px solid var(--glow);outline-offset:3px}
+  .hold[data-state="pressing"],.hold[data-state="holding"]{width:95%;height:51px}
+
+  /* rim light: 1px gradient border, bright on top */
+  .hold::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:6;
+    background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.14) 55%,rgba(255,255,255,.10));
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor; mask-composite:exclude;
+    opacity:var(--rim,1); transition:opacity .3s ease;
+  }
+  .hold[data-state="pressing"],.hold[data-state="holding"]{--rim:.45}
+
+  /* labels: stacked in one grid cell, swapped with a blur cross-fade */
+  .labels{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+  .labels span{
+    grid-area:1/1; white-space:nowrap;
+    opacity:0; filter:blur(7px); transform:scale(.94);
+    transition:opacity .3s ease, filter .3s ease, transform .3s ease;
+  }
+  .on-surface{color:var(--on-surface);z-index:1}
+  .hold[data-state="idle"] [data-l="idle"],
+  .hold[data-state="releasing"] [data-l="idle"],
+  .hold[data-state="pressing"] [data-l="hold"],
+  .hold[data-state="holding"] [data-l="hold"],
+  .hold[data-state="done"] [data-l="done"]{opacity:1;filter:blur(0);transform:none}
+
+  /* fill: mesh + vignette + 2nd label copy, masked by progress (--e0/--e1 set from JS) */
+  .fill{
+    position:absolute;inset:0;z-index:2;isolation:isolate;--e0:100%;--e1:128%;
+    -webkit-mask-image:linear-gradient(74deg,#000 var(--e0),transparent var(--e1));
+            mask-image:linear-gradient(74deg,#000 var(--e0),transparent var(--e1));
+  }
+  .fill::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;transition:opacity .4s ease;
+    background:linear-gradient(180deg,rgba(var(--vig),.96) 0%,rgba(var(--vig),.55) 17%,rgba(var(--vig),.12) 36%,transparent 48%)}
+  .fill .labels{color:var(--on-fill);text-shadow:var(--fill-shadow);z-index:2}
+
+  .mesh{position:absolute;inset:0;z-index:0;background:var(--base);
+    transition:filter .45s ease}
+  .hold[data-state="holding"] .mesh{filter:saturate(1.18) brightness(1.07)}
+  .hold[data-state="done"] .mesh{filter:saturate(.45) brightness(1.4)}
+  .hold[data-state="done"] .fill::after{opacity:.35}
+  .g{position:absolute;border-radius:50%;will-change:transform;
+     background:radial-gradient(closest-side,var(--k) 0%,transparent 100%)}
+  /* body */
+  .ba{--k:var(--ba);width:78%;height:170%;left:-4%;top:-38%;animation:ba 9s ease-in-out infinite alternate}
+  .bb{--k:var(--bb);width:64%;height:170%;right:-12%;top:-30%;animation:bb 11s ease-in-out infinite alternate}
+  /* bottom glow */
+  .ga{--k:var(--glow);width:58%;height:150%;left:21%;bottom:-78%;animation:ga 6.5s ease-in-out infinite alternate}
+  .gb{--k:var(--glow);width:44%;height:120%;left:-10%;bottom:-62%;opacity:.8;animation:gb 8s ease-in-out infinite alternate}
+  .gc{--k:var(--glow);width:44%;height:120%;right:-10%;bottom:-62%;opacity:.8;animation:gc 7.5s ease-in-out infinite alternate}
+  /* wings */
+  .wa{--k:var(--glow);width:30%;height:110%;left:14%;top:-18%;opacity:.5;animation:wa 10s ease-in-out infinite alternate}
+  .wb{--k:var(--glow);width:30%;height:110%;right:12%;top:-18%;opacity:.5;animation:wb 12s ease-in-out infinite alternate}
+  @keyframes ba{to{transform:translate(28%,8%) scale(1.1)}}
+  @keyframes bb{to{transform:translate(-34%,6%) scale(.92)}}
+  @keyframes ga{to{transform:translate(-32%,-8%) scale(1.12)}}
+  @keyframes gb{to{transform:translate(70%,-6%) scale(1.15)}}
+  @keyframes gc{to{transform:translate(-70%,-6%) scale(1.15)}}
+  @keyframes wa{to{transform:translate(60%,18%) scale(1.2)}}
+  @keyframes wb{to{transform:translate(-60%,22%) scale(1.15)}}
+
+  /* finish */
+  .finish{position:absolute;inset:0;z-index:3;background:var(--finish-bg);color:var(--finish-text);
+    opacity:0;transition:opacity .42s ease}
+  .hold[data-state="done"] .finish{opacity:1}
+
+  @media (prefers-reduced-motion:reduce){
+    .g{animation:none}
+    .labels span{filter:none;transform:none;transition:opacity .2s linear}
+    .hold{transition:none}
+  }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <p class="status" id="status"></p>
+  <div class="wrap">
+    <button class="hold" id="btn" type="button">
+      <div class="labels on-surface"><span data-l="idle"></span><span data-l="hold"></span></div>
+      <div class="fill" id="fill">
+        <div class="mesh">
+          <i class="g ba"></i><i class="g bb"></i>
+          <i class="g ga"></i><i class="g gb"></i><i class="g gc"></i>
+          <i class="g wa"></i><i class="g wb"></i>
+        </div>
+        <div class="labels"><span data-l="idle"></span><span data-l="hold"></span></div>
+      </div>
+      <div class="finish"><div class="labels"><span data-l="done"></span></div></div>
+    </button>
+  </div>
+</main>
+
+<script>
+/* ------------------------------ CONFIG ------------------------------ */
+const CONFIG = {
+  "labels": {
+    "idle": "Hold to end",
+    "hold": "Keep holding…",
+    "done": "Done"
+  },
+  "colors": {
+    "glow": "#ff6a2b",
+    "bodyA": "#ee0039",
+    "bodyB": "#54091b"
+  },
+  "baseMix": 0.3,
+  "vignette": "30,3,10",
+  "surface": "#1c1c1e",
+  "onSurface": "#ffffff",
+  "onFill": "#ffffff",
+  "fillShadow": "0 1px 6px rgba(0,0,0,.35)",
+  "finishBg": "#ffffff",
+  "finishText": "#54091b",
+  "holdMs": 1700,
+  "haptics": true,
+  "resetAfterMs": 1600,
+  "doneMessage": "Ended"
+};
+
+/* ------------------------------ helpers ------------------------------ */
+const RETRACT_MS = 280, RELEASE_MS = 340, FEATHER = 30, CANCEL_SLOP = 40;
+const lerp = (a,b,t)=>a+(b-a)*t;
+const easeOut = k=>1-Math.pow(1-k,3);
+const fillCurve = k=>0.55*k + 0.45*(k*k*(3-2*k));      /* slow start, fast middle, soft landing */
+const mix = (a,b,t)=>{
+  const h=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16));
+  const A=h(a),B=h(b);
+  return '#'+A.map((v,i)=>Math.round(lerp(v,B[i],t)).toString(16).padStart(2,'0')).join('');
+};
+
+/* ------------------------------ haptics (web) ------------------------------ */
+const hasVibrate = 'vibrate' in navigator;
+const vibeUnlocked = ()=> !navigator.userActivation || navigator.userActivation.hasBeenActive;
+let lastBuzzOk = null;
+function buzz(pattern){
+  if(!CONFIG.haptics || !hasVibrate) return false;
+  try{ const ok = navigator.vibrate(pattern); if(pattern!==0) lastBuzzOk = ok; return ok; }catch(_){ lastBuzzOk=false; return false; }
+}
+
+/* ------------------------------ component ------------------------------ */
+function createHoldButton(btn, cfg){
+  const fill = btn.querySelector('#fill');
+  const root = document.documentElement.style;
+  const c = cfg.colors;
+  root.setProperty('--glow',c.glow); root.setProperty('--ba',c.bodyA); root.setProperty('--bb',c.bodyB);
+  root.setProperty('--base',mix(c.bodyA,c.bodyB,cfg.baseMix));
+  root.setProperty('--vig',cfg.vignette);
+  root.setProperty('--on-surface',cfg.onSurface); root.setProperty('--on-fill',cfg.onFill);
+  root.setProperty('--fill-shadow',cfg.fillShadow||'none');
+  root.setProperty('--finish-bg',cfg.finishBg); root.setProperty('--finish-text',cfg.finishText);
+  root.setProperty('--surface',cfg.surface);
+  btn.querySelectorAll('[data-l]').forEach(s=>{ s.textContent = cfg.labels[s.dataset.l]; });
+  btn.setAttribute('aria-label', cfg.labels.idle + ' (press and hold)');
+
+  let state='idle', p=1, pFrom=1, t0=0, raf=0, resetTimer=0;
+
+  function setP(v){
+    p=v;
+    const e0 = v*(100+FEATHER)-FEATHER;
+    fill.style.setProperty('--e0', e0+'%');
+    fill.style.setProperty('--e1', (e0+FEATHER)+'%');
+  }
+  function setState(s){ state=s; btn.dataset.state=s; cfg.onState && cfg.onState(s,p); }
+
+  function start(){
+    if(state!=='idle') return;
+    clearTimeout(resetTimer);
+    pFrom=p; t0=performance.now();
+    lastBuzzOk=null;
+    buzz(RETRACT_MS + cfg.holdMs + 200);      /* ONE continuous vibration, runs until done / release */
+    setState('pressing');
+    raf=requestAnimationFrame(tick);
+  }
+  function release(){
+    if(state!=='pressing' && state!=='holding') return;
+    buzz(0); cfg.onCancel && cfg.onCancel();
+    pFrom=p; t0=performance.now();
+    setState('releasing');
+  }
+  function complete(){
+    setP(1); setState('done');
+    buzz([60,40,140]);                        /* replaces the continuous buzz with a short success burst */
+    cfg.onComplete && cfg.onComplete();
+    if(cfg.resetAfterMs!=null) resetTimer=setTimeout(()=>{ setState('idle'); },cfg.resetAfterMs);
+  }
+  function tick(now){
+    const el = now - t0;
+    if(state==='pressing'){
+      const k=Math.min(1,el/RETRACT_MS);
+      setP(pFrom*(1-easeOut(k)));
+      if(k>=1){ t0=now; setState('holding'); }
+    }else if(state==='holding'){
+      const k=Math.min(1,el/cfg.holdMs);
+      setP(fillCurve(k));
+      if(k>=1){ complete(); return; }
+    }else if(state==='releasing'){
+      const k=Math.min(1,el/RELEASE_MS);
+      setP(lerp(pFrom,1,easeOut(k)));
+      if(k>=1){ setState('idle'); return; }
+    }else{ return; }
+    raf=requestAnimationFrame(tick);
+  }
+
+  /* input: pointer + keyboard */
+  btn.addEventListener('pointerdown',e=>{
+    if(e.button>0) return;
+    btn.setPointerCapture(e.pointerId); start();
+  });
+  btn.addEventListener('pointermove',e=>{
+    if(state!=='pressing' && state!=='holding') return;
+    const r=btn.getBoundingClientRect(), m=CANCEL_SLOP;
+    if(e.clientX<r.left-m||e.clientX>r.right+m||e.clientY<r.top-m||e.clientY>r.bottom+m) release();
+  });
+  ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,release));
+  btn.addEventListener('contextmenu',e=>e.preventDefault());
+  btn.addEventListener('keydown',e=>{ if((e.key===' '||e.key==='Enter')&&!e.repeat){ e.preventDefault(); start(); } });
+  btn.addEventListener('keyup',e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); release(); } });
+
+  setP(1); setState('idle');
+}
+
+/* ------------------------------ demo wiring ------------------------------ */
+const statusEl = document.getElementById('status');
+function hint(){
+  if(!CONFIG.haptics) return 'Haptics off in config.';
+  if(!hasVibrate) return 'No vibration API in this browser (iPhone, Safari, in-app viewers). Open the file in Chrome on Android, or test in the native app.';
+  if(!vibeUnlocked()) return 'Chrome blocks vibration until the page has had one tap. Tap the button once, release, then hold.';
+  return 'Vibration ready. Press and hold.';
+}
+createHoldButton(document.getElementById('btn'), {
+  ...CONFIG,
+  onState:(s)=>{
+    if(s==='pressing'||s==='holding') statusEl.textContent = lastBuzzOk===false ? 'Vibration was blocked by the browser.' : (hasVibrate ? 'Vibrating until done…' : hint());
+    else if(s==='done') statusEl.textContent = CONFIG.doneMessage;
+    else statusEl.textContent = hint();
+  },
+  onComplete:()=>{ /* put the real action here */ },
+  onCancel:()=>{ /* optional */ }
+});
+statusEl.textContent = hint();
+addEventListener('pointerup',()=>setTimeout(()=>{ if(btn.dataset.state==='idle') statusEl.textContent=hint(); },0),true);
+</script>
+</body>
+</html>
