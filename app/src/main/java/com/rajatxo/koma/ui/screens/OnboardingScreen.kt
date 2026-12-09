@@ -81,7 +81,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -111,6 +110,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -268,9 +268,13 @@ fun OnboardingScreen(
     val topApp = report?.apps?.takeIf { it.isNotEmpty() }
         ?.firstOrNull { it.pkg !in removed.value }
 
-    CompositionLocalProvider(LocalRevealSpeed provides speed) {
+    // The tempo rides in the back capsule on every reveal page, and nowhere else.
+    val speedControl = remember(speed) { SpeedControl(speed) { speed = it } }
+    CompositionLocalProvider(
+        LocalRevealSpeed provides speed,
+        LocalSpeedControl provides if (page in 1..6 && page != 5) speedControl else null,
+    ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val chipUnit = minOf(maxWidth, maxHeight * 0.46f)
             Crossfade(targetState = page, animationSpec = tween(400), label = "onboardingPage") { current ->
                 saved.SaveableStateProvider(current) {
                     val p = profile
@@ -305,18 +309,6 @@ fun OnboardingScreen(
                         else -> PreviewEnd(onBack = { page = 6 }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; skipped = false; removed.value = emptyList(); page = 0 })
                     }
                 }
-            }
-            // Tempo lives on every page except the hold page, where the vibe is the point.
-            if (page in 1..6 && page != 5) {
-                SpeedChip(
-                    unit = chipUnit,
-                    speed = speed,
-                    onSpeed = { speed = it },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = chipUnit * 0.02f, end = chipUnit * 0.05f),
-                )
             }
         }
     }
@@ -432,6 +424,10 @@ private val IntroDim = Color(0xFF8A8A8A)
 private val IntroButton = Color(0xFF1E1E1E)
 private val IntroError = Color(0xFFE5736B)
 
+/** Current reveal tempo, or null on pages that don't offer it; read by [BackArrow]. */
+private class SpeedControl(val speed: Float, val set: (Float) -> Unit)
+private val LocalSpeedControl = compositionLocalOf<SpeedControl?> { null }
+
 /** OAuth *Web application* client ID from Google Cloud Console (not the Android one). */
 private const val GOOGLE_WEB_CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
 
@@ -497,22 +493,74 @@ private fun BackArrow(
     onClick: () -> Unit,
 ) {
     val size = width * 0.12f
-    Box(
+    // Same thickness as the old circle; on tempo pages it grows rightwards into the
+    // back + speed capsule, with the tempo choices unfolding from the same pill.
+    val control = LocalSpeedControl.current
+    var speedOpen by rememberSaveable { mutableStateOf(false) }
+    Row(
         modifier = modifier
             .offset(x = width * 0.055f, y = height * 0.087f - size / 2)
             .graphicsLayer { this.alpha = alpha() }
-            .size(size)
+            .height(size)
+            .animateContentSize()
             .clip(CircleShape)
-            .background(IntroButton)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .background(IntroButton),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
-            tint = Color.White,
-            modifier = Modifier.size(width * 0.058f),
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = size * 0.36f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = Color.White,
+                modifier = Modifier.size(width * 0.058f),
+            )
+        }
+        if (control != null) {
+            Box(
+                Modifier
+                    .height(size * 0.5f)
+                    .width(1.dp)
+                    .background(Color.White.copy(alpha = 0.18f)),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button) { speedOpen = !speedOpen }
+                    .padding(horizontal = size * 0.28f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (speedOpen) {
+                    listOf(0.5f, 1f, 1.5f, 2f).forEach { option ->
+                        Text(
+                            text = speedLabel(option),
+                            color = if (option == control.speed) AccentGradient.first() else IntroDim,
+                            fontFamily = CalSansFamily,
+                            fontSize = (width.value * 0.034f).sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    control.set(option)
+                                    speedOpen = false
+                                }
+                                .padding(horizontal = size * 0.14f, vertical = size * 0.08f),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = speedLabel(control.speed),
+                        color = Color.White,
+                        fontFamily = CalSansFamily,
+                        fontSize = (width.value * 0.034f).sp,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1531,8 +1579,8 @@ private fun SetupPage(
             ) {
                 ShimmerText(
                     text = "Skip intro",
-                    fontSize = (unit.value * 0.04f).sp,
-                    color = IntroDim,
+                    fontSize = (unit.value * 0.052f).sp,
+                    gradient = AccentGradient,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(role = Role.Button) {
@@ -2765,49 +2813,6 @@ private fun GateAction(
     }
 }
 
-/** Tempo chip: collapsed it shows the current speed; tapping unfolds the four choices leftwards. */
-@Composable
-private fun SpeedChip(
-    unit: Dp,
-    speed: Float,
-    onSpeed: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(IntroButton)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-            .animateContentSize()
-            .clickable(role = Role.Button) { open = !open }
-            .padding(horizontal = unit * 0.035f, vertical = unit * 0.022f),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (open) {
-            listOf(0.5f, 1f, 1.5f, 2f).forEach { option ->
-                Text(
-                    text = speedLabel(option),
-                    color = if (option == speed) KomaColors.Sage else IntroDim,
-                    fontFamily = CalSansFamily,
-                    fontSize = (unit.value * 0.036f).sp,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button) { onSpeed(option); open = false }
-                        .padding(horizontal = unit * 0.02f, vertical = unit * 0.01f),
-                )
-            }
-        } else {
-            Text(
-                text = speedLabel(speed),
-                color = Color.White,
-                fontFamily = CalSansFamily,
-                fontSize = (unit.value * 0.036f).sp,
-            )
-        }
-    }
-}
-
 private fun speedLabel(speed: Float): String =
     if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
 
@@ -2820,18 +2825,27 @@ private fun speedLabel(speed: Float): String =
 private fun ShimmerText(
     text: String,
     fontSize: TextUnit,
-    color: Color,
+    color: Color = Color.White,
+    gradient: List<Color>? = null,
     modifier: Modifier = Modifier,
 ) {
     val shift by rememberInfiniteTransition(label = "shimmer").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing)),
         label = "shimmerShift",
     )
     Text(
         text = text,
-        style = TextStyle(color = color, fontFamily = CalSansFamily, fontSize = fontSize),
+        style = if (gradient != null) {
+            TextStyle(
+                brush = Brush.linearGradient(gradient),
+                fontFamily = CalSansFamily,
+                fontSize = fontSize,
+            )
+        } else {
+            TextStyle(color = color, fontFamily = CalSansFamily, fontSize = fontSize)
+        },
         modifier = modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
