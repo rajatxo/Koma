@@ -92,11 +92,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -206,8 +210,10 @@ import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -246,10 +252,13 @@ fun OnboardingScreen(
     val removed = remember { mutableStateOf(listOf<String>()) }
     val context = LocalContext.current
     val saved = rememberSaveableStateHolder()
-    val report by produceState<UsageReport?>(null, profile) {
+    var usageTick by remember { mutableStateOf(0) }
+    val report by produceState<UsageReport?>(null, profile, usageTick) {
         value = withContext(Dispatchers.IO) { loadUsage(context) }
     }
-    val topApp = report?.apps?.firstOrNull { it.pkg !in removed.value }
+    // Without usage access the pages still need a phone to show: YouTube leads, then the usual suspects.
+    val usageApps = report?.apps?.takeIf { it.isNotEmpty() } ?: demoApps
+    val topApp = usageApps.firstOrNull { it.pkg !in removed.value }
     val homeApps by produceState(emptyList<AppUse>(), profile) {
         value = withContext(Dispatchers.IO) { loadHomeApps(context) }
     }
@@ -265,10 +274,13 @@ fun OnboardingScreen(
                 )
                 current == 2 -> NewsPage(p, onBack = { page = 1 }, onNext = { page = 3 })
                 current == 3 -> AppsPage(
-                    report?.apps, removed.value, onRemove = { removed.value = removed.value + it },
-                    onBack = { page = 2 }, onNext = { page = 4 },
+                    usageApps, removed.value, onRemove = { removed.value = removed.value + it },
+                    onBack = { page = 2 }, onNext = { page = 4 }, onReload = { usageTick++ },
                 )
-                current == 4 -> HowPage(homeApps, topApp, onBack = { page = 3 }, onNext = { page = 5 })
+                current == 4 -> HowPage(
+                    if (report == null) demoApps else homeApps, topApp,
+                    onBack = { page = 3 }, onNext = { page = 5 },
+                )
                 current == 5 -> GoodNews(p, onBack = { page = 4 }, onNext = { page = 6 })
                 current == 6 -> AccessPage(onBack = { page = 5 }, onDone = { page = 7 })
                 current == 7 -> Box {
@@ -2352,7 +2364,7 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
         delay(revealMs(headline) + 300L)
         phase = 3
         view.buzz(Haptic.Soft)
-        delay(1400)
+        delay(2500)
         phase = 4
     }
 
@@ -2397,6 +2409,21 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
                     phase >= 3, 500, unit, Icons.Filled.DateRange,
                     "About $days ${if (days == 1) "day" else "days"} a year",
                     "That is time in full 24-hour days, handed back to you.",
+                )
+                Benefit(
+                    phase >= 3, 750, unit, Icons.Filled.Notifications,
+                    "Fewer interruptions",
+                    "One quiet pause when you drift, instead of a feed that never ends.",
+                )
+                Benefit(
+                    phase >= 3, 1000, unit, Icons.Filled.Star,
+                    "More of the good stuff",
+                    "The book, the walk, the person in front of you — back in the frame.",
+                )
+                Benefit(
+                    phase >= 3, 1250, unit, Icons.Filled.CheckCircle,
+                    "Small wins that stay",
+                    "Koma starts with the apps you picked and adjusts as the weeks go by.",
                 )
                 Spacer(Modifier.height(dock))
             }
@@ -2477,21 +2504,15 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
 
-    var notify by remember { mutableStateOf(notificationsAllowed(context)) }
     var overlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var access by remember { mutableStateOf(accessibilityEnabled(context)) }
-    var asked by rememberSaveable { mutableStateOf(false) }
     var explain by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
+    var step by rememberSaveable { mutableStateOf(0) } // 0 display over apps, 1 accessibility
 
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        notify = notificationsAllowed(context)
-        asked = true
-    }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                notify = notificationsAllowed(context)
                 overlay = Settings.canDrawOverlays(context)
                 access = accessibilityEnabled(context)
             }
@@ -2508,11 +2529,9 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
         delay(revealMs(title) + revealMs(body) + 900L)
         ready = true
     }
-    val done = notify && overlay && access
-    LaunchedEffect(done, ready) {
-        if (done && ready) {
+    fun next() {
+        if (step == 0) step = 1 else {
             view.buzz(Haptic.Strong)
-            delay(600)
             onDone()
         }
     }
@@ -2531,6 +2550,7 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
         ) {
             Spacer(Modifier.height(height * 0.17f))
             RevealText(title, fontSize = (unit.value * T_ASK).sp, delayMillis = 300)
+            Spacer(Modifier.height(unit * 0.035f))
             RevealText(
                 text = body,
                 fontSize = (unit.value * 0.065f).sp,
@@ -2540,45 +2560,31 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
             )
             Spacer(Modifier.height(height * 0.075f))
 
-            BlurInOut(visible = ready && !done, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
-                Crossfade(
-                    targetState = when {
-                        !notify -> 0
-                        !overlay -> 1
-                        else -> 2
-                    },
-                    label = "accessCard",
-                ) { which ->
-                    when (which) {
-                        0 -> AccessCard(
-                            unit, R.drawable.ic_bell, "Notifications",
-                            "So you know when a focus session ends.",
-                        ) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !asked) {
-                                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                // Already refused once, or older Android: go to settings.
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                    )
-                                }
-                            }
+            BlurInOut(visible = ready, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Crossfade(targetState = step, label = "accessCard") { which ->
+                        if (which == 0) {
+                            AccessCard(
+                                unit, R.drawable.ic_overlay, "Display over apps",
+                                "So Koma can show its pause screen.", checked = overlay,
+                            ) { openOverlaySettings(context) }
+                        } else {
+                            AccessCard(
+                                unit, R.drawable.ic_accessibility, "Accessibility",
+                                "Needed to notice when a paused app opens.", checked = access,
+                            ) { explain = true }
                         }
-                        1 -> AccessCard(
-                            unit, R.drawable.ic_overlay, "Display over apps",
-                            "So Koma can show its pause screen.",
-                        ) { openOverlaySettings(context) }
-                        else -> AccessCard(
-                            unit, R.drawable.ic_accessibility, "Accessibility",
-                            "Needed to notice when a paused app opens.",
-                        ) { explain = true }
                     }
+                    Spacer(Modifier.height(unit * 0.03f))
+                    GateAction(
+                        unit,
+                        granted = if (step == 0) overlay else access,
+                        onSkip = { next() },
+                        onDone = { next() },
+                    )
                 }
             }
         }
-
         BottomFade(bottom + height * 0.12f)
 
         BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
@@ -2637,6 +2643,7 @@ private fun AccessCard(
     @DrawableRes icon: Int,
     title: String,
     body: String,
+    checked: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -2659,7 +2666,7 @@ private fun AccessCard(
             )
         }
         Spacer(Modifier.width(unit * 0.035f))
-        Switch(checked = false, onCheckedChange = { onClick() })
+        Switch(checked = checked, onCheckedChange = { onClick() })
     }
 }
 
@@ -2828,31 +2835,124 @@ private fun loadHomeApps(context: Context): List<AppUse> = runCatching {
     (used + rest).take(20)
 }.getOrDefault(emptyList())
 
-/** The usage access ask on the review step. [onSettled] fires once granted or skipped. */
+/** The usage access ask on the review step. [onSettled] fires on Done or Skip. */
 @Composable
 private fun UsageGate(unit: Dp, onSettled: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val settled by rememberUpdatedState(onSettled)
+    var allowed by remember { mutableStateOf(usageAllowed(context)) }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME && usageAllowed(context)) settled()
+            if (e == Lifecycle.Event.ON_RESUME) allowed = usageAllowed(context)
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            "For an honest report, let me peek at your screen time. It is read on this phone.",
-            color = Color.White, fontFamily = CalSansFamily, textAlign = TextAlign.Center,
-            fontSize = (unit.value * T_SMALL).sp, lineHeight = (unit.value * T_SMALL * 1.3f).sp,
+        RevealText(
+            text = "For an honest report, let me peek at your screen time. It is read on this phone.",
+            fontSize = (unit.value * T_SMALL).sp,
+            lineHeight = (unit.value * T_SMALL * 1.3f).sp,
+            delayMillis = 120,
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(unit * 0.06f))
-        AccessCard(unit, R.drawable.ic_overlay, "Usage access", "Shows which apps take your time.") {
-            runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-        }
+        AccessCard(
+            unit, R.drawable.ic_overlay, "Usage access", "Shows which apps take your time.",
+            checked = allowed,
+        ) { openUsageSettings(context) }
         Spacer(Modifier.height(unit * 0.02f))
-        DialogAction("Skip for now", unit, IntroDim) { settled() }
+        GateAction(unit, granted = allowed, onSkip = onSettled, onDone = onSettled)
+    }
+}
+
+/**
+ * What sits under a permission card: a drifting "Skip" until the permission is on,
+ * then a small lime → aqua Done that carries the flow forward.
+ */
+@Composable
+private fun GateAction(
+    unit: Dp,
+    granted: Boolean,
+    onSkip: () -> Unit,
+    onDone: () -> Unit,
+    skipLabel: String = "Skip for now",
+) {
+    Box(Modifier.height(unit * 0.14f), contentAlignment = Alignment.Center) {
+        if (granted) {
+            Row(
+                modifier = Modifier
+                    .height(unit * 0.11f)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(AccentGradient))
+                    .clickable(role = Role.Button, onClick = onDone)
+                    .padding(horizontal = unit * 0.07f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Done, null,
+                    tint = Color.Black, modifier = Modifier.size(unit * 0.045f),
+                )
+                Spacer(Modifier.width(unit * 0.02f))
+                Text(
+                    "Done", color = Color.Black, fontFamily = CalSansFamily,
+                    fontWeight = FontWeight.Medium, fontSize = (unit.value * 0.038f).sp,
+                )
+            }
+        } else {
+            DriftText(
+                text = skipLabel,
+                fontSize = (unit.value * 0.04f).sp,
+                color = IntroDim,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onSkip)
+                    .padding(horizontal = unit * 0.05f, vertical = unit * 0.035f),
+            )
+        }
+    }
+}
+
+/**
+ * The idle "lens drift" from the brand CSS: every letter slips in and out of focus,
+ * each 0.18 s behind the one before. Keep it to short labels — a letter is a layer.
+ */
+@Composable
+private fun DriftText(
+    text: String,
+    fontSize: TextUnit,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val clock by rememberInfiniteTransition(label = "drift").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
+        label = "driftClock",
+    )
+    val blurOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        text.forEachIndexed { index, ch ->
+            if (ch == ' ') {
+                Spacer(Modifier.width((fontSize.value * 0.28f).dp))
+            } else {
+                Text(
+                    text = ch.toString(),
+                    color = color,
+                    fontFamily = CalSansFamily,
+                    fontSize = fontSize,
+                    modifier = Modifier.graphicsLayer {
+                        val phase = (clock - index * 0.18f / 2.6f + 1f) % 1f
+                        val k = 0.5f - 0.5f * cos(phase * 2f * PI.toFloat())
+                        alpha = 1f - 0.55f * k
+                        if (blurOk) {
+                            val r = 4.dp.toPx() * k
+                            renderEffect = if (r > 0.4f) BlurEffect(r, r, TileMode.Decal) else null
+                        }
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -3380,18 +3480,35 @@ private fun BoxScope.KomaPhoneNudge(app: AppUse?, w: Dp) {
 
 @Composable
 private fun AppsPage(
-    apps: List<AppUse>?, removed: List<String>, onRemove: (String) -> Unit,
-    onBack: () -> Unit, onNext: () -> Unit,
+    apps: List<AppUse>, removed: List<String>, onRemove: (String) -> Unit,
+    onBack: () -> Unit, onNext: () -> Unit, onReload: () -> Unit,
 ) = Stage(onBack) { unit, height ->
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var granted by remember { mutableStateOf(usageAllowed(context)) }
+    // Back from the system toggle: swap the examples for the real list straight away.
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val now = usageAllowed(context)
+                if (now != granted) {
+                    granted = now
+                    if (now) onReload()
+                }
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     // The six most-used apps are picked to begin with; the person can drop any of them.
-    val picked = apps.orEmpty().take(PICKED_APPS)
+    val picked = apps.take(PICKED_APPS)
     val left = picked.count { it.pkg !in removed }
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val layout = komaPhoneLayout(unit, height, top = height * 0.225f, bottomUi = nav + height * 0.085f)
 
     Box(Modifier.fillMaxSize()) {
         KomaPhone(layout.width, Modifier.align(Alignment.TopCenter).offset(y = layout.top)) { w ->
-            KomaPhoneList(apps, picked, removed, onRemove, w)
+            KomaPhoneList(granted, picked, removed, onRemove, w) { openUsageSettings(context) }
         }
 
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -3414,14 +3531,79 @@ private fun AppsPage(
     }
 }
 
+/** Usage access, right inside the phone, so it can be switched on without going back a page. */
+@Composable
+private fun KomaPhoneUsageRow(w: Dp, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(w * 0.045f))
+            .background(Color.White.copy(alpha = 0.06f))
+            .clickable(role = Role.Switch, onClick = onClick)
+            .padding(horizontal = w * 0.045f, vertical = w * 0.03f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Usage access", color = Color.White, fontFamily = CalSansFamily,
+                fontSize = (w.value * 0.042f).sp,
+            )
+            Text(
+                if (on) "Showing your real apps" else "Turn on to see your apps",
+                color = IntroDim, fontFamily = CalSansFamily, fontSize = (w.value * 0.032f).sp,
+            )
+        }
+        Switch(checked = on, onCheckedChange = { onClick() }, modifier = Modifier.scale(0.8f))
+    }
+}
+
+/**
+ * Stand-in apps for the pages when usage access was skipped: YouTube first, then the
+ * usual suspects, so the phone still has something to show.
+ */
+private val demoApps: List<AppUse> by lazy {
+    listOf(
+        demoApp("demo.youtube", "YouTube", 0xFFFF3D3D, 134),
+        demoApp("demo.instagram", "Instagram", 0xFFC13584, 96),
+        demoApp("demo.tiktok", "TikTok", 0xFF2A2A2E, 71),
+        demoApp("demo.snapchat", "Snapchat", 0xFFE8E33A, 44),
+        demoApp("demo.reddit", "Reddit", 0xFFFF5A1F, 28),
+        demoApp("demo.x", "X", 0xFF3A3A3E, 12),
+    )
+}
+
+private fun demoApp(pkg: String, label: String, color: Long, todayMin: Int): AppUse {
+    val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    canvas.drawCircle(
+        72f, 72f, 72f,
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color.toInt() },
+    )
+    canvas.drawText(
+        label.take(1), 72f, 98f,
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = android.graphics.Color.WHITE
+            textSize = 74f
+            isFakeBoldText = true
+            textAlign = android.graphics.Paint.Align.CENTER
+        },
+    )
+    return AppUse(pkg, label, bitmap.asImageBitmap(), todayMin, 0L)
+}
+
+private fun openUsageSettings(context: Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+}
+
 /** The app rows inside the phone. They arrive one by one; removing one folds it away. */
 @Composable
 private fun KomaPhoneList(
-    apps: List<AppUse>?,
+    granted: Boolean,
     picked: List<AppUse>,
     removed: List<String>,
     onRemove: (String) -> Unit,
     w: Dp,
+    onAsk: () -> Unit,
 ) {
     val left = picked.count { it.pkg !in removed }
     Column(
@@ -3430,10 +3612,18 @@ private fun KomaPhoneList(
             .padding(horizontal = w * 0.05f)
             .padding(top = w * (KOMA_PHONE_TOP_INSET + 0.02f)),
     ) {
+        KomaPhoneUsageRow(w, on = granted, onClick = onAsk)
+        Spacer(Modifier.height(w * 0.035f))
+        if (!granted) {
+            Words(
+                "You skipped usage access, so these are examples.\nTurn it on above to see your real apps.",
+                w.value * 0.034f, IntroDim,
+                Modifier.fillMaxWidth().padding(horizontal = w * 0.02f).padding(bottom = w * 0.03f),
+            )
+        }
         if (left == 0) {
             Words(
-                if (apps == null) "Turn on usage access on the earlier step to see your apps here."
-                else "Nothing left on the list.",
+                "Nothing left on the list.",
                 w.value * 0.04f, IntroDim, Modifier.fillMaxWidth().padding(w * 0.08f),
             )
         }
@@ -3507,7 +3697,18 @@ private fun HowPage(
     var phoneScene by remember { mutableStateOf(scene.coerceIn(1, 3)) }
     LaunchedEffect(scene) { if (scene in 1..3) phoneScene = scene }
     val context = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onNext() }
+    val owner = LocalLifecycleOwner.current
+    var notify by remember { mutableStateOf(notificationsAllowed(context)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notify = notificationsAllowed(context)
+    }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) notify = notificationsAllowed(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     val name = app?.label ?: "a favourite app"
     LaunchedEffect(scene) { if (scene == 0) { delay(2200); scene = 1 } }
 
@@ -3515,10 +3716,20 @@ private fun HowPage(
         when {
             scene == 0 -> scene = 1
             scene in 1..3 -> scene += 1
-            else -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed(context)) {
-                    ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else onNext()
+            else -> onNext()
+        }
+    }
+
+    fun askNotify() {
+        if (notify) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                )
             }
         }
     }
@@ -3556,6 +3767,27 @@ private fun HowPage(
                 }
                 Box(Modifier.fillMaxWidth().height(height * 0.19f).padding(horizontal = unit * 0.06f), Alignment.TopCenter) {
                     key(scene) { RevealText(title, fontSize = (unit.value * 0.068f).sp, lineHeight = (unit.value * 0.09f).sp) }
+                }
+                if (scene == 4) {
+                    BlurInOut(
+                        visible = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.07f),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AccessCard(
+                                unit, R.drawable.ic_bell, "Notifications",
+                                "So Koma can tap your shoulder when the scroll starts.",
+                                checked = notify,
+                            ) { askNotify() }
+                            Spacer(Modifier.height(unit * 0.03f))
+                            GateAction(
+                                unit,
+                                granted = notify,
+                                onSkip = onNext,
+                                onDone = onNext,
+                            )
+                        }
+                    }
                 }
             }
 
