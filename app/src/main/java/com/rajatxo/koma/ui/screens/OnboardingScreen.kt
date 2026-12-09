@@ -524,7 +524,8 @@ private fun BackArrow(
     onClick: () -> Unit,
 ) {
     val size = width * 0.12f
-    val label = width.value * 0.055f // icon and speed labels share this size
+    val iconSize = width.value * 0.055f
+    val label = width.value * 0.0495f // one notch under the icon
     // Same thickness as the old circle; on tempo pages it grows rightwards into a
     // two-half back + speed capsule, with equal-width tempo choices unfolding.
     val control = LocalSpeedControl.current
@@ -549,7 +550,7 @@ private fun BackArrow(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
                 tint = Color.White,
-                modifier = Modifier.size(label.dp),
+                modifier = Modifier.size(iconSize.dp),
             )
         }
         if (control != null) {
@@ -625,6 +626,7 @@ private fun AuthPill(
     heightFactor: Float = 0.139f,
     fontFactor: Float = 0.04f,
 ) {
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -654,7 +656,10 @@ private fun AuthPill(
                 role = Role.Button,
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    view.buzz(Haptic.Soft)
+                    onClick()
+                },
             ),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -1142,6 +1147,7 @@ private fun SetupPage(
     // A restored step from an older run is about to be reset, so its lines must reveal again.
     val firstStep = remember { if (stepSession == session) step else STEP_NAME }
     var reviewDone by remember { mutableStateOf(false) }
+    var closed by remember { mutableStateOf(false) }
     var usageSettled by rememberSaveable { mutableStateOf(false) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
     // A restored step belongs to an older run of the app: start the questions over.
@@ -1168,6 +1174,11 @@ private fun SetupPage(
 
     val cleanName = name.trim()
     val screenOption = SCREEN_OPTIONS.getOrNull(screenIndex)
+    val reviewClosing = usage?.let {
+        "You guessed ${screenOption?.label.orEmpty()}.\nYour phone shows about\n" +
+            "${clockText(it.dailyHours)} a day, mostly\non ${it.apps.firstOrNull()?.label ?: "your apps"}."
+    } ?: "Thanks, $cleanName.\nI know where to start."
+    val closingNow by rememberUpdatedState(reviewClosing)
 
     fun goBack() {
         if (locked) return
@@ -1299,10 +1310,13 @@ private fun SetupPage(
                 progress.animateTo(1f, tween(2400, easing = FastOutSlowInEasing))
                 delay(250)
                 reviewDone = true
+                delay(revealMs(closingNow, speed) + 900L)
+                closed = true
                 delay(revealMs(opener, speed) + 900L)
                 step = STEP_FINALE
             } else if (step < STEP_REVIEW) {
                 reviewDone = false
+                closed = false
                 usageSettled = false
                 progress.snapTo(0f)
             }
@@ -1537,15 +1551,32 @@ private fun SetupPage(
                         }
                     }
                     if (reviewDone) {
-                        Beat(
-                            text = opener,
-                            unit = unit,
-                            step = step,
-                            ownStep = STEP_REVIEW,
-                            lastStep = STEP_REVIEW,
-                            sizeFactor = T_BODY,
-                            delayMillis = 100,
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Beat(
+                                text = reviewClosing,
+                                unit = unit,
+                                step = step,
+                                ownStep = STEP_REVIEW,
+                                lastStep = STEP_REVIEW,
+                                sizeFactor = T_BODY,
+                                delayMillis = 100,
+                            )
+                            if (closed) {
+                                Beat(
+                                    text = opener,
+                                    unit = unit,
+                                    step = step,
+                                    ownStep = STEP_REVIEW,
+                                    lastStep = STEP_REVIEW,
+                                    sizeFactor = T_BODY,
+                                    delayMillis = 100,
+                                    modifier = Modifier.padding(top = gap),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -3196,26 +3227,27 @@ private fun iconAccent(icon: ImageBitmap): Color = runCatching {
 
 /**
  * What the phone shows for each "How it works" scene:
- *  1 · the home screen, with the most-used app picked out
- *  2 · a generic scrolling feed under that app's name and icon
+ *  0 · the home screen, with the most-used app picked out
+ *  1 · a generic scrolling feed under that app's name and icon
+ *  2 · the home screen again, the most-used app now locked by Koma
  *  3 · the same feed dimmed, with Koma's nudge sliding in on top
  */
 @Composable
 private fun KomaPhoneScenes(apps: List<AppUse>, focus: AppUse?, scene: Int, w: Dp) {
     val dim by animateFloatAsState(if (scene == 3) 0.3f else 1f, tween(700), label = "feedDim")
     Crossfade(
-        targetState = scene == 1,
+        targetState = scene == 0 || scene == 2,
         modifier = Modifier.fillMaxSize(),
         animationSpec = tween(450),
         label = "phoneScene",
     ) { home ->
-        if (home) KomaPhoneHome(apps, focus, w)
-        else KomaPhoneFeed(focus, moving = scene == 2, dim = dim, w = w)
+        if (home) KomaPhoneHome(apps, focus, locked = scene == 2, w = w)
+        else KomaPhoneFeed(focus, moving = scene == 1, dim = dim, w = w)
     }
 }
 
 @Composable
-private fun KomaPhoneHome(apps: List<AppUse>, focus: AppUse?, w: Dp) {
+private fun KomaPhoneHome(apps: List<AppUse>, focus: AppUse?, locked: Boolean, w: Dp) {
     val ordered = remember(apps, focus) {
         (if (focus == null) apps else listOf(focus) + apps.filter { it.pkg != focus.pkg }).take(20)
     }
@@ -3247,6 +3279,7 @@ private fun KomaPhoneHome(apps: List<AppUse>, focus: AppUse?, w: Dp) {
                             KomaHomeIcon(
                                 app = app,
                                 focused = focus != null && app?.pkg == focus.pkg,
+                                locked = locked,
                                 dim = dim,
                                 ring = ring,
                                 w = w,
@@ -3260,28 +3293,53 @@ private fun KomaPhoneHome(apps: List<AppUse>, focus: AppUse?, w: Dp) {
 }
 
 @Composable
-private fun KomaHomeIcon(app: AppUse?, focused: Boolean, dim: Float, ring: Float, w: Dp) {
+private fun KomaHomeIcon(
+    app: AppUse?, focused: Boolean, locked: Boolean, dim: Float, ring: Float, w: Dp,
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.graphicsLayer { alpha = if (focused) 1f else dim },
     ) {
-        Box(
-            Modifier
-                .size(w * 0.17f)
-                .then(
-                    if (focused) {
-                        Modifier
-                            .border(w * 0.01f, KomaColors.Sage.copy(alpha = ring), CircleShape)
-                            .padding(w * 0.014f)
-                    } else Modifier
-                )
-                .clip(CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (app != null) {
-                Image(app.icon, null, Modifier.fillMaxSize())
-            } else {
-                Box(Modifier.fillMaxSize().background(PhoneSkeleton))
+        Box(Modifier.size(w * 0.17f)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (focused) {
+                            Modifier
+                                .border(
+                                    w * 0.01f,
+                                    KomaColors.Sage.copy(alpha = if (locked) 0.9f else ring),
+                                    CircleShape,
+                                )
+                                .padding(w * 0.014f)
+                        } else Modifier
+                    )
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (app != null) {
+                    Image(app.icon, null, Modifier.fillMaxSize())
+                } else {
+                    Box(Modifier.fillMaxSize().background(PhoneSkeleton))
+                }
+            }
+            if (locked && focused) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = -w * 0.012f, y = -w * 0.012f)
+                        .size(w * 0.068f)
+                        .clip(CircleShape)
+                        .background(Color(0xFF16121F))
+                        .border(w * 0.004f, Color.White.copy(alpha = 0.18f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Lock, null, tint = KomaColors.Sage,
+                        modifier = Modifier.size(w * 0.04f),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(w * 0.014f))
@@ -3422,23 +3480,28 @@ private fun BoxScope.KomaPhoneNudge(app: AppUse?, w: Dp) {
                 translationY = -(1f - enter.value) * 40.dp.toPx()
             }
             .clip(shape)
-            .background(Color(0xFF232327))
-            .border(w * 0.004f, Color.White.copy(alpha = 0.1f), shape)
+            .background(Brush.linearGradient(SkipGradient))
+            .border(w * 0.004f, Color.White.copy(alpha = 0.28f), shape)
             .padding(w * 0.04f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painterResource(R.drawable.koma_mark), null, Modifier.size(w * 0.1f))
+        Box(
+            Modifier.size(w * 0.1f).clip(CircleShape).background(Color(0xFF16121F)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(painterResource(R.drawable.koma_mark), null, Modifier.size(w * 0.072f))
+        }
         Spacer(Modifier.width(w * 0.035f))
         Column {
             Text(
                 "Look up for a second • now",
-                color = Color.White, fontFamily = CalSansFamily, fontWeight = FontWeight.Medium,
+                color = Color(0xFF16121F), fontFamily = CalSansFamily, fontWeight = FontWeight.Medium,
                 fontSize = (w.value * 0.042f).sp,
             )
             Spacer(Modifier.height(w * 0.008f))
             Text(
                 body,
-                color = Color(0xFFBDBDBD), fontFamily = CalSansFamily,
+                color = Color(0xFF2A2540), fontFamily = CalSansFamily,
                 fontSize = (w.value * 0.037f).sp, lineHeight = (w.value * 0.05f).sp,
             )
         }
@@ -3636,9 +3699,9 @@ private fun HowPage(
     onNext: () -> Unit,
 ) {
     var scene by rememberSaveable { mutableStateOf(0) }
-    // The phone keeps showing the last phone scene while it fades out after scene 3.
-    var phoneScene by remember { mutableStateOf(scene.coerceIn(1, 3)) }
-    LaunchedEffect(scene) { if (scene in 1..3) phoneScene = scene }
+    // The phone keeps showing the last phone scene while it fades out after the nudge.
+    var phoneScene by remember { mutableStateOf(scene.coerceIn(0, 3)) }
+    LaunchedEffect(scene) { if (scene in 0..3) phoneScene = scene }
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var notify by remember { mutableStateOf(notificationsAllowed(context)) }
@@ -3653,14 +3716,9 @@ private fun HowPage(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val name = app?.label ?: "a favourite app"
-    LaunchedEffect(scene) { if (scene == 0) { delay(2200); scene = 1 } }
 
     fun advance() {
-        when {
-            scene == 0 -> scene = 1
-            scene in 1..3 -> scene += 1
-            else -> onNext()
-        }
+        if (scene in 0..3) scene += 1 else onNext()
     }
 
     fun askNotify() {
@@ -3677,13 +3735,13 @@ private fun HowPage(
         }
     }
 
-    Stage({ if (scene > 1) scene -= 1 else onBack() }) { unit, height ->
+    Stage({ if (scene > 0) scene -= 1 else onBack() }) { unit, height ->
         val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val layout = komaPhoneLayout(unit, height, top = height * 0.335f, bottomUi = nav + height * 0.085f)
 
         Box(Modifier.fillMaxSize()) {
             AnimatedVisibility(
-                visible = scene in 1..3,
+                visible = scene in 0..3,
                 enter = fadeIn(tween(700)) + slideInVertically(tween(700)) { it / 12 },
                 exit = fadeOut(tween(300)),
                 modifier = Modifier.align(Alignment.TopCenter).offset(y = layout.top),
@@ -3699,12 +3757,12 @@ private fun HowPage(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height(height * 0.15f))
-                Words(if (scene == 0) "" else "How it works", unit.value * 0.046f, IntroDim)
+                Words("How it works", unit.value * 0.046f, IntroDim)
                 Spacer(Modifier.height(height * 0.015f))
                 val title = when (scene) {
-                    0 -> "This is Koma\nin action."
-                    1 -> "Almost on autopilot,\nyou open $name."
-                    2 -> "The feed starts to\npull you in. Only\nthis time…"
+                    0 -> "Almost on autopilot,\nyou open $name."
+                    1 -> "The feed starts to\npull you in. Only\nthis time…"
+                    2 -> "Here's Koma in action.\nIt locks $name for you."
                     3 -> "Koma taps your\nshoulder before the\nscroll takes over."
                     else -> "Let Koma send these\nnudges? You can mute\nthem whenever you like."
                 }
