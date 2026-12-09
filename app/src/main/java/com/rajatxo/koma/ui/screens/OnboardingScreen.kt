@@ -2390,7 +2390,12 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
     }
     BackHandler { if (explain) explain = false else onBack() }
 
-    val title = "Almost there…"
+    // Each page says how close the end is, so the last one lands as the finish.
+    val title = if (combined) "Almost there…" else when (step) {
+        0 -> "Almost there…"
+        1 -> "Getting closer…"
+        else -> "Last one…"
+    }
     // One line of copy per permission, so each page explains its own ask.
     val body = if (combined) {
         "To step in when a distracting app\nopens, and to keep running\n" +
@@ -2434,10 +2439,7 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = unit * 0.065f),
+            modifier = Modifier.fillMaxSize().padding(horizontal = unit * 0.065f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(height * if (combined) 0.13f else 0.17f))
@@ -2453,66 +2455,79 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(height * if (combined) 0.04f else 0.075f))
 
-            BlurInOut(visible = ready, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (combined) {
-                        AccessCard(
-                            unit, R.drawable.ic_timer, "Usage access",
-                            "Shows which apps take your time.", checked = usage,
-                        ) { openUsageSettings(context) }
-                        Spacer(Modifier.height(unit * 0.02f))
-                        AccessCard(
-                            unit, R.drawable.ic_bell, "Notifications",
-                            "For the one quiet pause that matters.", checked = notify,
-                        ) { askNotify() }
-                        Spacer(Modifier.height(unit * 0.02f))
-                        AccessCard(
-                            unit, R.drawable.ic_accessibility, "Accessibility",
-                            "Needed to notice when a paused app opens.", checked = access,
-                        ) { explain = true }
-                        Spacer(Modifier.height(unit * 0.02f))
-                        AccessCard(
-                            unit, R.drawable.ic_overlay, "Display over apps",
-                            "So Koma can show its pause screen.", checked = overlay,
-                        ) { openOverlaySettings(context) }
-                        Spacer(Modifier.height(unit * 0.02f))
-                        AccessCard(
-                            unit, R.drawable.ic_battery, "Ignore battery optimisation",
-                            "So the system does not stop Koma in the background.", checked = battery,
-                        ) { requestIgnoreBattery(context) }
-                    } else {
-                        Crossfade(targetState = step, label = "accessCard") { which ->
-                            when (which) {
-                                0 -> AccessCard(
-                                    unit, R.drawable.ic_overlay, "Display over apps",
-                                    "So Koma can show its pause screen.", checked = overlay,
-                                ) { openOverlaySettings(context) }
-                                1 -> AccessCard(
+            // The copy stays put; the cards scroll up and dissolve into the black under it.
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(Modifier.height(height * 0.075f))
+                    BlurInOut(visible = ready, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (combined) {
+                                AccessCard(
+                                    unit, R.drawable.ic_timer, "Usage access",
+                                    "Shows which apps take your time.", checked = usage,
+                                ) { openUsageSettings(context) }
+                                Spacer(Modifier.height(unit * 0.02f))
+                                AccessCard(
+                                    unit, R.drawable.ic_bell, "Notifications",
+                                    "For the one quiet pause that matters.", checked = notify,
+                                ) { askNotify() }
+                                Spacer(Modifier.height(unit * 0.02f))
+                                AccessCard(
                                     unit, R.drawable.ic_accessibility, "Accessibility",
                                     "Needed to notice when a paused app opens.", checked = access,
                                 ) { explain = true }
-                                else -> AccessCard(
+                                Spacer(Modifier.height(unit * 0.02f))
+                                AccessCard(
+                                    unit, R.drawable.ic_overlay, "Display over apps",
+                                    "So Koma can show its pause screen.", checked = overlay,
+                                ) { openOverlaySettings(context) }
+                                Spacer(Modifier.height(unit * 0.02f))
+                                AccessCard(
                                     unit, R.drawable.ic_battery, "Ignore battery optimisation",
                                     "So the system does not stop Koma in the background.", checked = battery,
                                 ) { requestIgnoreBattery(context) }
+                            } else {
+                                Crossfade(targetState = step, label = "accessCard") { which ->
+                                    when (which) {
+                                        0 -> AccessCard(
+                                            unit, R.drawable.ic_overlay, "Display over apps",
+                                            "So Koma can show its pause screen.", checked = overlay,
+                                        ) { openOverlaySettings(context) }
+                                        1 -> AccessCard(
+                                            unit, R.drawable.ic_accessibility, "Accessibility",
+                                            "Needed to notice when a paused app opens.", checked = access,
+                                        ) { explain = true }
+                                        else -> AccessCard(
+                                            unit, R.drawable.ic_battery, "Ignore battery optimisation",
+                                            "So the system does not stop Koma in the background.", checked = battery,
+                                        ) { requestIgnoreBattery(context) }
+                                    }
+                                }
+                                Spacer(Modifier.height(unit * 0.03f))
+                                GateAction(
+                                    unit,
+                                    granted = when (step) {
+                                        0 -> overlay
+                                        1 -> access
+                                        else -> battery
+                                    },
+                                    onSkip = { skip() },
+                                )
                             }
                         }
-                        Spacer(Modifier.height(unit * 0.03f))
-                        GateAction(
-                            unit,
-                            granted = when (step) {
-                                0 -> overlay
-                                1 -> access
-                                else -> battery
-                            },
-                            onSkip = { skip() },
-                        )
                     }
+                    Spacer(Modifier.height(height * 0.2f))
                 }
+                // Black fade under the copy: cards pass through it instead of over the text.
+                Box(
+                    Modifier.fillMaxWidth().height(height * 0.06f)
+                        .background(Brush.verticalGradient(listOf(Color.Black, Color.Transparent)))
+                )
             }
-            Spacer(Modifier.height(height * 0.2f))
         }
         BottomFade(bottom + height * 0.12f)
 

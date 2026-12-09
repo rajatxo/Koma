@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -80,6 +78,7 @@ private val Err = Color(0xFFE5736B)
 
 private const val HOLD_MS = 650L           // splash holds still, then the mark flies up
 private const val REVEAL_MS = 450          // the mark racks into focus before anything moves
+private const val SIGN_IN_LOCKED = true    // Google + email are not wired yet; only guest is open
 
 // Vertical layout: every y is MID * height + k * width.
 private const val MID = 0.486f
@@ -216,7 +215,9 @@ fun KomaIntro(
                     )
                 }
                 BlurIn(signIn, slot(K_GOOGLE, pillRow), 1100) {
-                    Pill("Continue with Google", width, primary = true, enabled = signIn && !busy, loading = busy, onClick = {
+                    // Locked until the OAuth client is real; guest is the only way in for now.
+                    Pill("Continue with Google", width, primary = true, enabled = !SIGN_IN_LOCKED && signIn && !busy,
+                        loading = busy, dimmed = SIGN_IN_LOCKED, onClick = {
                         busy = true; error = null
                         scope.launch {
                             onGoogle().onSuccess { onFinished() }
@@ -234,7 +235,9 @@ fun KomaIntro(
                     }
                 }
                 BlurIn(signIn, slot(K_EMAIL, pillRow), 1250) {
-                    Pill("Continue with email", width, primary = false, enabled = signIn && !busy, dimmed = busy, onClick = onEmail) {
+                    // Locked with Google until the email flow exists.
+                    Pill("Continue with email", width, primary = false, enabled = !SIGN_IN_LOCKED && signIn && !busy,
+                        dimmed = SIGN_IN_LOCKED || busy, onClick = onEmail) {
                         Icon(Icons.Filled.Email, null, Modifier.size(width * 0.05f), Color.White)
                     }
                 }
@@ -308,17 +311,24 @@ private fun Pill(
 ) {
     val a by animateFloatAsState(if (dimmed) 0.35f else 1f, tween(250), label = "pillA")
     val fg = if (primary) Color.Black else Color.White
-    Row(
+    Box(
         Modifier.fillMaxWidth().height(width * 0.139f).graphicsLayer { alpha = a }.clip(CircleShape)
             .background(if (primary) Color.White else PillBg)
             .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick),
-        Arrangement.Center, Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(width * 0.05f), contentAlignment = Alignment.Center) {
+        // Icon pinned left, label centred: every pill lines up on the same two axes.
+        Box(
+            Modifier.align(Alignment.CenterStart).padding(start = width * 0.05f).size(width * 0.05f),
+            contentAlignment = Alignment.Center,
+        ) {
             if (loading) CircularProgressIndicator(color = fg, strokeWidth = 2.dp, modifier = Modifier.size(width * 0.044f)) else icon()
         }
-        Spacer(Modifier.width(width * 0.025f))
-        Text(label, color = fg, fontFamily = CalSansFamily, fontWeight = FontWeight.Medium, fontSize = (width.value * 0.04f).sp)
+        Text(
+            label, color = fg, fontFamily = CalSansFamily, fontWeight = FontWeight.Medium,
+            fontSize = (width.value * 0.04f).sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
