@@ -992,14 +992,6 @@ private fun SetupPage(
 ) {
     var step by rememberSaveable { mutableStateOf(STEP_NAME) }
     var stepSession by rememberSaveable { mutableStateOf(0L) }
-    // A restored step belongs to an older run of the app: start over. In-session back
-    // navigation keeps [session] the same, so the conversation is not lost.
-    LaunchedEffect(session) {
-        if (stepSession != session) {
-            stepSession = session
-            step = STEP_NAME
-        }
-    }
     var name by rememberSaveable { mutableStateOf("") }
     var goal by rememberSaveable { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf("") }
@@ -1010,6 +1002,15 @@ private fun SetupPage(
     var reviewDone by remember { mutableStateOf(false) }
     var usageSettled by rememberSaveable { mutableStateOf(false) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
+    // A restored step belongs to an older run of the app: start the questions over.
+    // In-session back navigation keeps [session] the same, so nothing is lost.
+    LaunchedEffect(session) {
+        if (stepSession != session) {
+            stepSession = session
+            step = STEP_NAME
+            usageSettled = false
+        }
+    }
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         if (usageSettled) usage = withContext(Dispatchers.IO) { loadUsage(context) }
