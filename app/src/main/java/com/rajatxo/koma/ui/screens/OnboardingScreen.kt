@@ -2018,7 +2018,7 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = unit * 0.065f)
-                .padding(top = height * 0.13f),
+                .padding(top = height * 0.11f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -2101,7 +2101,7 @@ private fun Benefit(
     body: String,
 ) {
     BlurInOut(visible = visible, delayMillis = delayMillis, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(bottom = unit * 0.065f)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = unit * 0.05f)) {
             Icon(
                 icon, null, tint = KomaColors.Sage,
                 modifier = Modifier.padding(top = unit * 0.025f).size(unit * 0.065f),
