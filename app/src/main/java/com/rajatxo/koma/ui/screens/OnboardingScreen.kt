@@ -246,12 +246,14 @@ fun OnboardingScreen(
     val report by produceState<UsageReport?>(null, profile, usageTick) {
         value = withContext(Dispatchers.IO) { loadUsage(context) }
     }
-    // Without usage access the pages still need a phone to show: YouTube leads, then the usual suspects.
-    val usageApps = report?.apps?.takeIf { it.isNotEmpty() } ?: demoApps
-    val topApp = usageApps.firstOrNull { it.pkg !in removed.value }
-    val homeApps by produceState(emptyList<AppUse>(), profile) {
+    val homeApps by produceState(emptyList<AppUse>(), profile, usageTick) {
         value = withContext(Dispatchers.IO) { loadHomeApps(context) }
     }
+    // Usage first, ranked by the last seven days. Before access is granted, the phone's
+    // own launchable apps — nothing invented, and no name is ever privileged.
+    val usageApps = report?.apps?.takeIf { it.isNotEmpty() } ?: homeApps
+    val topApp = report?.apps?.takeIf { it.isNotEmpty() }
+        ?.firstOrNull { it.pkg !in removed.value }
 
     Crossfade(targetState = page, animationSpec = tween(500), label = "onboardingPage") { current ->
         saved.SaveableStateProvider(current) {
@@ -269,7 +271,7 @@ fun OnboardingScreen(
                     onBack = { page = 2 }, onNext = { page = 4 }, onReload = { usageTick++ },
                 )
                 current == 4 -> HowPage(
-                    if (report == null) demoApps else homeApps, topApp,
+                    homeApps, topApp,
                     onBack = { page = 3 }, onNext = { page = 5 },
                 )
                 current == 5 -> GoodNews(p, onBack = { page = 4 }, onNext = { page = 6 })
@@ -1643,7 +1645,7 @@ private fun NameEntry(
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = unit * 0.09f),
+        modifier = Modifier.padding(horizontal = unit * 0.06f),
     ) {
         AuthField(
             value = name,
@@ -2336,6 +2338,9 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
             onDone()
         }
     }
+    fun skip() {
+        if (step == 0) step = 1 else onDone()
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
         val unit = minOf(maxWidth, maxHeight * 0.46f)
@@ -2380,13 +2385,22 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
                     GateAction(
                         unit,
                         granted = if (step == 0) overlay else access,
-                        onSkip = { next() },
-                        onDone = { next() },
+                        onSkip = { skip() },
                     )
                 }
             }
+            Spacer(Modifier.height(height * 0.2f))
         }
         BottomFade(bottom + height * 0.12f)
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = unit * 0.08f)
+                .padding(bottom = bottom + height * 0.02f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            NextPill(unit, onClick = { next() })
+        }
 
         BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
 
@@ -2699,6 +2713,7 @@ private fun UsageGate(unit: Dp, onSettled: () -> Unit) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    LaunchedEffect(allowed) { if (allowed) onSettled() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         RevealText(
             text = "For an honest report, let me peek at your screen time. It is read on this phone.",
@@ -2713,20 +2728,20 @@ private fun UsageGate(unit: Dp, onSettled: () -> Unit) {
             checked = allowed,
         ) { openUsageSettings(context) }
         Spacer(Modifier.height(unit * 0.02f))
-        GateAction(unit, granted = allowed, onSkip = onSettled, onDone = onSettled)
+        GateAction(unit, granted = allowed, onSkip = onSettled)
     }
 }
 
 /**
- * What sits under a permission card: a drifting "Skip" until the permission is on,
- * then a small lime → aqua Done that carries the flow forward.
+ * What sits under a permission card: a shining "Skip" until the permission is on,
+ * then a small lime → aqua "Allowed" chip. The chip is a status, not a button —
+ * the page's own Continue is the only thing that moves you forward.
  */
 @Composable
 private fun GateAction(
     unit: Dp,
     granted: Boolean,
     onSkip: () -> Unit,
-    onDone: () -> Unit,
     skipLabel: String = "Skip for now",
 ) {
     Box(Modifier.height(unit * 0.14f), contentAlignment = Alignment.Center) {
@@ -2736,7 +2751,6 @@ private fun GateAction(
                     .height(unit * 0.11f)
                     .clip(CircleShape)
                     .background(Brush.linearGradient(AccentGradient))
-                    .clickable(role = Role.Button, onClick = onDone)
                     .padding(horizontal = unit * 0.07f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2746,7 +2760,7 @@ private fun GateAction(
                 )
                 Spacer(Modifier.width(unit * 0.02f))
                 Text(
-                    "Done", color = Color.Black, fontFamily = CalSansFamily,
+                    "Allowed", color = Color.Black, fontFamily = CalSansFamily,
                     fontWeight = FontWeight.Medium, fontSize = (unit.value * 0.038f).sp,
                 )
             }
@@ -2765,8 +2779,9 @@ private fun GateAction(
 }
 
 /**
- * The shine we always had on Skip: a thin band of light travels across the label once
- * every 1.8 s. One text node, masked in the draw phase — no per-letter layers.
+ * Skip, the way the Lutea nav tabs shine: a soft reflection sits on the top half of
+ * the glyphs, and a diagonal band of light sweeps across them on a loop. Both are
+ * painted with SrcAtop inside one offscreen layer, so only the letters catch light.
  */
 @Composable
 private fun ShimmerText(
@@ -2778,35 +2793,41 @@ private fun ShimmerText(
     val shift by rememberInfiniteTransition(label = "shimmer").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
         label = "shimmerShift",
     )
-    val style = TextStyle(color = color, fontFamily = CalSansFamily, fontSize = fontSize)
-    Box(modifier) {
-        Text(text, style = style)
-        Text(
-            text = text,
-            style = style.copy(color = Color.White),
-            modifier = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    val w = size.width
-                    val band = w * 0.45f
-                    val x = -band + (w + band) * shift
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            0.5f to Color.Black,
-                            1f to Color.Transparent,
-                        ),
-                        topLeft = Offset(x, 0f),
-                        size = Size(band, size.height),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
-        )
-    }
+    Text(
+        text = text,
+        style = TextStyle(color = color, fontFamily = CalSansFamily, fontSize = fontSize),
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                // Light sitting on the top half, like glass catching a window.
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.34f),
+                        0.42f to Color.White.copy(alpha = 0.16f),
+                        0.5f to Color.Transparent,
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.SrcAtop,
+                )
+                // The glint: one diagonal band, left to right, forever.
+                val band = size.height * 1.15f
+                val x = -band + (size.width + band * 2f) * shift
+                drawRect(
+                    brush = Brush.linearGradient(
+                        0f to Color.Transparent,
+                        0.5f to Color.White.copy(alpha = 0.85f),
+                        1f to Color.Transparent,
+                        start = Offset(x, 0f),
+                        end = Offset(x + band, size.height * 0.6f),
+                    ),
+                    blendMode = BlendMode.SrcAtop,
+                )
+            },
+    )
 }
 
 // ── Shared page frame with back arrow ───────────────────────────────────────
@@ -3410,40 +3431,6 @@ private fun KomaPhoneUsageRow(w: Dp, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/**
- * Stand-in apps for the pages when usage access was skipped: YouTube first, then the
- * usual suspects, so the phone still has something to show.
- */
-private val demoApps: List<AppUse> by lazy {
-    listOf(
-        demoApp("demo.youtube", "YouTube", 0xFFFF3D3D, 134),
-        demoApp("demo.instagram", "Instagram", 0xFFC13584, 96),
-        demoApp("demo.tiktok", "TikTok", 0xFF2A2A2E, 71),
-        demoApp("demo.snapchat", "Snapchat", 0xFFE8E33A, 44),
-        demoApp("demo.reddit", "Reddit", 0xFFFF5A1F, 28),
-        demoApp("demo.x", "X", 0xFF3A3A3E, 12),
-    )
-}
-
-private fun demoApp(pkg: String, label: String, color: Long, todayMin: Int): AppUse {
-    val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(bitmap)
-    canvas.drawCircle(
-        72f, 72f, 72f,
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color.toInt() },
-    )
-    canvas.drawText(
-        label.take(1), 72f, 98f,
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = android.graphics.Color.WHITE
-            textSize = 74f
-            isFakeBoldText = true
-            textAlign = android.graphics.Paint.Align.CENTER
-        },
-    )
-    return AppUse(pkg, label, bitmap.asImageBitmap(), todayMin, 0L)
-}
-
 private fun openUsageSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
 }
@@ -3469,7 +3456,7 @@ private fun KomaPhoneList(
         Spacer(Modifier.height(w * 0.035f))
         if (!granted) {
             Words(
-                "You skipped usage access, so these are examples.\nTurn it on above to see your real apps.",
+                "Usage access is off, so there are no times yet.\nTurn it on above to fill in your week.",
                 w.value * 0.034f, IntroDim,
                 Modifier.fillMaxWidth().padding(horizontal = w * 0.02f).padding(bottom = w * 0.03f),
             )
@@ -3480,6 +3467,7 @@ private fun KomaPhoneList(
                 w.value * 0.04f, IntroDim, Modifier.fillMaxWidth().padding(w * 0.08f),
             )
         }
+        val topPkg = picked.firstOrNull { it.pkg !in removed && it.weekMs > 0L }?.pkg
         picked.forEachIndexed { index, app ->
             key(app.pkg) {
                 AnimatedVisibility(
@@ -3494,7 +3482,7 @@ private fun KomaPhoneList(
                         rise = 10.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        KomaPhoneAppRow(app, w) { onRemove(app.pkg) }
+                        KomaPhoneAppRow(app, w, top = app.pkg == topPkg) { onRemove(app.pkg) }
                     }
                 }
             }
@@ -3503,20 +3491,27 @@ private fun KomaPhoneList(
 }
 
 @Composable
-private fun KomaPhoneAppRow(app: AppUse, w: Dp, onRemove: () -> Unit) {
+private fun KomaPhoneAppRow(app: AppUse, w: Dp, top: Boolean, onRemove: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(w * 0.145f),
+        Modifier
+            .fillMaxWidth()
+            .height(w * 0.145f)
+            .clip(RoundedCornerShape(w * 0.035f))
+            .background(if (top) KomaColors.Sage.copy(alpha = 0.12f) else Color.Transparent),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(app.icon, null, Modifier.size(w * 0.095f).clip(CircleShape))
         Spacer(Modifier.width(w * 0.04f))
         Column(Modifier.weight(1f)) {
             Text(
-                app.label, color = Color.White, fontFamily = CalSansFamily,
+                app.label,
+                color = if (top) KomaColors.Sage else Color.White,
+                fontFamily = CalSansFamily,
                 fontSize = (w.value * 0.046f).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (app.todayMin > 0) "${clockText(app.todayMin / 60f)} today" else "Not used today",
+                if (app.weekMs > 0L) "${clockText(app.weekMs / 3_600_000f)} in 7 days"
+                else "No usage time yet",
                 color = IntroDim, fontFamily = CalSansFamily, fontSize = (w.value * 0.034f).sp,
             )
         }
@@ -3605,7 +3600,7 @@ private fun HowPage(
             }
 
             Column(
-                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { advance() } },
+                Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Spacer(Modifier.height(height * 0.15f))
@@ -3633,12 +3628,7 @@ private fun HowPage(
                                 checked = notify,
                             ) { askNotify() }
                             Spacer(Modifier.height(unit * 0.03f))
-                            GateAction(
-                                unit,
-                                granted = notify,
-                                onSkip = onNext,
-                                onDone = onNext,
-                            )
+                            GateAction(unit, granted = notify, onSkip = onNext)
                         }
                     }
                 }
