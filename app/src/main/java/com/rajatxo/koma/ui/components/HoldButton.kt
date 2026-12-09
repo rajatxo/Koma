@@ -120,8 +120,8 @@ fun HoldButton(
     }
 
     val pressed = state == HoldState.Pressing || state == HoldState.Holding
-    val scaleX by animateFloatAsState(if (pressed) 0.95f else 1f, tween(300, easing = SpringEase), label = "holdX")
-    val scaleY by animateFloatAsState(if (pressed) 0.91f else 1f, tween(300, easing = SpringEase), label = "holdY")
+    val widthScale by animateFloatAsState(if (pressed) 0.95f else 1f, tween(300, easing = SpringEase), label = "holdX")
+    val heightScale by animateFloatAsState(if (pressed) 0.91f else 1f, tween(300, easing = SpringEase), label = "holdY")
     val rim by animateFloatAsState(if (pressed) 0.45f else 1f, tween(300), label = "holdRim")
     val done by animateFloatAsState(if (state == HoldState.Done) 1f else 0f, tween(420), label = "holdDone")
     val holdOn by animateFloatAsState(if (pressed) 1f else 0f, tween(300), label = "holdLabel")
@@ -129,8 +129,8 @@ fun HoldButton(
     Box(
         modifier
             .graphicsLayer {
-                scaleX = scaleX
-                scaleY = scaleY
+                scaleX = widthScale
+                scaleY = heightScale
             }
             .clip(CircleShape)
             .background(colors.surface)
