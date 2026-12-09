@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,13 @@ internal fun staggerFor(length: Int): Int =
 /** How long [text] takes to finish revealing. Used to chain sentences with a pause between. */
 internal fun revealMs(text: String): Int =
     (text.length - 1).coerceAtLeast(0) * staggerFor(text.length) + REVEAL_CHAR_MS
+
+/** [revealMs] at the reveal speed in the tree, for chaining lines at the same tempo. */
+internal fun revealMs(text: String, speed: Float): Int =
+    (revealMs(text) / speed.coerceIn(0.25f, 4f)).toInt()
+
+/** Reveal tempo for everything below: 0.5 = each line takes twice as long, 2 = twice as fast. */
+internal val LocalRevealSpeed = compositionLocalOf { 1f }
 
 // ── The blur reveal ─────────────────────────────────────────────────────────
 //
@@ -211,8 +219,12 @@ internal fun RevealText(
     charMs: Int = REVEAL_CHAR_MS,
     staggerMs: Int = staggerFor(text.length),
 ) {
-    // Smear half-width in glyphs: ~2 letters at the default charMs/staggerMs.
-    val zone = (charMs.toFloat() / staggerMs.coerceAtLeast(1) * 0.3f).coerceIn(1f, 4f)
+    // Smear half-width in glyphs: ~2 letters at the default charMs/staggerMs. Both scale
+    // with the tempo, so the edge looks the same, it just travels faster or slower.
+    val speed = LocalRevealSpeed.current.coerceIn(0.25f, 4f)
+    val stagger = (staggerMs / speed).toInt().coerceAtLeast(1)
+    val zone = ((charMs / speed).toInt().coerceAtLeast(1).toFloat() / stagger * 0.3f)
+        .coerceIn(1f, 4f)
     val brush = remember(gradient) { gradient?.takeIf { it.size > 1 }?.let { Brush.linearGradient(it) } }
     val style = remember(fontSize, fontWeight, fontFamily, lineHeight, letterSpacing, textAlign, color, brush) {
         val base = TextStyle(
@@ -236,10 +248,10 @@ internal fun RevealText(
     var settled by remember(annotated) { mutableStateOf(false) }
     val blurLayer = rememberGraphicsLayer()
 
-    LaunchedEffect(geo, start, instant) {
+    LaunchedEffect(geo, start, instant, stagger) {
         if (instant || !start || geo == null) return@LaunchedEffect
         if (delayMillis > 0 && anim.value == 0f) delay(delayMillis.toLong())
-        val ms = (geo.total * staggerMs * (1f - anim.value)).toInt().coerceAtLeast(1)
+        val ms = (geo.total * stagger * (1f - anim.value)).toInt().coerceAtLeast(1)
         anim.animateTo(1f, tween(ms, easing = LinearEasing))
         settled = true
     }

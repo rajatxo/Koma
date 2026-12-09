@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -80,6 +81,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -107,6 +109,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -199,6 +202,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.KomaAccessibilityService
 import com.rajatxo.koma.ui.components.HoldButton
+import com.rajatxo.koma.ui.components.LocalRevealSpeed
 import com.rajatxo.koma.ui.components.RevealText
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.revealMs
@@ -240,6 +244,10 @@ fun OnboardingScreen(
     // 0 sign-in, 1 questions, 2 good news, 3 apps, 4 how it works, 5 summary, 6 access, 7 seal, 8 preview end
     var page by remember { mutableStateOf(0) }
     var profile by remember { mutableStateOf<OnboardingProfile?>(null) }
+    // 1x unless the person picks another tempo in the top-right chip.
+    var speed by rememberSaveable { mutableStateOf(1f) }
+    // The skip-intro path goes straight to the hold page, so its permissions page shows everything at once.
+    var skipped by remember { mutableStateOf(false) }
     // Identifies this run of the app. A restored step from an earlier run (or an older
     // build with different step numbers) then starts the questions again instead of
     // dropping the person on a page they never reached.
@@ -260,35 +268,55 @@ fun OnboardingScreen(
     val topApp = report?.apps?.takeIf { it.isNotEmpty() }
         ?.firstOrNull { it.pkg !in removed.value }
 
-    Crossfade(targetState = page, animationSpec = tween(400), label = "onboardingPage") { current ->
-        saved.SaveableStateProvider(current) {
-            val p = profile
-            when {
-                current == 0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { page = 1 })
-                current == 1 || p == null -> SetupPage(
-                    session = session,
-                    onBack = { page = 0 },
-                    onFinished = { profile = it; onProfile(it); page = 2 },
-                    onUsageGranted = { usageTick++ },
-                )
-                current == 2 -> NewsPage(p, onBack = { page = 1 }, onNext = { page = 3 })
-                current == 3 -> AppsPage(
-                    usageApps, removed.value, onRemove = { removed.value = removed.value + it },
-                    onBack = { page = 2 }, onNext = { page = 4 }, onReload = { usageTick++ },
-                )
-                current == 4 -> HowPage(
-                    homeApps, topApp,
-                    onBack = { page = 3 }, onNext = { page = 5 },
-                )
-                current == 5 -> GoodNews(p, onBack = { page = 4 }, onNext = { page = 6 })
-                current == 6 -> AccessPage(onBack = { page = 5 }, onDone = { page = 7 })
-                current == 7 -> Box {
-                    KomaSeal { if (PREVIEW_ONLY) page = 8 else onComplete() }
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = { page = 6 })
+    CompositionLocalProvider(LocalRevealSpeed provides speed) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val chipUnit = minOf(maxWidth, maxHeight * 0.46f)
+            Crossfade(targetState = page, animationSpec = tween(400), label = "onboardingPage") { current ->
+                saved.SaveableStateProvider(current) {
+                    val p = profile
+                    when {
+                        current == 0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { page = 1 })
+                        current == 1 || p == null -> SetupPage(
+                            session = session,
+                            onBack = { page = 0 },
+                            onFinished = { profile = it; skipped = false; onProfile(it); page = 2 },
+                            onSkip = { profile = it; skipped = true; onProfile(it); page = 5 },
+                            onUsageGranted = { usageTick++ },
+                        )
+                        current == 2 -> NewsPage(p, onBack = { page = 1 }, onNext = { page = 3 })
+                        current == 3 -> AppsPage(
+                            usageApps, removed.value, onRemove = { removed.value = removed.value + it },
+                            onBack = { page = 2 }, onNext = { page = 4 }, onReload = { usageTick++ },
+                        )
+                        current == 4 -> HowPage(
+                            homeApps, topApp,
+                            onBack = { page = 3 }, onNext = { page = 5 },
+                        )
+                        current == 5 -> GoodNews(
+                            p, onBack = { page = if (skipped) 1 else 4 }, onNext = { page = 6 },
+                        )
+                        current == 6 -> AccessPage(combined = skipped, onBack = { page = 5 }, onDone = { page = 7 })
+                        current == 7 -> Box {
+                            KomaSeal { if (PREVIEW_ONLY) page = 8 else onComplete() }
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = { page = 6 })
+                            }
+                        }
+                        else -> PreviewEnd(onBack = { page = 6 }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; skipped = false; removed.value = emptyList(); page = 0 })
                     }
                 }
-                else -> PreviewEnd(onBack = { page = 6 }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; removed.value = emptyList(); page = 0 })
+            }
+            // Tempo lives on every page except the hold page, where the vibe is the point.
+            if (page in 1..6 && page != 5) {
+                SpeedChip(
+                    unit = chipUnit,
+                    speed = speed,
+                    onSpeed = { speed = it },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = chipUnit * 0.02f, end = chipUnit * 0.05f),
+                )
             }
         }
     }
@@ -356,6 +384,10 @@ private fun AuthFlow(
 private fun notificationsAllowed(context: Context): Boolean =
     context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
+private fun batteryUnrestricted(context: Context): Boolean =
+    context.getSystemService(PowerManager::class.java)
+        .isIgnoringBatteryOptimizations(context.packageName)
+
 /**
  * Reads the system setting itself, so enabling and then disabling the service is seen
  * the next time we look (the AccessibilityManager list can lag behind the toggle).
@@ -377,6 +409,20 @@ private fun openOverlaySettings(context: Context) {
         runCatching {
             context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
         }
+    }
+}
+
+/** The direct request dialog; some ROMs only accept the battery-optimisation list. */
+private fun requestIgnoreBattery(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}"),
+            )
+        )
+    }.onFailure {
+        runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
     }
 }
 
@@ -988,6 +1034,7 @@ private fun SetupPage(
     session: Long,
     onBack: () -> Unit,
     onFinished: (OnboardingProfile) -> Unit,
+    onSkip: (OnboardingProfile) -> Unit,
     onUsageGranted: () -> Unit = {},
 ) {
     var step by rememberSaveable { mutableStateOf(STEP_NAME) }
@@ -998,7 +1045,8 @@ private fun SetupPage(
     var screenIndex by rememberSaveable { mutableStateOf(-1) }
 
     // Lines from steps before this one were restored (rotation etc.), so they skip their reveal.
-    val firstStep = remember { step }
+    // A restored step from an older run is about to be reset, so its lines must reveal again.
+    val firstStep = remember { if (stepSession == session) step else STEP_NAME }
     var reviewDone by remember { mutableStateOf(false) }
     var usageSettled by rememberSaveable { mutableStateOf(false) }
     var usage by remember { mutableStateOf<UsageReport?>(null) }
@@ -1066,22 +1114,23 @@ private fun SetupPage(
     val opener = "Two things to show you.\nA hard one first,\nthen a hopeful one."
 
     // ── Timeline (ms after each page appears) ──
+    val speed = LocalRevealSpeed.current
     val carryStart = 550                       // the answer reveals while the page scrolls up
     val t0Lead = 600
-    val t0Ask = t0Lead + revealMs(nameLead) + PAUSE_SHORT
-    val t0Widget = t0Ask + revealMs(nameAsk) + 500
+    val t0Ask = t0Lead + revealMs(nameLead, speed) + PAUSE_SHORT
+    val t0Widget = t0Ask + revealMs(nameAsk, speed) + 500
 
-    val t1Intro = carryStart + revealMs(nameMeet) + PAUSE_SHORT
-    val t1Ask = t1Intro + revealMs(intro) + PAUSE_LONG
-    val t1Widget = t1Ask + revealMs(goalAsk) + 500
+    val t1Intro = carryStart + revealMs(nameMeet, speed) + PAUSE_SHORT
+    val t1Ask = t1Intro + revealMs(intro, speed) + PAUSE_LONG
+    val t1Widget = t1Ask + revealMs(goalAsk, speed) + 500
 
-    val t2Ask = carryStart + revealMs(goal) + PAUSE_SHORT
-    val t2Widget = t2Ask + revealMs(roleAsk) + 500
+    val t2Ask = carryStart + revealMs(goal, speed) + PAUSE_SHORT
+    val t2Widget = t2Ask + revealMs(roleAsk, speed) + 500
 
-    val t3Ask = carryStart + revealMs(role) + PAUSE_SHORT
-    val t3Widget = t3Ask + revealMs(screenAsk) + 500
+    val t3Ask = carryStart + revealMs(role, speed) + PAUSE_SHORT
+    val t3Widget = t3Ask + revealMs(screenAsk, speed) + 500
 
-    val t4Ask = carryStart + revealMs(screenOption?.label.orEmpty()) + PAUSE_SHORT
+    val t4Ask = carryStart + revealMs(screenOption?.label.orEmpty(), speed) + PAUSE_SHORT
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1152,11 +1201,11 @@ private fun SetupPage(
         LaunchedEffect(step, usageSettled) {
             if (step == STEP_REVIEW && usageSettled) {
                 usage = withContext(Dispatchers.IO) { loadUsage(context) }
-                delay(revealMs(reviewAsk) + 400L)
+                delay(revealMs(reviewAsk, speed) + 400L)
                 progress.animateTo(1f, tween(2400, easing = FastOutSlowInEasing))
                 delay(250)
                 reviewDone = true
-                delay(revealMs(opener) + 900L)
+                delay(revealMs(opener, speed) + 900L)
                 step = STEP_FINALE
             } else if (step < STEP_REVIEW) {
                 reviewDone = false
@@ -1386,7 +1435,7 @@ private fun SetupPage(
                     if (!reviewDone) {
                         BlurInOut(
                             visible = true,
-                            delayMillis = revealMs(reviewAsk),
+                            delayMillis = revealMs(reviewAsk, speed),
                             keepComposed = false,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -1468,6 +1517,42 @@ private fun SetupPage(
             )
         }
 
+        // ── Skip intro: straight to the hold page, questions untouched ──
+        if (step == STEP_GOAL && !keyboardUp) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(
+                        bottom = WindowInsets.navigationBars.asPaddingValues()
+                            .calculateBottomPadding() + height * 0.02f,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                ShimmerText(
+                    text = "Skip intro",
+                    fontSize = (unit.value * 0.04f).sp,
+                    color = IntroDim,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) {
+                            view.buzz(Haptic.Tick)
+                            onSkip(
+                                OnboardingProfile(
+                                    name = cleanName,
+                                    goal = goal,
+                                    age = ASSUMED_AGE,
+                                    role = role,
+                                    screenTimeLabel = screenOption?.label.orEmpty(),
+                                    screenTimeHours = screenOption?.hours ?: 4.5f,
+                                )
+                            )
+                        }
+                        .padding(horizontal = unit * 0.05f, vertical = unit * 0.035f),
+                )
+            }
+        }
+
         // Last = on top, so it is never covered. On every page.
         BackArrow(
             width = width,
@@ -1508,7 +1593,8 @@ private fun Beat(
     anchorKey: String? = null,
     anchors: MutableMap<String, LayoutCoordinates>? = null,
 ) {
-    val dimAfter = dimAfterMillis ?: if (settle) delayMillis + revealMs(text) + 1100 else null
+    val dimAfter = dimAfterMillis
+        ?: if (settle) delayMillis + revealMs(text, LocalRevealSpeed.current) + 1100 else null
     var timedOut by remember { mutableStateOf(false) }
     LaunchedEffect(dimAfter) {
         if (dimAfter != null) {
@@ -1785,17 +1871,18 @@ private fun SetupFinale(
     val leadIn = "Over a lifetime, that adds up to roughly"
     val closing = "of your waking hours, spent looking at a screen. Not a verdict, just the math."
 
+    val speed = LocalRevealSpeed.current
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         delay(300)
         phase = 2                                   // day count reveals
-        delay(revealMs(hard) + 900L)
+        delay(revealMs(hard, speed) + 900L)
         phase = 3                                   // lead-in to the counter
-        delay(revealMs(leadIn) + 450L)
+        delay(revealMs(leadIn, speed) + 450L)
         phase = 4                                   // counter blurs in, then rolls
         delay(ROLL_START_MS + ROLL_MS + 500L)
         phase = 5                                   // closing line
-        delay(revealMs(closing) + 700L)
+        delay(revealMs(closing, speed) + 700L)
         phase = 6                                   // footnote + Continue
     }
 
@@ -2018,7 +2105,7 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
     LaunchedEffect(Unit) {
         delay(400)
         phase = 2
-        delay(revealMs(headline) + 300L)
+        delay(revealMs(headline, LocalRevealSpeed.current) + 300L)
         phase = 3
         view.buzz(Haptic.Soft)
     }
@@ -2055,29 +2142,29 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
                         "${clockText(hours)} to ${clockText(hours * (1 - CUT))}.",
                 )
                 Benefit(
-                    phase >= 3, 250, unit, Icons.Filled.Favorite, "Room for what you picked",
+                    phase >= 3, 200, unit, Icons.Filled.Favorite, "Room for what you picked",
                     "More space for ${
                         if (profile.goal.isBlank() || profile.goal == "Something else") "what matters to you"
                         else profile.goal.lowercase()
                     }, with fewer pulls on your attention.",
                 )
                 Benefit(
-                    phase >= 3, 500, unit, Icons.Filled.DateRange,
+                    phase >= 3, 400, unit, Icons.Filled.DateRange,
                     "About $days ${if (days == 1) "day" else "days"} a year",
                     "That is time in full 24-hour days, handed back to you.",
                 )
                 Benefit(
-                    phase >= 3, 750, unit, Icons.Filled.Notifications,
+                    phase >= 3, 600, unit, Icons.Filled.Notifications,
                     "Fewer interruptions",
                     "One quiet pause when you drift, instead of a feed that never ends.",
                 )
                 Benefit(
-                    phase >= 3, 1000, unit, Icons.Filled.Star,
+                    phase >= 3, 800, unit, Icons.Filled.Star,
                     "More of the good stuff",
                     "The book, the walk, the person in front of you — back in the frame.",
                 )
                 Benefit(
-                    phase >= 3, 1250, unit, Icons.Filled.CheckCircle,
+                    phase >= 3, 1000, unit, Icons.Filled.CheckCircle,
                     "Small wins that stay",
                     "Koma starts with the apps you picked and adjusts as the weeks go by.",
                 )
@@ -2138,25 +2225,39 @@ private fun Benefit(
     }
 }
 
-/** "Almost there": one permission card at a time, accessibility last. */
+/**
+ * "Almost there": the permissions Koma needs. Normally one card at a time, accessibility
+ * last; [combined] (the skip-intro path) puts every ask on one page with a single Continue.
+ */
 @Composable
-private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
+private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
+    val speed = LocalRevealSpeed.current
 
     var overlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var access by remember { mutableStateOf(accessibilityEnabled(context)) }
+    var usage by remember { mutableStateOf(usageAllowed(context)) }
+    var notify by remember { mutableStateOf(notificationsAllowed(context)) }
+    var battery by remember { mutableStateOf(batteryUnrestricted(context)) }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notify = notificationsAllowed(context)
+    }
     var explain by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
-    var step by rememberSaveable { mutableStateOf(0) } // 0 display over apps, 1 accessibility
+    var step by rememberSaveable { mutableStateOf(0) } // 0 display over apps, 1 accessibility, 2 battery
 
+    fun refresh() {
+        overlay = Settings.canDrawOverlays(context)
+        access = accessibilityEnabled(context)
+        usage = usageAllowed(context)
+        notify = notificationsAllowed(context)
+        battery = batteryUnrestricted(context)
+    }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                overlay = Settings.canDrawOverlays(context)
-                access = accessibilityEnabled(context)
-            }
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
@@ -2167,17 +2268,30 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
     val body = "To step in when a distracting app\nopens, and to keep running\n" +
         "smoothly, Koma needs a little\naccess from you."
     LaunchedEffect(Unit) {
-        delay(revealMs(title) + revealMs(body) + 900L)
+        delay(revealMs(title, speed) + revealMs(body, speed) + 900L)
         ready = true
     }
-    fun next() {
-        if (step == 0) step = 1 else {
-            view.buzz(Haptic.Strong)
-            onDone()
+    fun askNotify() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                )
+            }
         }
     }
+    fun finish() {
+        view.buzz(Haptic.Strong)
+        onDone()
+    }
+    fun next() {
+        if (!combined && step < 2) step += 1 else finish()
+    }
     fun skip() {
-        if (step == 0) step = 1 else onDone()
+        if (!combined && step < 2) step += 1 else onDone()
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
@@ -2192,39 +2306,73 @@ private fun AccessPage(onBack: () -> Unit, onDone: () -> Unit) {
                 .padding(horizontal = unit * 0.065f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(height * 0.17f))
+            Spacer(Modifier.height(height * if (combined) 0.13f else 0.17f))
             RevealText(title, fontSize = (unit.value * T_ASK).sp, delayMillis = 300)
             Spacer(Modifier.height(unit * 0.035f))
             RevealText(
                 text = body,
                 fontSize = (unit.value * 0.065f).sp,
                 lineHeight = (unit.value * 0.09f).sp,
-                delayMillis = 300 + revealMs(title),
+                delayMillis = 300 + revealMs(title, speed),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(height * 0.075f))
+            Spacer(Modifier.height(height * if (combined) 0.04f else 0.075f))
 
             BlurInOut(visible = ready, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Crossfade(targetState = step, label = "accessCard") { which ->
-                        if (which == 0) {
-                            AccessCard(
-                                unit, R.drawable.ic_overlay, "Display over apps",
-                                "So Koma can show its pause screen.", checked = overlay,
-                            ) { openOverlaySettings(context) }
-                        } else {
-                            AccessCard(
-                                unit, R.drawable.ic_accessibility, "Accessibility",
-                                "Needed to notice when a paused app opens.", checked = access,
-                            ) { explain = true }
+                    if (combined) {
+                        AccessCard(
+                            unit, R.drawable.ic_timer, "Usage access",
+                            "Shows which apps take your time.", checked = usage,
+                        ) { openUsageSettings(context) }
+                        Spacer(Modifier.height(unit * 0.02f))
+                        AccessCard(
+                            unit, R.drawable.ic_bell, "Notifications",
+                            "For the one quiet pause that matters.", checked = notify,
+                        ) { askNotify() }
+                        Spacer(Modifier.height(unit * 0.02f))
+                        AccessCard(
+                            unit, R.drawable.ic_accessibility, "Accessibility",
+                            "Needed to notice when a paused app opens.", checked = access,
+                        ) { explain = true }
+                        Spacer(Modifier.height(unit * 0.02f))
+                        AccessCard(
+                            unit, R.drawable.ic_overlay, "Display over apps",
+                            "So Koma can show its pause screen.", checked = overlay,
+                        ) { openOverlaySettings(context) }
+                        Spacer(Modifier.height(unit * 0.02f))
+                        AccessCard(
+                            unit, R.drawable.ic_battery, "Ignore battery optimisation",
+                            "So the system does not stop Koma in the background.", checked = battery,
+                        ) { requestIgnoreBattery(context) }
+                    } else {
+                        Crossfade(targetState = step, label = "accessCard") { which ->
+                            when (which) {
+                                0 -> AccessCard(
+                                    unit, R.drawable.ic_overlay, "Display over apps",
+                                    "So Koma can show its pause screen.", checked = overlay,
+                                ) { openOverlaySettings(context) }
+                                1 -> AccessCard(
+                                    unit, R.drawable.ic_accessibility, "Accessibility",
+                                    "Needed to notice when a paused app opens.", checked = access,
+                                ) { explain = true }
+                                else -> AccessCard(
+                                    unit, R.drawable.ic_battery, "Ignore battery optimisation",
+                                    "So the system does not stop Koma in the background.", checked = battery,
+                                ) { requestIgnoreBattery(context) }
+                            }
                         }
+                        Spacer(Modifier.height(unit * 0.03f))
+                        GateAction(
+                            unit,
+                            granted = when (step) {
+                                0 -> overlay
+                                1 -> access
+                                else -> battery
+                            },
+                            onSkip = { skip() },
+                        )
                     }
-                    Spacer(Modifier.height(unit * 0.03f))
-                    GateAction(
-                        unit,
-                        granted = if (step == 0) overlay else access,
-                        onSkip = { skip() },
-                    )
                 }
             }
             Spacer(Modifier.height(height * 0.2f))
@@ -2615,6 +2763,52 @@ private fun GateAction(
         }
     }
 }
+
+/** Tempo chip: collapsed it shows the current speed; tapping unfolds the four choices leftwards. */
+@Composable
+private fun SpeedChip(
+    unit: Dp,
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(IntroButton)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+            .animateContentSize()
+            .clickable(role = Role.Button) { open = !open }
+            .padding(horizontal = unit * 0.035f, vertical = unit * 0.022f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (open) {
+            listOf(0.5f, 1f, 1.5f, 2f).forEach { option ->
+                Text(
+                    text = speedLabel(option),
+                    color = if (option == speed) KomaColors.Sage else IntroDim,
+                    fontFamily = CalSansFamily,
+                    fontSize = (unit.value * 0.036f).sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { onSpeed(option); open = false }
+                        .padding(horizontal = unit * 0.02f, vertical = unit * 0.01f),
+                )
+            }
+        } else {
+            Text(
+                text = speedLabel(speed),
+                color = Color.White,
+                fontFamily = CalSansFamily,
+                fontSize = (unit.value * 0.036f).sp,
+            )
+        }
+    }
+}
+
+private fun speedLabel(speed: Float): String =
+    if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
 
 /**
  * Skip, the way the Lutea nav tabs shine: a soft reflection sits on the top half of
