@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -47,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
@@ -54,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -217,7 +222,7 @@ fun KomaIntro(
                 BlurIn(signIn, slot(K_GOOGLE, pillRow), 1100) {
                     // Locked until the OAuth client is real; guest is the only way in for now.
                     Pill("Continue with Google", width, primary = true, enabled = !SIGN_IN_LOCKED && signIn && !busy,
-                        loading = busy, dimmed = SIGN_IN_LOCKED, onClick = {
+                        loading = busy, dimmed = SIGN_IN_LOCKED, locked = SIGN_IN_LOCKED, onClick = {
                         busy = true; error = null
                         scope.launch {
                             onGoogle().onSuccess { onFinished() }
@@ -237,13 +242,13 @@ fun KomaIntro(
                 BlurIn(signIn, slot(K_EMAIL, pillRow), 1250) {
                     // Locked with Google until the email flow exists.
                     Pill("Continue with email", width, primary = false, enabled = !SIGN_IN_LOCKED && signIn && !busy,
-                        dimmed = SIGN_IN_LOCKED || busy, onClick = onEmail) {
+                        dimmed = SIGN_IN_LOCKED || busy, locked = SIGN_IN_LOCKED, onClick = onEmail) {
                         Icon(Icons.Filled.Email, null, Modifier.size(width * 0.05f), Color.White)
                     }
                 }
                 BlurIn(signIn, slot(K_GUEST, pillRow), 1350) {
                     Pill("Continue as guest", width, primary = false, enabled = signIn && !busy, dimmed = busy,
-                        onClick = { onGuest(); onFinished() }) {
+                        gradient = AccentGradient, onClick = { onGuest(); onFinished() }) {
                         Icon(Icons.Filled.Person, null, Modifier.size(width * 0.05f), Color.White)
                     }
                 }
@@ -307,7 +312,8 @@ private fun Capsule(label: String, width: Dp, onClick: () -> Unit) {
 @Composable
 private fun Pill(
     label: String, width: Dp, primary: Boolean, enabled: Boolean, loading: Boolean = false,
-    dimmed: Boolean = false, onClick: () -> Unit, icon: @Composable () -> Unit,
+    dimmed: Boolean = false, gradient: List<Color>? = null, locked: Boolean = false,
+    onClick: () -> Unit, icon: @Composable () -> Unit,
 ) {
     val a by animateFloatAsState(if (dimmed) 0.35f else 1f, tween(250), label = "pillA")
     val fg = if (primary) Color.Black else Color.White
@@ -317,18 +323,24 @@ private fun Pill(
             .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        // Icon pinned left, label centred: every pill lines up on the same two axes.
-        Box(
-            Modifier.align(Alignment.CenterStart).padding(start = width * 0.05f).size(width * 0.05f),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) CircularProgressIndicator(color = fg, strokeWidth = 2.dp, modifier = Modifier.size(width * 0.044f)) else icon()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width * 0.05f), contentAlignment = Alignment.Center) {
+                if (loading) CircularProgressIndicator(color = fg, strokeWidth = 2.dp, modifier = Modifier.size(width * 0.044f)) else icon()
+            }
+            Spacer(Modifier.width(width * 0.025f))
+            val style = TextStyle(fontFamily = CalSansFamily, fontWeight = FontWeight.Medium, fontSize = (width.value * 0.04f).sp)
+            Text(
+                label,
+                style = if (gradient != null) style.copy(brush = Brush.linearGradient(gradient)) else style,
+                color = if (gradient != null) Color.Unspecified else fg,
+            )
         }
-        Text(
-            label, color = fg, fontFamily = CalSansFamily, fontWeight = FontWeight.Medium,
-            fontSize = (width.value * 0.04f).sp, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (locked) {
+            Icon(
+                Icons.Filled.Lock, "Locked", Modifier.align(Alignment.CenterEnd)
+                    .padding(end = width * 0.05f).size(width * 0.042f), fg.copy(alpha = 0.55f),
+            )
+        }
     }
 }
 

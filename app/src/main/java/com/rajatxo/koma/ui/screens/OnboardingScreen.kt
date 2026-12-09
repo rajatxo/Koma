@@ -999,7 +999,7 @@ private const val WIDGET_GAP_RATIO = 0.65f
 
 // ── Palette ─────────────────────────────────────────────────────────────────
 // One accent gradient, soft lime → pale aqua. Answers, the reel and the bar all use it.
-private val AccentGradient = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
+internal val AccentGradient = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
 /** Only the skip-intro shimmer, per the owner's pick: pale blue → violet. */
 private val SkipGradient = listOf(Color(0xFFA9CBFF), Color(0xFFB39AFF))
 
@@ -3044,21 +3044,22 @@ private fun NewsPage(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
         Modifier.fillMaxSize().padding(horizontal = unit * 0.08f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(height * 0.13f))
-            RevealText("Now the bright side. With Koma\nyou could take back", fontSize = (unit.value * 0.056f).sp,
-                lineHeight = (unit.value * 0.073f).sp, start = phase >= 1)
-            Spacer(Modifier.height(height * 0.025f))
-            BlurInOut(visible = phase >= 2) { YearsRoller(yearsBack(profile), phase >= 2, reel) }
-            Spacer(Modifier.height(height * 0.025f))
-            RevealText("of waking life from the scroll,\nand spend it on the things\nyou keep meaning to do.",
-                fontSize = (unit.value * 0.056f).sp, lineHeight = (unit.value * 0.073f).sp, start = phase >= 3)
-            Spacer(Modifier.height(height * 0.02f))
+        // Centred in the room the dock leaves, so the copy sits as far from the top as the bottom.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                RevealText("Now the bright side. With Koma\nyou could take back", fontSize = (unit.value * 0.056f).sp,
+                    lineHeight = (unit.value * 0.073f).sp, start = phase >= 1)
+                Spacer(Modifier.height(height * 0.025f))
+                BlurInOut(visible = phase >= 2) { YearsRoller(yearsBack(profile), phase >= 2, reel) }
+                Spacer(Modifier.height(height * 0.025f))
+                RevealText("of waking life from the scroll,\nand spend it on the things\nyou keep meaning to do.",
+                    fontSize = (unit.value * 0.056f).sp, lineHeight = (unit.value * 0.073f).sp, start = phase >= 3)
+            }
         }
-
         BlurInOut(
             visible = phase >= 3, delayMillis = 800, keepComposed = false,
             modifier = Modifier.fillMaxWidth(),
