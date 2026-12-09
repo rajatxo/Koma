@@ -2101,11 +2101,12 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
     val who = if (profile.name.isBlank()) "" else "${profile.name},\n"
     val headline = "${who}Koma can help you\nwin back $gain"
 
+    val speed = LocalRevealSpeed.current
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         delay(400)
         phase = 2
-        delay(revealMs(headline, LocalRevealSpeed.current) + 300L)
+        delay(revealMs(headline, speed) + 300L)
         phase = 3
         view.buzz(Haptic.Soft)
     }
