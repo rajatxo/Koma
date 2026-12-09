@@ -63,7 +63,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
-import com.rajatxo.koma.ui.components.BlurRevealText
+import com.rajatxo.koma.ui.components.RevealText
 import com.rajatxo.koma.ui.components.GlowBackground
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import kotlin.math.PI
@@ -183,10 +183,9 @@ fun KomaIntro(
                         .graphicsLayer { alpha = dim() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    BlurRevealText(
-                        text = text, color = Color.White, fontSize = (width.value * 0.062f).toInt(),
-                        fontWeight = FontWeight.Medium, fontFamily = CalSansFamily,
-                        delayMillis = delayMs, perCharDurationMillis = 300, staggerMillis = 30, maxBlurDp = 10.dp,
+                    RevealText(
+                        text = text, fontSize = (width.value * 0.062f).sp,
+                        delayMillis = delayMs, charMs = 300, staggerMs = 30, maxBlur = 10.dp,
                     )
                 }
             }
@@ -210,11 +209,10 @@ fun KomaIntro(
             if (signInEver) {
                 fun slot(k: Float, h: Dp) = Modifier.rowAt(h) { midPx + k * widthPx }.padding(horizontal = gutter)
                 BlurIn(signIn, slot(K_LETS, textRow), inMs = 500) {
-                    BlurRevealText(
-                        text = "Let's get your journey started.", color = Color.White,
-                        fontSize = (width.value * 0.062f).toInt(), fontWeight = FontWeight.Medium,
-                        fontFamily = CalSansFamily, delayMillis = 450, perCharDurationMillis = 300,
-                        staggerMillis = 30, maxBlurDp = 10.dp,
+                    RevealText(
+                        text = "Let's get your journey started.",
+                        fontSize = (width.value * 0.062f).sp,
+                        delayMillis = 450, charMs = 300, staggerMs = 30, maxBlur = 10.dp,
                     )
                 }
                 BlurIn(signIn, slot(K_GOOGLE, pillRow), 1100) {

@@ -1,10 +1,11 @@
 package com.rajatxo.koma.ui.screens
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -127,7 +128,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
@@ -135,7 +135,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -143,7 +142,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
@@ -152,15 +150,10 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -179,7 +172,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -190,8 +182,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -207,13 +197,13 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.rajatxo.koma.R
+import com.rajatxo.koma.service.KomaAccessibilityService
+import com.rajatxo.koma.ui.components.RevealText
 import com.rajatxo.koma.ui.components.glowBackground
+import com.rajatxo.koma.ui.components.revealMs
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -271,6 +261,7 @@ fun OnboardingScreen(
                 current == 1 || p == null -> SetupPage(
                     onBack = { page = 0 },
                     onFinished = { profile = it; onProfile(it); page = 2 },
+                    onUsageGranted = { usageTick++ },
                 )
                 current == 2 -> NewsPage(p, onBack = { page = 1 }, onNext = { page = 3 })
                 current == 3 -> AppsPage(
@@ -357,10 +348,16 @@ private fun AuthFlow(
 private fun notificationsAllowed(context: Context): Boolean =
     context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
+/**
+ * Reads the system setting itself, so enabling and then disabling the service is seen
+ * the next time we look (the AccessibilityManager list can lag behind the toggle).
+ */
 private fun accessibilityEnabled(context: Context): Boolean = runCatching {
-    val manager = context.getSystemService(AccessibilityManager::class.java)
-    manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-        .any { it.resolveInfo.serviceInfo.packageName == context.packageName }
+    val enabled = Settings.Secure.getString(
+        context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+    ).orEmpty()
+    val ours = ComponentName(context, KomaAccessibilityService::class.java)
+    enabled.split(':').mapNotNull(ComponentName::unflattenFromString).any { it == ours }
 }.getOrDefault(false)
 
 private fun openOverlaySettings(context: Context) {
@@ -828,16 +825,6 @@ private const val LIFESPAN = 80
 private const val WAKING_HOURS = 16f
 
 // ── Pacing — tune the whole page's tempo from here ──
-/**
- * How long one letter takes to go from a soft smear to sharp. Kept short on purpose:
- * the blur then reads as a small edge travelling along the line, with sharp text behind
- * it, instead of the whole sentence hanging in a haze.
- */
-private const val REVEAL_CHAR_MS = 260
-/** A sentence never takes longer than about this to reveal; long ones speed up to fit. */
-private const val REVEAL_BUDGET_MS = 4300
-private const val REVEAL_MIN_STAGGER = 28
-private const val REVEAL_MAX_STAGGER = 48
 /** Pause after a sentence finishes, before the next one starts. */
 private const val PAUSE_SHORT = 900
 private const val PAUSE_LONG = 1300
@@ -860,18 +847,9 @@ private const val BEAT_GAP = 0.040f
 /** Buttons sit a little closer to their question than lines do to each other. */
 private const val WIDGET_GAP_RATIO = 0.65f
 
-private fun staggerFor(length: Int): Int =
-    (REVEAL_BUDGET_MS / length.coerceAtLeast(1)).coerceIn(REVEAL_MIN_STAGGER, REVEAL_MAX_STAGGER)
-
-/** How long [text] takes to finish revealing. Used to chain sentences with a pause between. */
-private fun revealMs(text: String): Int =
-    (text.length - 1).coerceAtLeast(0) * staggerFor(text.length) + REVEAL_CHAR_MS
-
 // ── Palette ─────────────────────────────────────────────────────────────────
 // One accent gradient, soft lime → pale aqua. Answers, the reel and the bar all use it.
 private val AccentGradient = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
-/** A phrase picked out inside a white sentence (a single flat colour, so it reads cleanly). */
-private val HighlightColor = Color(0xFFD4FF9C)
 
 private val GOALS = listOf(
     "Deeper focus",
@@ -1002,6 +980,7 @@ private fun Modifier.anchor(
 private fun SetupPage(
     onBack: () -> Unit,
     onFinished: (OnboardingProfile) -> Unit,
+    onUsageGranted: () -> Unit = {},
 ) {
     var step by rememberSaveable { mutableStateOf(STEP_NAME) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -1070,7 +1049,7 @@ private fun SetupPage(
     val reviewAsk = "Putting your answers\ntogether…"
     val reviewClosing = usage?.let {
         "You guessed ${screenOption?.label.orEmpty()}.\nYour phone shows about\n" +
-            "${clockText(it.dailyHours)} a day, mostly\non ${it.apps.first().label}."
+            "${clockText(it.dailyHours)} a day, mostly\non ${it.apps.firstOrNull()?.label ?: "your apps"}."
     } ?: "Thanks, $cleanName.\nI know where to start."
     val closingNow by rememberUpdatedState(reviewClosing)
 
@@ -1409,7 +1388,10 @@ private fun SetupPage(
             // ── Page 6 · review ──
             if (step >= STEP_REVIEW && !usageSettled) {
                 BlurInOut(visible = true, delayMillis = t5Ask, keepComposed = false, modifier = Modifier.padding(top = gap)) {
-                    UsageGate(unit) { usageSettled = true }
+                    UsageGate(unit) {
+                        onUsageGranted()
+                        usageSettled = true
+                    }
                 }
             }
             if (step >= STEP_REVIEW && usageSettled) {
@@ -1643,187 +1625,6 @@ private fun StepSlot(
             )
         }
     }
-}
-
-// ── The blur reveal ─────────────────────────────────────────────────────────
-//
-// One Animatable slides a virtual "edge" glyph by glyph along each line. Two copies
-// of the text are cross-faded by gradient DstIn masks translated to the edge: the
-// sharp one (live BasicText) and one blurred copy, recorded once per layout into a
-// GraphicsLayer with a fixed BlurEffect. Nothing allocates or recomposes per frame,
-// and once the reveal lands the text drops back to a plain BasicText.
-
-private fun a(v: Float) = Color(0f, 0f, 0f, v)
-
-/** Per-layout cache: glyph boxes, line bands and the virtual timeline (units = glyph-times). LTR only. */
-private class Geo(
-    val xl: FloatArray, val xr: FloatArray, val first: IntArray, val count: IntArray,
-    val left: FloatArray, val top: FloatArray, val bottom: FloatArray, val vs: FloatArray,
-    val total: Float, val avgW: Float, val zone: Float,
-) {
-    /** x of the edge on line [l] at local position [u] (glyph units; <0 = lead-in, >count = tail). */
-    fun edgeX(l: Int, u: Float): Float {
-        val c = count[l]
-        if (c == 0) return left[l] + u * avgW
-        val f = first[l]
-        if (u <= 0f) return xl[f] + u * avgW
-        if (u >= c) return xr[f + c - 1] + (u - c) * avgW
-        val i = f + u.toInt()
-        return xl[i] + (u - u.toInt()) * (xr[i] - xl[i])
-    }
-}
-
-private fun buildGeo(r: TextLayoutResult, zone: Float): Geo {
-    val n = r.lineCount
-    val len = r.layoutInput.text.length
-    val xl = FloatArray(len); val xr = FloatArray(len)
-    val first = IntArray(n); val count = IntArray(n)
-    val left = FloatArray(n); val top = FloatArray(n); val bottom = FloatArray(n); val vs = FloatArray(n)
-    var sum = 0f; var glyphs = 0
-    for (l in 0 until n) {
-        val s = r.getLineStart(l)
-        val e = r.getLineEnd(l, visibleEnd = true)
-        first[l] = s; count[l] = (e - s).coerceAtLeast(0)
-        left[l] = r.getLineLeft(l); top[l] = r.getLineTop(l); bottom[l] = r.getLineBottom(l)
-        for (i in s until e) {
-            val b = r.getBoundingBox(i)
-            xl[i] = b.left; xr[i] = b.right; sum += b.width; glyphs++
-        }
-    }
-    val avgW = if (glyphs > 0 && sum > 0f) sum / glyphs else (r.size.height / n.coerceAtLeast(1)) * 0.5f
-    // Line l's edge runs u = -zone .. count+zone; the next line's lead-in overlaps this line's tail, so there is no dead gap.
-    vs[0] = zone
-    for (l in 1 until n) vs[l] = vs[l - 1] + count[l - 1] + zone
-    val total = vs[n - 1] + count[n - 1] + zone + 0.05f
-    return Geo(xl, xr, first, count, left, top, bottom, vs, total, avgW.coerceAtLeast(1f), zone)
-}
-
-private fun Modifier.travellingBlur(
-    geo: Geo?, layout: TextLayoutResult?, progress: () -> Float, maxBlur: Dp, blurLayer: GraphicsLayer,
-): Modifier = drawWithCache {
-    // pre-layout / start=false: hidden
-    val g = geo ?: return@drawWithCache onDrawWithContent { }
-    val l = layout ?: return@drawWithCache onDrawWithContent { }
-    val blurPx = maxBlur.toPx()
-    val blurOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0f // API < 31: alpha-only wipe
-    val pad = if (blurOk) ceil(blurPx * 2.5f) else 0f
-    val p = pad.toInt()
-    val z = (g.zone * g.avgW).coerceAtLeast(1f)
-    if (blurOk) { // recorded once per layout; radius is fixed, never animated
-        blurLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Decal)
-        blurLayer.topLeft = IntOffset(-p, -p)
-        val sz = IntSize(ceil(size.width).toInt() + 2 * p, ceil(size.height).toInt() + 2 * p)
-        blurLayer.record(this, layoutDirection, sz) { translate(pad, pad) { drawText(l) } }
-    }
-    val bounds = Rect(-pad, -pad, size.width + pad, size.height + pad)
-    val paint = Paint()
-    // Sharp: opaque behind the edge, eases to 0 at the edge. Smear: bump centred on the edge, fading ahead of it.
-    val sharp = Brush.horizontalGradient(
-        0f to a(1f), .25f to a(.84f), .5f to a(.5f), .75f to a(.16f), 1f to a(0f),
-        startX = -z, endX = if (blurOk) 0f else .6f * z,
-    )
-    val soft = Brush.horizontalGradient(
-        0f to a(0f), .22f to a(.45f), .42f to a(1f), .55f to a(.95f), .75f to a(.4f), 1f to a(0f),
-        startX = -z, endX = z,
-    )
-    onDrawWithContent {
-        val v = progress() * g.total // only state read per frame; draw phase only
-        val c = drawContext.canvas
-        c.saveLayer(bounds, paint)
-        drawContent()
-        maskLines(g, v, sharp, false, pad)
-        c.restore()
-        if (blurOk) {
-            c.saveLayer(bounds, paint)
-            drawLayer(blurLayer)
-            maskLines(g, v, soft, true, pad)
-            c.restore()
-        }
-    }
-}
-
-/** Applies [brush] (DstIn) around each line's edge; hidden lines are cleared, finished lines are cleared only for the smear pass. */
-private fun DrawScope.maskLines(g: Geo, v: Float, brush: Brush, soft: Boolean, pad: Float) {
-    val big = size.width + 2f * pad + 4f * g.zone * g.avgW
-    val last = g.count.lastIndex
-    for (l in 0..last) {
-        val u = v - g.vs[l]
-        val t = if (l == 0) -pad else g.top[l]
-        val b = if (l == last) size.height + pad else g.bottom[l]
-        val end = g.count[l] + g.zone
-        if (u <= -g.zone || (soft && u >= end)) {
-            drawRect(Color.Transparent, Offset(-big, t), Size(2f * big, b - t), blendMode = BlendMode.DstIn)
-        } else if (u < end) {
-            translate(g.edgeX(l, u)) { drawRect(brush, Offset(-big, t), Size(2f * big, b - t), blendMode = BlendMode.DstIn) }
-        }
-    }
-}
-
-/**
- * Left-to-right blur reveal that wraps and centres like normal text. Line breaks (\n)
- * are kept. Use it for every line of copy so the whole app reveals the same way.
- *
- *  - [gradient] paints the text in a palette gradient; otherwise [color] is used.
- *  - [highlight] recolours one phrase in [highlightColor].
- *  - [maxBlur] is the softness of the smear at the leading edge.
- *  - [charMs] / [staggerMs] set how long one letter takes and how far apart they start.
- */
-@Composable
-internal fun RevealText(
-    text: String,
-    fontSize: TextUnit,
-    modifier: Modifier = Modifier,
-    start: Boolean = true,
-    delayMillis: Int = 0,
-    instant: Boolean = false,
-    color: Color = Color.White,
-    gradient: List<Color>? = null,
-    highlight: String? = null,
-    highlightColor: Color = HighlightColor,
-    fontWeight: FontWeight = FontWeight.Medium,
-    fontFamily: FontFamily? = CalSansFamily,
-    lineHeight: TextUnit = TextUnit.Unspecified,
-    letterSpacing: TextUnit = TextUnit.Unspecified,
-    textAlign: TextAlign = TextAlign.Center,
-    maxBlur: Dp = 5.dp,
-    charMs: Int = REVEAL_CHAR_MS,
-    staggerMs: Int = staggerFor(text.length),
-) {
-    // Smear half-width in glyphs: ~2 letters at the default charMs/staggerMs.
-    val zone = (charMs.toFloat() / staggerMs.coerceAtLeast(1) * 0.3f).coerceIn(1f, 4f)
-    val brush = remember(gradient) { gradient?.takeIf { it.size > 1 }?.let { Brush.linearGradient(it) } }
-    val style = remember(fontSize, fontWeight, fontFamily, lineHeight, letterSpacing, textAlign, color, brush) {
-        val base = TextStyle(
-            fontSize = fontSize, fontWeight = fontWeight, fontFamily = fontFamily,
-            lineHeight = lineHeight, letterSpacing = letterSpacing, textAlign = textAlign,
-        )
-        if (brush != null) base.copy(brush = brush) else base.copy(color = color)
-    }
-    val annotated = remember(text, highlight, highlightColor) {
-        buildAnnotatedString {
-            append(text)
-            highlight?.takeIf { it.isNotEmpty() }?.let { h ->
-                val i = text.indexOf(h)
-                if (i >= 0) addStyle(SpanStyle(color = highlightColor), i, i + h.length)
-            }
-        }
-    }
-    var layout by remember(annotated, style) { mutableStateOf<TextLayoutResult?>(null) }
-    val geo = remember(layout, zone) { layout?.let { buildGeo(it, zone) } }
-    val anim = remember(annotated) { Animatable(0f) } // the ONE animatable
-    var settled by remember(annotated) { mutableStateOf(false) }
-    val blurLayer = rememberGraphicsLayer()
-
-    LaunchedEffect(geo, start, instant) {
-        if (instant || !start || geo == null) return@LaunchedEffect
-        if (delayMillis > 0 && anim.value == 0f) delay(delayMillis.toLong())
-        val ms = (geo.total * staggerMs * (1f - anim.value)).toInt().coerceAtLeast(1)
-        anim.animateTo(1f, tween(ms, easing = LinearEasing))
-        settled = true
-    }
-    // Settled / instant: no modifier at all -> a plain text node, no layers, no offscreen compositing.
-    val fx = if (instant || settled) Modifier else Modifier.travellingBlur(geo, layout, { anim.value }, maxBlur, blurLayer)
-    BasicText(annotated, modifier.fillMaxWidth().then(fx), style, onTextLayout = { layout = it })
 }
 
 // ── Widgets ─────────────────────────────────────────────────────────────────
@@ -2773,45 +2574,95 @@ private fun usageAllowed(context: Context): Boolean = runCatching {
     val uid = android.os.Process.myUid()
     val op = AppOpsManager.OPSTR_GET_USAGE_STATS
     @Suppress("DEPRECATION")
-    val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ops.unsafeCheckOpNoThrow(op, uid, context.packageName)
-    else ops.checkOpNoThrow(op, uid, context.packageName)
-    mode == AppOpsManager.MODE_ALLOWED
+    val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ops.unsafeCheckOpNoThrow(op, uid, context.packageName)
+    } else {
+        ops.checkOpNoThrow(op, uid, context.packageName)
+    }
+    mode == AppOpsManager.MODE_ALLOWED || (
+        mode == AppOpsManager.MODE_DEFAULT &&
+            context.checkCallingOrSelfPermission(Manifest.permission.PACKAGE_USAGE_STATS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
 }.getOrDefault(false)
+
+/**
+ * Foreground time per app between [start] and [end], from the event log.
+ *
+ * Sessions that began before the window are clipped to it, sessions still open are
+ * counted up to now, and a session ends on pause *or* stop — plenty of phones never
+ * send the pause when the screen turns off, which is where the old numbers went wrong.
+ * Aggregated stats are only a fallback for when the event log is empty.
+ */
+private class UsageWindow(val ms: Map<String, Long>, val days: Int)
+
+private fun usageWindow(manager: UsageStatsManager, start: Long, end: Long): UsageWindow = runCatching {
+    val events = manager.queryEvents(start - 2 * 3_600_000L, end)
+    val open = HashMap<String, Long>()
+    val total = HashMap<String, Long>()
+    val dayKeys = HashSet<Long>()
+    val event = UsageEvents.Event()
+    while (events.hasNextEvent()) {
+        events.getNextEvent(event)
+        val pkg = event.packageName ?: continue
+        dayKeys.add(event.timeStamp / 86_400_000L)
+        when (event.eventType) {
+            UsageEvents.Event.ACTIVITY_RESUMED -> open[pkg] = maxOf(event.timeStamp, start)
+            UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED ->
+                open.remove(pkg)?.let { from ->
+                    total[pkg] = (total[pkg] ?: 0L) + (event.timeStamp - from).coerceAtLeast(0L)
+                }
+        }
+    }
+    // Whatever is still in front has been running until now.
+    open.forEach { (pkg, from) -> total[pkg] = (total[pkg] ?: 0L) + (end - from).coerceAtLeast(0L) }
+    val clean = total.filterValues { it > 0L }
+    if (clean.isEmpty()) UsageWindow(statsWindow(manager, start, end), 1)
+    else UsageWindow(clean, dayKeys.size.coerceIn(1, 7))
+}.getOrElse { UsageWindow(statsWindow(manager, start, end), 1) }
+
+/** Fallback: aggregate stats, visible time on Android 10+. */
+private fun statsWindow(manager: UsageStatsManager, start: Long, end: Long): Map<String, Long> =
+    runCatching {
+        manager.queryUsageStats(UsageStatsManager.INTERVAL_BEST, start, end).orEmpty().mapNotNull { stat ->
+            val ms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) stat.totalTimeVisible
+            else stat.totalTimeInForeground
+            if (ms > 0L) stat.packageName to ms else null
+        }.toMap()
+    }.getOrDefault(emptyMap())
 
 /** Reads the last 7 days of foreground time. Call off the main thread. Data stays on the phone. */
 private fun loadUsage(context: Context): UsageReport? = runCatching {
     if (!usageAllowed(context)) return@runCatching null
     val pm = context.packageManager
-    val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+    val home = pm.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0,
+    )?.activityInfo?.packageName
+    val manager = context.getSystemService(UsageStatsManager::class.java)
     val now = System.currentTimeMillis()
     val midnight = java.util.Calendar.getInstance().apply {
-        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
     }.timeInMillis
-    val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(now - 7 * 86_400_000L, now)
-    val event = android.app.usage.UsageEvents.Event()
-    val open = HashMap<String, Long>()
-    val week = HashMap<String, Long>()
-    val today = HashMap<String, Long>()
-    var first = now
-    while (events.getNextEvent(event)) {
-        first = minOf(first, event.timeStamp)
-        val pkg = event.packageName
-        if (event.eventType == 1) open[pkg] = event.timeStamp          // came to front
-        else if (event.eventType == 2) open.remove(pkg)?.let { from ->  // left front
-            week[pkg] = (week[pkg] ?: 0L) + event.timeStamp - from
-            today[pkg] = (today[pkg] ?: 0L) + (event.timeStamp - maxOf(from, midnight)).coerceAtLeast(0L)
-        }
+    val week = usageWindow(manager, now - 7 * 86_400_000L, now)
+    val today = usageWindow(manager, midnight, now).ms
+    val real = week.ms.filterKeys { pkg ->
+        pkg != home && pkg != context.packageName && pm.getLaunchIntentForPackage(pkg) != null
     }
-    val real = week.filterKeys { it != home && it != context.packageName && pm.getLaunchIntentForPackage(it) != null }
     if (real.isEmpty()) return@runCatching null
-    val days = ((now - first) / 86_400_000f).coerceAtLeast(1f)
     val apps = real.entries.sortedByDescending { it.value }.take(8).map { (pkg, ms) ->
         val info = pm.getApplicationInfo(pkg, 0)
         val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
-        pm.getApplicationIcon(info).apply { setBounds(0, 0, 144, 144) }.draw(android.graphics.Canvas(bitmap))
-        AppUse(pkg, pm.getApplicationLabel(info).toString(), bitmap.asImageBitmap(), ((today[pkg] ?: 0L) / 60_000).toInt(), ms)
+        pm.getApplicationIcon(info).apply { setBounds(0, 0, 144, 144) }
+            .draw(android.graphics.Canvas(bitmap))
+        AppUse(
+            pkg, pm.getApplicationLabel(info).toString(), bitmap.asImageBitmap(),
+            ((today[pkg] ?: 0L) / 60_000).toInt(), ms,
+        )
     }
-    UsageReport(real.values.sum() / days / 3_600_000f, apps)
+    UsageReport(real.values.sum() / week.days / 3_600_000f, apps)
 }.getOrNull()
 
 /** Launchable apps for the phone mock's home screen, heaviest usage first. */
@@ -2900,7 +2751,7 @@ private fun GateAction(
                 )
             }
         } else {
-            DriftText(
+            ShimmerText(
                 text = skipLabel,
                 fontSize = (unit.value * 0.04f).sp,
                 color = IntroDim,
@@ -2914,45 +2765,47 @@ private fun GateAction(
 }
 
 /**
- * The idle "lens drift" from the brand CSS: every letter slips in and out of focus,
- * each 0.18 s behind the one before. Keep it to short labels — a letter is a layer.
+ * The shine we always had on Skip: a thin band of light travels across the label once
+ * every 1.8 s. One text node, masked in the draw phase — no per-letter layers.
  */
 @Composable
-private fun DriftText(
+private fun ShimmerText(
     text: String,
     fontSize: TextUnit,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val clock by rememberInfiniteTransition(label = "drift").animateFloat(
+    val shift by rememberInfiniteTransition(label = "shimmer").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
-        label = "driftClock",
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)),
+        label = "shimmerShift",
     )
-    val blurOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        text.forEachIndexed { index, ch ->
-            if (ch == ' ') {
-                Spacer(Modifier.width((fontSize.value * 0.28f).dp))
-            } else {
-                Text(
-                    text = ch.toString(),
-                    color = color,
-                    fontFamily = CalSansFamily,
-                    fontSize = fontSize,
-                    modifier = Modifier.graphicsLayer {
-                        val phase = (clock - index * 0.18f / 2.6f + 1f) % 1f
-                        val k = 0.5f - 0.5f * cos(phase * 2f * PI.toFloat())
-                        alpha = 1f - 0.55f * k
-                        if (blurOk) {
-                            val r = 4.dp.toPx() * k
-                            renderEffect = if (r > 0.4f) BlurEffect(r, r, TileMode.Decal) else null
-                        }
-                    },
-                )
-            }
-        }
+    val style = TextStyle(color = color, fontFamily = CalSansFamily, fontSize = fontSize)
+    Box(modifier) {
+        Text(text, style = style)
+        Text(
+            text = text,
+            style = style.copy(color = Color.White),
+            modifier = Modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val w = size.width
+                    val band = w * 0.45f
+                    val x = -band + (w + band) * shift
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.5f to Color.Black,
+                            1f to Color.Transparent,
+                        ),
+                        topLeft = Offset(x, 0f),
+                        size = Size(band, size.height),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+        )
     }
 }
 
