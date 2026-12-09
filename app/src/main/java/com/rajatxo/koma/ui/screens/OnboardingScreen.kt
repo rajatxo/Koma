@@ -1655,7 +1655,7 @@ private fun SetupPage(
                 contentAlignment = Alignment.Center,
             ) {
                 ShimmerText(
-                    text = "Skip intro",
+                    text = ">>Skip intro>>",
                     fontSize = (unit.value * 0.052f).sp,
                     gradient = SkipGradient,
                     modifier = Modifier
