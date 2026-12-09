@@ -55,6 +55,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -158,6 +160,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -244,8 +247,9 @@ fun OnboardingScreen(
     // 0 sign-in, 1 questions, 2 good news, 3 apps, 4 how it works, 5 summary, 6 access, 7 seal, 8 preview end
     var page by remember { mutableStateOf(0) }
     var profile by remember { mutableStateOf<OnboardingProfile?>(null) }
-    // 1x unless the person picks another tempo in the top-right chip.
+    // 1x unless the person picks another tempo in the back capsule.
     var speed by rememberSaveable { mutableStateOf(1f) }
+    var speedOpen by rememberSaveable { mutableStateOf(false) }
     // The skip-intro path goes straight to the hold page, so its permissions page shows everything at once.
     var skipped by remember { mutableStateOf(false) }
     // Identifies this run of the app. A restored step from an earlier run (or an older
@@ -269,12 +273,34 @@ fun OnboardingScreen(
         ?.firstOrNull { it.pkg !in removed.value }
 
     // The tempo rides in the back capsule on every reveal page, and nowhere else.
-    val speedControl = remember(speed) { SpeedControl(speed) { speed = it } }
+    val speedControl = remember(speed, speedOpen) {
+        SpeedControl(speed, speedOpen, { speed = it }, { speedOpen = it })
+    }
+    LaunchedEffect(page) { speedOpen = false }
     CompositionLocalProvider(
         LocalRevealSpeed provides speed,
         LocalSpeedControl provides if (page in 1..6 && page != 5) speedControl else null,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Expanded tempo menu: a tap on anything that doesn't consume it folds it away.
+        // Watching the final pass means real buttons (Continue, Skip, the options)
+        // consume their taps first, so only incidental taps close the menu.
+        val dismiss = if (speedOpen) {
+            Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var consumed = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        consumed = consumed || event.changes.any { it.isConsumed }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                    if (!consumed) speedOpen = false
+                }
+            }
+        } else {
+            Modifier
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().then(dismiss)) {
             Crossfade(targetState = page, animationSpec = tween(400), label = "onboardingPage") { current ->
                 saved.SaveableStateProvider(current) {
                     val p = profile
@@ -424,8 +450,13 @@ private val IntroDim = Color(0xFF8A8A8A)
 private val IntroButton = Color(0xFF1E1E1E)
 private val IntroError = Color(0xFFE5736B)
 
-/** Current reveal tempo, or null on pages that don't offer it; read by [BackArrow]. */
-private class SpeedControl(val speed: Float, val set: (Float) -> Unit)
+/** Current reveal tempo and whether its menu is open, or null where it isn't offered. */
+private class SpeedControl(
+    val speed: Float,
+    val open: Boolean,
+    val set: (Float) -> Unit,
+    val setOpen: (Boolean) -> Unit,
+)
 private val LocalSpeedControl = compositionLocalOf<SpeedControl?> { null }
 
 /** OAuth *Web application* client ID from Google Cloud Console (not the Android one). */
@@ -493,10 +524,10 @@ private fun BackArrow(
     onClick: () -> Unit,
 ) {
     val size = width * 0.12f
-    // Same thickness as the old circle; on tempo pages it grows rightwards into the
-    // back + speed capsule, with the tempo choices unfolding from the same pill.
+    val label = width.value * 0.055f // icon and speed labels share this size
+    // Same thickness as the old circle; on tempo pages it grows rightwards into a
+    // two-half back + speed capsule, with equal-width tempo choices unfolding.
     val control = LocalSpeedControl.current
-    var speedOpen by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = modifier
             .offset(x = width * 0.055f, y = height * 0.087f - size / 2)
@@ -509,59 +540,72 @@ private fun BackArrow(
     ) {
         Box(
             modifier = Modifier
+                .width(size)
                 .fillMaxHeight()
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = size * 0.36f),
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
                 tint = Color.White,
-                modifier = Modifier.size(width * 0.058f),
+                modifier = Modifier.size(label.dp),
             )
         }
         if (control != null) {
-            Box(
-                Modifier
-                    .height(size * 0.5f)
-                    .width(1.dp)
-                    .background(Color.White.copy(alpha = 0.18f)),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .clickable(role = Role.Button) { speedOpen = !speedOpen }
-                    .padding(horizontal = size * 0.28f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (speedOpen) {
-                    listOf(0.5f, 1f, 1.5f, 2f).forEach { option ->
+            CapsuleDivider(size)
+            if (control.open) {
+                listOf(0.5f, 1f, 1.5f, 2f).forEachIndexed { index, option ->
+                    if (index > 0) CapsuleDivider(size)
+                    Box(
+                        modifier = Modifier
+                            .width(size * 1.15f)
+                            .fillMaxHeight()
+                            .clickable(role = Role.Button) {
+                                control.set(option)
+                                control.setOpen(false)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
                             text = speedLabel(option),
-                            color = if (option == control.speed) AccentGradient.first() else IntroDim,
+                            color = if (option == control.speed) AccentGradient.first() else Color.White,
                             fontFamily = CalSansFamily,
-                            fontSize = (width.value * 0.034f).sp,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) {
-                                    control.set(option)
-                                    speedOpen = false
-                                }
-                                .padding(horizontal = size * 0.14f, vertical = size * 0.08f),
+                            fontSize = label.sp,
+                            maxLines = 1,
                         )
                     }
-                } else {
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .width(size)
+                        .fillMaxHeight()
+                        .clickable(role = Role.Button) { control.setOpen(true) },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         text = speedLabel(control.speed),
                         color = Color.White,
                         fontFamily = CalSansFamily,
-                        fontSize = (width.value * 0.034f).sp,
+                        fontSize = label.sp,
+                        maxLines = 1,
                     )
                 }
             }
         }
     }
+}
+
+/** Thin vertical rule between capsule halves and between tempo choices. */
+@Composable
+private fun CapsuleDivider(size: Dp) {
+    Box(
+        Modifier
+            .width(1.dp)
+            .height(size * 0.55f)
+            .background(Color.White.copy(alpha = 0.22f)),
+    )
 }
 
 /**
@@ -951,6 +995,8 @@ private const val WIDGET_GAP_RATIO = 0.65f
 // ── Palette ─────────────────────────────────────────────────────────────────
 // One accent gradient, soft lime → pale aqua. Answers, the reel and the bar all use it.
 private val AccentGradient = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
+/** Only the skip-intro shimmer, per the owner's pick: pale blue → violet. */
+private val SkipGradient = listOf(Color(0xFFA9CBFF), Color(0xFFB39AFF))
 
 private val GOALS = listOf(
     "Deeper focus",
@@ -1580,7 +1626,7 @@ private fun SetupPage(
                 ShimmerText(
                     text = "Skip intro",
                     fontSize = (unit.value * 0.052f).sp,
-                    gradient = AccentGradient,
+                    gradient = SkipGradient,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(role = Role.Button) {

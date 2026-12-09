@@ -74,12 +74,12 @@ data class HoldColors(
 ) {
     companion object {
         val Start = HoldColors(
-            glow = Color(0xFFF2FFC4),
-            bodyA = Color(0xFFD4FF9C),
-            bodyB = Color(0xFF9EF9FF),
+            glow = Color(0xFFD4FF9C),
+            bodyA = Color(0xFF9EF9FF),
+            bodyB = Color(0xFFB8A6FF),
             baseMix = 0.5f,
             vignette = Color(0xFF0C0E10),
-            onFill = Color(0xFF102414),
+            onFill = Color(0xFF0F2412),
             surface = Color(0xFF1C1C1E),
             onSurface = Color.White,
             finishBg = Color.White,
