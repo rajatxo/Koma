@@ -1427,7 +1427,7 @@ private fun SetupPage(
         if (inFinale) {
             val hours = usage?.dailyHours?.takeIf { it > 0.25f } ?: screenOption?.hours ?: 4.5f
             val days = (hours * 365f / 24f).roundToInt().coerceAtLeast(1)
-            val years = (hours / WAKING_HOURS * (LIFESPAN - age).coerceAtLeast(1))
+            val years = (hours / WAKING_HOURS * (LIFESPAN - ASSUMED_AGE).coerceAtLeast(1))
                 .roundToInt()
                 .coerceAtLeast(1)
             SetupFinale(
