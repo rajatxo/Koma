@@ -45,7 +45,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -1727,7 +1726,8 @@ private fun Beat(
     anchorKey: String? = null,
     anchors: MutableMap<String, LayoutCoordinates>? = null,
 ) {
-    val holdMs = remember(text, delayMillis) { delayMillis + revealMs(text, LocalRevealSpeed.current) + 1100 }
+    val speed = LocalRevealSpeed.current.coerceIn(0.25f, 4f)
+    val holdMs = delayMillis + (revealMs(text) / speed).toInt() + 1100
     val dimAfter = dimAfterMillis ?: if (settle) holdMs else null
     var timedOut by remember { mutableStateOf(false) }
     LaunchedEffect(text) {
@@ -2987,10 +2987,7 @@ private fun BouncingChevron(
     val bounce by rememberInfiniteTransition(label = "chevronBounce").animateFloat(
         initialValue = 0.8f,
         targetValue = 1.25f,
-        animationSpec = infiniteRepeatable(
-            spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioHighBouncy),
-            RepeatMode.Restart,
-        ),
+        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Restart),
         label = "chevronBounce",
     )
     Box(
