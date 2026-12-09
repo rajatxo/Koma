@@ -45,6 +45,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -102,6 +103,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
@@ -1654,11 +1656,10 @@ private fun SetupPage(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                ShimmerText(
-                    text = ">>Skip intro>>",
-                    fontSize = (unit.value * 0.052f).sp,
-                    gradient = SkipGradient,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clip(CircleShape)
                         .clickable(role = Role.Button) {
                             view.buzz(Haptic.Tick)
@@ -1674,7 +1675,15 @@ private fun SetupPage(
                             )
                         }
                         .padding(horizontal = unit * 0.05f, vertical = unit * 0.035f),
-                )
+                ) {
+                    ShimmerText(
+                        text = "Skip intro",
+                        fontSize = (unit.value * 0.052f).sp,
+                        gradient = SkipGradient,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BouncingChevrons(size = unit * 0.045f)
+                }
             }
         }
 
@@ -1718,10 +1727,10 @@ private fun Beat(
     anchorKey: String? = null,
     anchors: MutableMap<String, LayoutCoordinates>? = null,
 ) {
-    val dimAfter = dimAfterMillis
-        ?: if (settle) delayMillis + revealMs(text, LocalRevealSpeed.current) + 1100 else null
+    val holdMs = remember(text, delayMillis) { delayMillis + revealMs(text, LocalRevealSpeed.current) + 1100 }
+    val dimAfter = dimAfterMillis ?: if (settle) holdMs else null
     var timedOut by remember { mutableStateOf(false) }
-    LaunchedEffect(dimAfter) {
+    LaunchedEffect(text) {
         if (dimAfter != null) {
             delay(dimAfter.toLong())
             timedOut = true
@@ -2952,6 +2961,65 @@ private fun ShimmerText(
                 )
             },
     )
+}
+
+/** Two chevrons bouncing with a sliding sheen — the "skip" motion, as asked for. */
+@Composable
+private fun BouncingChevrons(size: Dp, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        BouncingChevron(sz = size, startDelayMs = 0, modifier = Modifier)
+        BouncingChevron(sz = size, startDelayMs = 180, modifier = Modifier)
+    }
+}
+
+@Composable
+private fun BouncingChevron(
+    sz: Dp,
+    startDelayMs: Int = 0,
+    modifier: Modifier = Modifier,
+) {
+    val shift by rememberInfiniteTransition(label = "chevronShine").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart),
+        label = "chevronShineShift",
+    )
+    val bounce by rememberInfiniteTransition(label = "chevronBounce").animateFloat(
+        initialValue = 0.8f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioHighBouncy),
+            RepeatMode.Restart,
+        ),
+        label = "chevronBounce",
+    )
+    Box(
+        modifier = modifier
+            .size(sz)
+            .graphicsLayer { scaleX = bounce; scaleY = bounce }
+            .drawWithContent {
+                drawContent()
+                val band = size.height * 1.15f
+                val x = -band + (size.width + band * 2f) * shift
+                drawRect(
+                    brush = Brush.linearGradient(
+                        0f to Color.Transparent,
+                        0.5f to Color.White.copy(alpha = 0.85f),
+                        1f to Color.Transparent,
+                        start = Offset(x, 0f),
+                        end = Offset(x + band, size.height * 0.6f),
+                    ),
+                    blendMode = BlendMode.SrcAtop,
+                )
+            },
+    ) {
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(sz * 0.5f),
+        )
+    }
 }
 
 // ── Shared page frame with back arrow ───────────────────────────────────────

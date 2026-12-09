@@ -248,7 +248,7 @@ internal fun RevealText(
     var settled by remember(annotated) { mutableStateOf(false) }
     val blurLayer = rememberGraphicsLayer()
 
-    LaunchedEffect(geo, start, instant, stagger) {
+    LaunchedEffect(annotated, start, instant) {
         if (instant || !start || geo == null) return@LaunchedEffect
         if (delayMillis > 0 && anim.value == 0f) delay(delayMillis.toLong())
         val ms = (geo.total * stagger * (1f - anim.value)).toInt().coerceAtLeast(1)
