@@ -2391,10 +2391,21 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
     BackHandler { if (explain) explain = false else onBack() }
 
     val title = "Almost there…"
-    val body = "To step in when a distracting app\nopens, and to keep running\n" +
-        "smoothly, Koma needs a little\naccess from you."
+    // One line of copy per permission, so each page explains its own ask.
+    val body = if (combined) {
+        "To step in when a distracting app\nopens, and to keep running\n" +
+            "smoothly, Koma needs a little\naccess from you."
+    } else when (step) {
+        0 -> "So Koma can lay its pause\nscreen over the app you\njust opened."
+        1 -> "So Koma can see which app\ncomes to the front, and pause\nit right then."
+        else -> "So Android lets Koma keep\nwatching in the background\ninstead of stopping it."
+    }
+    // Arriving from the hold, the continue waits for the copy to land.
+    var pillReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(revealMs(title, speed) + revealMs(body, speed) + 900L)
+        delay(revealMs(title, speed) + revealMs(body, speed) + 350L)
+        pillReady = true
+        delay(550L)
         ready = true
     }
     fun askNotify() {
@@ -2433,15 +2444,18 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(height * if (combined) 0.13f else 0.17f))
-            RevealText(title, fontSize = (unit.value * T_ASK).sp, delayMillis = 300)
-            Spacer(Modifier.height(unit * 0.035f))
-            RevealText(
-                text = body,
-                fontSize = (unit.value * 0.065f).sp,
-                lineHeight = (unit.value * 0.09f).sp,
-                delayMillis = 300 + revealMs(title, speed),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Re-keys with the step, so both lines re-reveal on every permission page.
+            key(step) {
+                RevealText(title, fontSize = (unit.value * T_ASK).sp, delayMillis = 300)
+                Spacer(Modifier.height(unit * 0.035f))
+                RevealText(
+                    text = body,
+                    fontSize = (unit.value * 0.065f).sp,
+                    lineHeight = (unit.value * 0.09f).sp,
+                    delayMillis = 300 + revealMs(title, speed),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.height(height * if (combined) 0.04f else 0.075f))
 
             BlurInOut(visible = ready, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
@@ -2511,7 +2525,12 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
                 .padding(bottom = bottom + height * 0.02f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            NextPill(unit, onClick = { next() })
+            AnimatedVisibility(
+                visible = pillReady,
+                enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 3 },
+            ) {
+                NextPill(unit, onClick = { next() })
+            }
         }
 
         BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
