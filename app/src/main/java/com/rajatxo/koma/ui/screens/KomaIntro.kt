@@ -78,8 +78,8 @@ private val Dim = Color(0xFF8A8A8A)
 private val PillBg = Color(0xFF1E1E1E)
 private val Err = Color(0xFFE5736B)
 
-private const val HOLD_MS = 850L           // splash holds still, then the mark flies up
-private const val REVEAL_MS = 650          // the mark racks into focus before anything moves
+private const val HOLD_MS = 650L           // splash holds still, then the mark flies up
+private const val REVEAL_MS = 450          // the mark racks into focus before anything moves
 
 // Vertical layout: every y is MID * height + k * width.
 private const val MID = 0.486f
@@ -144,8 +144,8 @@ fun KomaIntro(
                 go = true
                 launch { flight.animateTo(1f, tween(FLIGHT_MS, easing = LinearEasing)) }
                 snapshotFlow { flight.value }.first { it >= SCENE_AT }
-                tagline = true; delay(1000)
-                question = true; delay(1100)
+                tagline = true; delay(700)
+                question = true; delay(800)
                 answers = true
             }
 
@@ -338,7 +338,7 @@ private fun outBack(x: Float, c: Float = 1.3f): Float { val k = x - 1f; return 1
 
 // VARIANT C — FOCUS PULL: each comma arcs out toward the "camera" (bigger, soft, one slow turn) and
 // racks back into sharp focus as it locks in. Protect-your-focus, literally. Blur needs API 31+ (else it just flies).
-private const val FLIGHT_MS = 1150
+private const val FLIGHT_MS = 900
 private const val SCENE_AT = 0.72f
 private const val PAD = 0.35f                         // spare room round each layer so the blur isn't clipped
 private val DELAY = floatArrayOf(0f, 0.09f, 0.18f)

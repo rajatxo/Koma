@@ -816,21 +816,20 @@ data class OnboardingProfile(
 
 private const val STEP_NAME = 0
 private const val STEP_GOAL = 1
-private const val STEP_AGE = 2
-private const val STEP_ROLE = 3
-private const val STEP_SCREEN = 4
-private const val STEP_REVIEW = 5
-private const val STEP_FINALE = 6
+private const val STEP_ROLE = 2
+private const val STEP_SCREEN = 3
+private const val STEP_REVIEW = 4
+private const val STEP_FINALE = 5
 
-private const val MIN_AGE = 10
-private const val MAX_AGE = 99
+/** No age page any more: the lifetime estimate assumes this. */
+private const val ASSUMED_AGE = 25
 private const val LIFESPAN = 80
 private const val WAKING_HOURS = 16f
 
 // ── Pacing — tune the whole page's tempo from here ──
 /** Pause after a sentence finishes, before the next one starts. */
-private const val PAUSE_SHORT = 900
-private const val PAUSE_LONG = 1300
+private const val PAUSE_SHORT = 600
+private const val PAUSE_LONG = 900
 /** How dim a line is while it is carried at the top of the next page. */
 private const val CARRY_LEVEL = 0.38f
 
@@ -973,9 +972,9 @@ private fun Modifier.anchor(
  * old lines drift up and fade, the answer reveals in place, then scrolls up to
  * become that dimmed line while the next question reveals underneath it.
  *
- *   name → goal → age → what fills your days → screen time
- *        → "putting your answers together" bar
- *        → finale: an opener, a day count, and a years counter that rolls like a reel.
+ *   name → goal → what fills your days → screen time
+ *        → "putting your answers together" bar → opener
+ *        → finale: a day count and a years counter that rolls like a reel.
  *
  * The back arrow is on every page. The finale hands the answers to [onFinished].
  */
@@ -988,7 +987,6 @@ private fun SetupPage(
     var step by rememberSaveable { mutableStateOf(STEP_NAME) }
     var name by rememberSaveable { mutableStateOf("") }
     var goal by rememberSaveable { mutableStateOf("") }
-    var age by rememberSaveable { mutableStateOf(25) }
     var role by rememberSaveable { mutableStateOf("") }
     var screenIndex by rememberSaveable { mutableStateOf(-1) }
 
@@ -1033,7 +1031,7 @@ private fun SetupPage(
         focus.clearFocus()
         save()
         scope.launch {
-            delay(380)
+            delay(300)
             step += 1
             locked = false
         }
@@ -1046,19 +1044,14 @@ private fun SetupPage(
     val intro = "I'll ask a few easy questions first. Don't worry about getting them " +
         "perfect, I'll set things up based on your answers."
     val goalAsk = "Where do you want to\nput your energy?"
-    val ageAsk = "How old are you?"
     val roleAsk = "What fills most of\nyour days?"
     val screenAsk = "On a normal day, how long\nare you on your phone?\nA guess is fine."
     val reviewAsk = "Putting your answers\ntogether…"
-    val reviewClosing = usage?.let {
-        "You guessed ${screenOption?.label.orEmpty()}.\nYour phone shows about\n" +
-            "${clockText(it.dailyHours)} a day, mostly\non ${it.apps.firstOrNull()?.label ?: "your apps"}."
-    } ?: "Thanks, $cleanName.\nI know where to start."
-    val closingNow by rememberUpdatedState(reviewClosing)
+    val opener = "Two things to show you.\nA hard one first,\nthen a hopeful one."
 
     // ── Timeline (ms after each page appears) ──
-    val carryStart = 700                       // the answer reveals while the page scrolls up
-    val t0Lead = 800
+    val carryStart = 550                       // the answer reveals while the page scrolls up
+    val t0Lead = 600
     val t0Ask = t0Lead + revealMs(nameLead) + PAUSE_SHORT
     val t0Widget = t0Ask + revealMs(nameAsk) + 500
 
@@ -1067,16 +1060,12 @@ private fun SetupPage(
     val t1Widget = t1Ask + revealMs(goalAsk) + 500
 
     val t2Ask = carryStart + revealMs(goal) + PAUSE_SHORT
-    val t2Widget = t2Ask + revealMs(ageAsk) + 500
+    val t2Widget = t2Ask + revealMs(roleAsk) + 500
 
-    val t3Ask = carryStart + revealMs("$age") + PAUSE_SHORT
-    val t3Widget = t3Ask + revealMs(roleAsk) + 500
+    val t3Ask = carryStart + revealMs(role) + PAUSE_SHORT
+    val t3Widget = t3Ask + revealMs(screenAsk) + 500
 
-    val t4Ask = carryStart + revealMs(role) + PAUSE_SHORT
-    val t4Widget = t4Ask + revealMs(screenAsk) + 500
-
-    val t5Ask = carryStart + revealMs(screenOption?.label.orEmpty()) + PAUSE_SHORT
-    val t5Bar = t5Ask + revealMs(reviewAsk) + 700
+    val t4Ask = carryStart + revealMs(screenOption?.label.orEmpty()) + PAUSE_SHORT
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1112,8 +1101,7 @@ private fun SetupPage(
                 if (viewport != null && viewport.isAttached && end != null && end.isAttached) {
                     val key = when (step) {
                         STEP_GOAL -> "a0"
-                        STEP_AGE -> "a1"
-                        STEP_ROLE -> "p2"
+                        STEP_ROLE -> "a1"
                         STEP_SCREEN -> "a3"
                         STEP_REVIEW -> "a4"
                         else -> null
@@ -1148,11 +1136,11 @@ private fun SetupPage(
         LaunchedEffect(step, usageSettled) {
             if (step == STEP_REVIEW && usageSettled) {
                 usage = withContext(Dispatchers.IO) { loadUsage(context) }
-                delay(revealMs(reviewAsk) + 700L)
-                progress.animateTo(1f, tween(3600, easing = FastOutSlowInEasing))
-                delay(300)
+                delay(revealMs(reviewAsk) + 400L)
+                progress.animateTo(1f, tween(2400, easing = FastOutSlowInEasing))
+                delay(250)
                 reviewDone = true
-                delay(revealMs(closingNow) + 1400L)
+                delay(revealMs(opener) + 900L)
                 step = STEP_FINALE
             } else if (step < STEP_REVIEW) {
                 reviewDone = false
@@ -1282,43 +1270,7 @@ private fun SetupPage(
                 }
             }
 
-            // ── Page 3 · age ──
-            if (step >= STEP_AGE) {
-                Beat(
-                    text = ageAsk,
-                    unit = unit,
-                    step = step,
-                    ownStep = STEP_AGE,
-                    lastStep = STEP_ROLE, // short enough to ride along onto the next page too
-                    sizeFactor = T_ASK,
-                    delayMillis = t2Ask,
-                    instant = firstStep > STEP_AGE,
-                    anchorKey = "p2",
-                    anchors = anchors,
-                    modifier = Modifier.padding(top = gap),
-                )
-                StepSlot(
-                    index = STEP_AGE,
-                    step = step,
-                    answer = "$age",
-                    unit = unit,
-                    gap = gap,
-                    answerDelay = carryStart,
-                    widgetDelay = t2Widget,
-                    anchorKey = null,
-                    anchors = anchors,
-                    instant = firstStep > STEP_AGE + 1,
-                ) {
-                    AgeEntry(
-                        age = age,
-                        onAge = { age = it },
-                        unit = unit,
-                        onDone = { choose(Haptic.Strong) { } },
-                    )
-                }
-            }
-
-            // ── Page 4 · what fills your days ──
+            // ── Page 3 · what fills your days ──
             if (step >= STEP_ROLE) {
                 Beat(
                     text = roleAsk,
@@ -1327,7 +1279,7 @@ private fun SetupPage(
                     ownStep = STEP_ROLE,
                     lastStep = STEP_ROLE,
                     sizeFactor = T_ASK,
-                    delayMillis = t3Ask,
+                    delayMillis = t2Ask,
                     instant = firstStep > STEP_ROLE,
                     modifier = Modifier.padding(top = gap),
                 )
@@ -1338,7 +1290,7 @@ private fun SetupPage(
                     unit = unit,
                     gap = gap,
                     answerDelay = carryStart,
-                    widgetDelay = t3Widget,
+                    widgetDelay = t2Widget,
                     anchorKey = "a3",
                     anchors = anchors,
                     instant = firstStep > STEP_ROLE + 1,
@@ -1352,7 +1304,7 @@ private fun SetupPage(
                 }
             }
 
-            // ── Page 5 · screen time ──
+            // ── Page 4 · screen time ──
             if (step >= STEP_SCREEN) {
                 Beat(
                     text = screenAsk,
@@ -1361,7 +1313,7 @@ private fun SetupPage(
                     ownStep = STEP_SCREEN,
                     lastStep = STEP_SCREEN,
                     sizeFactor = T_ASK,
-                    delayMillis = t4Ask,
+                    delayMillis = t3Ask,
                     instant = firstStep > STEP_SCREEN,
                     modifier = Modifier.padding(top = gap),
                 )
@@ -1372,7 +1324,7 @@ private fun SetupPage(
                     unit = unit,
                     gap = gap,
                     answerDelay = carryStart,
-                    widgetDelay = t4Widget,
+                    widgetDelay = t3Widget,
                     anchorKey = "a4",
                     anchors = anchors,
                     instant = firstStep > STEP_SCREEN + 1,
@@ -1388,9 +1340,9 @@ private fun SetupPage(
                 }
             }
 
-            // ── Page 6 · review ──
+            // ── Page 5 · review ──
             if (step >= STEP_REVIEW && !usageSettled) {
-                BlurInOut(visible = true, delayMillis = t5Ask, keepComposed = false, modifier = Modifier.padding(top = gap)) {
+                BlurInOut(visible = true, delayMillis = t4Ask, keepComposed = false, modifier = Modifier.padding(top = gap)) {
                     UsageGate(unit) {
                         onUsageGranted()
                         usageSettled = true
@@ -1414,17 +1366,20 @@ private fun SetupPage(
                         .padding(top = gap),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    BlurInOut(
-                        visible = !reviewDone,
-                        delayMillis = revealMs(reviewAsk),
-                        keepComposed = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        ReviewBar(progress = { progress.value }, unit = unit)
+                    // Removed the moment the bar fills: no cross-fade, so no text on top of it.
+                    if (!reviewDone) {
+                        BlurInOut(
+                            visible = true,
+                            delayMillis = revealMs(reviewAsk),
+                            keepComposed = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ReviewBar(progress = { progress.value }, unit = unit)
+                        }
                     }
                     if (reviewDone) {
                         Beat(
-                            text = reviewClosing,
+                            text = opener,
                             unit = unit,
                             step = step,
                             ownStep = STEP_REVIEW,
@@ -1487,7 +1442,7 @@ private fun SetupPage(
                         OnboardingProfile(
                             name = cleanName,
                             goal = goal,
-                            age = age,
+                            age = ASSUMED_AGE,
                             role = role,
                             screenTimeLabel = screenOption?.label.orEmpty(),
                             screenTimeHours = hours,
@@ -1676,104 +1631,6 @@ private fun NameEntry(
     }
 }
 
-@Composable
-private fun AgeEntry(
-    age: Int,
-    onAge: (Int) -> Unit,
-    unit: Dp,
-    onDone: () -> Unit,
-) {
-    val currentAge by rememberUpdatedState(age)
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            StepperButton(symbol = "−", unit = unit) {
-                val next = currentAge - 1
-                if (next < MIN_AGE) false else { onAge(next); true }
-            }
-            Text(
-                text = "$age",
-                color = Color.White,
-                fontSize = (unit.value * 0.125f).sp,
-                fontFamily = CalSansFamily,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(unit * 0.34f),
-            )
-            StepperButton(symbol = "+", unit = unit) {
-                val next = currentAge + 1
-                if (next > MAX_AGE) false else { onAge(next); true }
-            }
-        }
-        Spacer(Modifier.height(unit * 0.05f))
-        AuthPill(
-            label = "Continue",
-            width = unit,
-            primary = true,
-            enabled = true,
-            loading = false,
-            dimmed = false,
-            onClick = onDone,
-            heightFactor = 0.14f,
-            fontFactor = 0.046f,
-        )
-    }
-}
-
-/**
- * Round − / + button. Tap to step; hold to keep stepping. [onStep] returns false
- * when the limit is reached. Haptics: a light tap on press, a barely-there tick
- * while repeating, a firm buzz when the limit stops it.
- */
-@Composable
-private fun StepperButton(
-    symbol: String,
-    unit: Dp,
-    onStep: () -> Boolean,
-) {
-    val scope = rememberCoroutineScope()
-    val view = LocalView.current
-    val latestStep by rememberUpdatedState(onStep)
-    Box(
-        modifier = Modifier
-            .size(unit * 0.15f)
-            .clip(CircleShape)
-            .background(IntroButton)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        if (latestStep()) view.buzz(Haptic.Soft) else view.buzz(Haptic.Strong)
-                        val repeat = scope.launch {
-                            delay(420)
-                            while (true) {
-                                if (!latestStep()) {
-                                    view.buzz(Haptic.Strong)
-                                    break
-                                }
-                                view.rollTick(0.3f)
-                                delay(75)
-                            }
-                        }
-                        tryAwaitRelease()
-                        repeat.cancel()
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = symbol,
-            color = Color.White,
-            fontFamily = CalSansFamily,
-            fontSize = (unit.value * 0.085f).sp,
-            fontWeight = FontWeight.Medium,
-        )
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipGroup(
@@ -1908,17 +1765,14 @@ private fun SetupFinale(
     height: Dp,
     onContinue: () -> Unit,
 ) {
-    val opener = "Two things to show you.\nA hard one first,\nthen a hopeful one."
     val hard = "The hard part: at this pace you'll spend about $days full days on your phone this year."
     val leadIn = "Over a lifetime, that adds up to roughly"
     val closing = "of your waking hours, spent looking at a screen. Not a verdict, just the math."
 
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        delay(500)
-        phase = 1                                   // centred opener
-        delay(revealMs(opener) + 1100L)
-        phase = 2                                   // opener leaves, day count reveals
+        delay(300)
+        phase = 2                                   // day count reveals
         delay(revealMs(hard) + 900L)
         phase = 3                                   // lead-in to the counter
         delay(revealMs(leadIn) + 450L)
@@ -1936,23 +1790,6 @@ private fun SetupFinale(
     val gap = height * BEAT_GAP
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Opener, dead centre.
-        AnimatedVisibility(
-            visible = phase == 1,
-            enter = EnterTransition.None,
-            exit = fadeOut(tween(600)),
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = width * 0.1f),
-        ) {
-            RevealText(
-                text = opener,
-                fontSize = (unit.value * T_ASK).sp,
-                lineHeight = (unit.value * T_ASK * LINE_HEIGHT).sp,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2168,16 +2005,15 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
         delay(revealMs(headline) + 300L)
         phase = 3
         view.buzz(Haptic.Soft)
-        delay(2500)
-        phase = 4
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
         val unit = minOf(maxWidth, maxHeight * 0.46f)
         val height = maxHeight
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val dock = bottom + height * 0.16f
 
+        // The dock is measured, not laid over the list: on a short screen the benefits
+        // scroll inside what is left, so nothing can ever overlap the button.
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2229,36 +2065,27 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
                     "Small wins that stay",
                     "Koma starts with the apps you picked and adjusts as the weeks go by.",
                 )
-                Spacer(Modifier.height(dock))
+                Spacer(Modifier.height(height * 0.02f))
             }
-        }
 
-        BottomFade(dock)
-
-        BlurInOut(
-            visible = phase >= 4, keepComposed = false,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal = unit * 0.065f).padding(bottom = bottom + height * 0.02f),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "Estimates, if you cut screen time by 30%.\nShall we shake on it?",
-                    color = IntroDim,
-                    fontFamily = CalSansFamily,
-                    fontSize = (unit.value * 0.037f).sp,
-                    lineHeight = (unit.value * 0.055f).sp,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(unit * 0.055f))
-                HoldButton(
-                    modifier = Modifier.fillMaxWidth().height(unit * 0.14f),
-                    fontSize = (unit.value * 0.044f).sp,
-                    onComplete = {
-                        view.buzz(Haptic.Strong)
-                        onNext()
-                    },
-                )
-            }
+            Text(
+                text = "Estimates, if you cut screen time by 30%.\nShall we shake on it?",
+                color = IntroDim,
+                fontFamily = CalSansFamily,
+                fontSize = (unit.value * 0.037f).sp,
+                lineHeight = (unit.value * 0.055f).sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(unit * 0.045f))
+            HoldButton(
+                modifier = Modifier.fillMaxWidth().height(unit * 0.14f),
+                fontSize = (unit.value * 0.044f).sp,
+                onComplete = {
+                    view.buzz(Haptic.Strong)
+                    onNext()
+                },
+            )
+            Spacer(Modifier.height(bottom + height * 0.02f))
         }
         BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = onBack)
     }
@@ -2874,40 +2701,42 @@ private fun yearsBack(p: OnboardingProfile): Int =
 @Composable
 private fun NewsPage(profile: OnboardingProfile, onBack: () -> Unit, onNext: () -> Unit) = Stage(onBack) { unit, height ->
     var phase by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { delay(300); phase = 1; delay(2200); phase = 2; delay(3800); phase = 3 }
+    LaunchedEffect(Unit) { delay(200); phase = 1; delay(1200); phase = 2; delay(2200); phase = 3 }
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val dock = nav + height * 0.15f
+    // The reel shrinks with the screen so the copy above and below always fits.
+    val reel = minOf(unit * 1.35f, height * 0.42f)
 
-    Box(Modifier.fillMaxSize()) {
+    // Measured, not laid over: the copy scrolls inside what the dock leaves.
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = unit * 0.08f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = unit * 0.08f),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(height * 0.15f))
+            Spacer(Modifier.height(height * 0.13f))
             RevealText("Now the bright side. With Koma\nyou could take back", fontSize = (unit.value * 0.056f).sp,
                 lineHeight = (unit.value * 0.073f).sp, start = phase >= 1)
-            Spacer(Modifier.height(height * 0.03f))
-            BlurInOut(visible = phase >= 2) { YearsRoller(yearsBack(profile), phase >= 2, unit * 1.35f) }
-            Spacer(Modifier.height(height * 0.03f))
+            Spacer(Modifier.height(height * 0.025f))
+            BlurInOut(visible = phase >= 2) { YearsRoller(yearsBack(profile), phase >= 2, reel) }
+            Spacer(Modifier.height(height * 0.025f))
             RevealText("of waking life from the scroll,\nand spend it on the things\nyou keep meaning to do.",
                 fontSize = (unit.value * 0.056f).sp, lineHeight = (unit.value * 0.073f).sp, start = phase >= 3)
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(dock))
+            Spacer(Modifier.height(height * 0.02f))
         }
 
-        BottomFade(dock)
-
         BlurInOut(
-            visible = phase >= 3, delayMillis = 1500, keepComposed = false,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal = unit * 0.08f).padding(bottom = nav + height * 0.02f),
+            visible = phase >= 3, delayMillis = 800, keepComposed = false,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Words("An estimate, assuming you trim screen time by 30%.", unit.value * 0.034f, IntroDim)
-                Spacer(Modifier.height(unit * 0.07f))
+                Spacer(Modifier.height(unit * 0.06f))
                 NextPill(unit, onClick = onNext)
             }
         }
+        Spacer(Modifier.height(nav + height * 0.02f))
     }
 }
 
