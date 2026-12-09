@@ -2400,12 +2400,9 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
         1 -> "So Koma can see which app\ncomes to the front, and pause\nit right then."
         else -> "So Android lets Koma keep\nwatching in the background\ninstead of stopping it."
     }
-    // Arriving from the hold, the continue waits for the copy to land.
-    var pillReady by remember { mutableStateOf(false) }
+    // Arriving from the hold, the card and the continue land as the copy finishes.
     LaunchedEffect(Unit) {
-        delay(revealMs(title, speed) + revealMs(body, speed) + 350L)
-        pillReady = true
-        delay(550L)
+        delay(300L + revealMs(title, speed) + revealMs(body, speed) - 250L)
         ready = true
     }
     fun askNotify() {
@@ -2526,7 +2523,7 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AnimatedVisibility(
-                visible = pillReady,
+                visible = ready,
                 enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 3 },
             ) {
                 NextPill(unit, onClick = { next() })
