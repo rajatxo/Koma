@@ -240,6 +240,10 @@ fun OnboardingScreen(
     // 0 sign-in, 1 questions, 2 good news, 3 apps, 4 how it works, 5 summary, 6 access, 7 seal, 8 preview end
     var page by remember { mutableStateOf(0) }
     var profile by remember { mutableStateOf<OnboardingProfile?>(null) }
+    // Identifies this run of the app. A restored step from an earlier run (or an older
+    // build with different step numbers) then starts the questions again instead of
+    // dropping the person on a page they never reached.
+    val session = remember { SystemClock.elapsedRealtimeNanos() }
     val removed = remember { mutableStateOf(listOf<String>()) }
     val context = LocalContext.current
     val saved = rememberSaveableStateHolder()
@@ -262,6 +266,7 @@ fun OnboardingScreen(
             when {
                 current == 0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { page = 1 })
                 current == 1 || p == null -> SetupPage(
+                    session = session,
                     onBack = { page = 0 },
                     onFinished = { profile = it; onProfile(it); page = 2 },
                     onUsageGranted = { usageTick++ },
@@ -280,10 +285,10 @@ fun OnboardingScreen(
                 current == 7 -> Box {
                     KomaSeal { if (PREVIEW_ONLY) page = 8 else onComplete() }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = { page = 5 })
+                        BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = { page = 6 })
                     }
                 }
-                else -> PreviewEnd(onBack = { page = 5 }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; removed.value = emptyList(); page = 0 })
+                else -> PreviewEnd(onBack = { page = 6 }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; removed.value = emptyList(); page = 0 })
             }
         }
     }
@@ -980,11 +985,21 @@ private fun Modifier.anchor(
  */
 @Composable
 private fun SetupPage(
+    session: Long,
     onBack: () -> Unit,
     onFinished: (OnboardingProfile) -> Unit,
     onUsageGranted: () -> Unit = {},
 ) {
     var step by rememberSaveable { mutableStateOf(STEP_NAME) }
+    var stepSession by rememberSaveable { mutableStateOf(0L) }
+    // A restored step belongs to an older run of the app: start over. In-session back
+    // navigation keeps [session] the same, so the conversation is not lost.
+    LaunchedEffect(session) {
+        if (stepSession != session) {
+            stepSession = session
+            step = STEP_NAME
+        }
+    }
     var name by rememberSaveable { mutableStateOf("") }
     var goal by rememberSaveable { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf("") }
@@ -1714,7 +1729,7 @@ private fun ReviewBar(progress: () -> Float, unit: Dp) {
     val shape = RoundedCornerShape(50)
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxWidth(0.94f)
             .height(unit * 0.022f)
             .clip(shape)
             .background(Color.White.copy(alpha = 0.1f)),

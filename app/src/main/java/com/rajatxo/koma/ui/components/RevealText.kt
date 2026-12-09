@@ -54,11 +54,11 @@ import kotlinx.coroutines.delay
  */
 
 /** How long one letter takes to go from a soft smear to sharp. */
-internal const val REVEAL_CHAR_MS = 260
+internal const val REVEAL_CHAR_MS = 220
 /** A sentence never takes longer than about this to reveal; long ones speed up to fit. */
-internal const val REVEAL_BUDGET_MS = 4300
-internal const val REVEAL_MIN_STAGGER = 28
-internal const val REVEAL_MAX_STAGGER = 48
+internal const val REVEAL_BUDGET_MS = 3400
+internal const val REVEAL_MIN_STAGGER = 24
+internal const val REVEAL_MAX_STAGGER = 36
 
 internal fun staggerFor(length: Int): Int =
     (REVEAL_BUDGET_MS / length.coerceAtLeast(1)).coerceIn(REVEAL_MIN_STAGGER, REVEAL_MAX_STAGGER)

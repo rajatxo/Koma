@@ -84,7 +84,7 @@ RevealText(
 | `highlight` / `highlightColor` | Recolour one phrase (a span, so it does not break a gradient elsewhere). |
 | `fontFamily` | Defaults to `LocalTextStyle.current.fontFamily`, i.e. the app's font. |
 | `maxBlur` | Softness of the smear. 5.dp by default, 10.dp for a big hero line. |
-| `charMs` | How long one letter takes to go from smear to sharp. 260 ms default. |
+| `charMs` | How long one letter takes to go from smear to sharp. 220 ms default. |
 | `staggerMs` | Gap between one letter and the next. Defaults to `staggerFor(length)`. |
 
 `revealMs(text)` returns how long a line takes, so callers can chain the next line

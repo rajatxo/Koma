@@ -1,12 +1,14 @@
 package com.rajatxo.koma.ui.components
 
 import android.content.Context
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -29,16 +31,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -100,9 +103,9 @@ data class HoldColors(
 fun HoldButton(
     modifier: Modifier = Modifier,
     fontSize: TextUnit,
-    idleLabel: String = "Hold to start",
+    idleLabel: String = "Hold to Commit",
     holdLabel: String = "Keep holding…",
-    doneLabel: String = "Done",
+    doneLabel: String = "Let's goo",
     colors: HoldColors = HoldColors.Start,
     holdMs: Int = 1700,
     onComplete: () -> Unit,
@@ -124,7 +127,9 @@ fun HoldButton(
     val heightScale by animateFloatAsState(if (pressed) 0.91f else 1f, tween(300, easing = SpringEase), label = "holdY")
     val rim by animateFloatAsState(if (pressed) 0.45f else 1f, tween(300), label = "holdRim")
     val done by animateFloatAsState(if (state == HoldState.Done) 1f else 0f, tween(420), label = "holdDone")
-    val holdOn by animateFloatAsState(if (pressed) 1f else 0f, tween(300), label = "holdLabel")
+    val holdOn by animateFloatAsState(
+        if (pressed) 1f else 0f, tween(360, easing = FastOutSlowInEasing), label = "holdLabel",
+    )
 
     Box(
         modifier
@@ -176,7 +181,7 @@ fun HoldButton(
             },
     ) {
         // White copy on the dark surface.
-        LabelSwap(idleLabel, holdLabel, holdOn, colors.onSurface, fontSize)
+        LabelSwap(idleLabel, holdLabel, { holdOn }, colors.onSurface, fontSize)
 
         // The lit part: mesh, vignette and a second copy of the label in the dark ink,
         // all cut by the travelling soft edge.
@@ -190,7 +195,7 @@ fun HoldButton(
                 },
         ) {
             Canvas(Modifier.fillMaxSize()) { drawMesh(seconds, colors) }
-            LabelSwap(idleLabel, holdLabel, holdOn, colors.onFill, fontSize)
+            LabelSwap(idleLabel, holdLabel, { holdOn }, colors.onFill, fontSize)
         }
 
         if (done > 0.001f) {
@@ -226,44 +231,54 @@ private val FillEase = Easing { k -> 0.55f * k + 0.45f * (k * k * (3f - 2f * k))
 private fun LabelSwap(
     idle: String,
     hold: String,
-    holdOn: Float,
+    swap: () -> Float,
     color: Color,
     fontSize: TextUnit,
 ) {
     val family = LocalTextStyle.current.fontFamily
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val idleOn = 1f - holdOn
+        // Each label carries its own blur inside the layer, so nothing recomposes per
+        // frame. The old one blurs away in the first half, the new one sharpens in the
+        // second: they are never both at full strength, so the swap reads as one move.
         Text(
             text = idle,
-            color = color.copy(alpha = idleOn),
+            color = color,
             fontSize = fontSize,
             fontWeight = FontWeight.Medium,
             fontFamily = family,
             textAlign = TextAlign.Center,
-            modifier = Modifier
-                .graphicsLayer {
-                    val s = 0.94f + 0.06f * idleOn
-                    scaleX = s
-                    scaleY = s
+            modifier = Modifier.graphicsLayer {
+                val k = smoothstep(0f, 0.55f, swap())
+                alpha = 1f - k
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val r = (6f * k).dp.toPx()
+                    renderEffect = if (k > 0.01f) BlurEffect(r, r, TileMode.Decal) else null
                 }
-                .blur(((1f - idleOn) * 7f).dp),
+            },
         )
         Text(
             text = hold,
-            color = color.copy(alpha = holdOn),
+            color = color,
             fontSize = fontSize,
             fontWeight = FontWeight.Medium,
             fontFamily = family,
             textAlign = TextAlign.Center,
-            modifier = Modifier
-                .graphicsLayer {
-                    val s = 0.94f + 0.06f * holdOn
-                    scaleX = s
-                    scaleY = s
+            modifier = Modifier.graphicsLayer {
+                val k = smoothstep(0.45f, 1f, swap())
+                alpha = k
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val r = (6f * (1f - k)).dp.toPx()
+                    renderEffect = if (k < 0.995f) BlurEffect(r, r, TileMode.Decal) else null
                 }
-                .blur(((1f - holdOn) * 7f).dp),
+            },
         )
     }
+}
+
+/** 0 below [edge0], 1 above [edge1], an S-curve in between. */
+private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 /**
