@@ -981,8 +981,16 @@ private const val WAKING_HOURS = 16f
 
 // ── Pacing — tune the whole page's tempo from here ──
 /** Pause after a sentence finishes, before the next one starts. */
-private const val PAUSE_SHORT = 600
-private const val PAUSE_LONG = 900
+private const val PAUSE_SHORT = 520
+private const val PAUSE_LONG = 780
+/** The quiet beat after an answer, before its widget slides in. */
+private const val PAUSE_WIDGET = 430
+
+/**
+ * A pause in ms at the current reveal tempo. The sentences speed up with the tempo
+ * capsule, so the gaps have to as well — otherwise 1.5x reads as 1.5x text, 1x pauses.
+ */
+private fun beat(ms: Int, speed: Float): Long = (ms / speed.coerceIn(0.25f, 4f)).toLong()
 /** How dim a line is while it is carried at the top of the next page. */
 private const val CARRY_LEVEL = 0.38f
 
@@ -1225,22 +1233,22 @@ private fun SetupPage(
 
     // ── Timeline (ms after each page appears) ──
     val speed = LocalRevealSpeed.current
-    val carryStart = 550                       // the answer reveals while the page scrolls up
-    val t0Lead = 600
-    val t0Ask = t0Lead + revealMs(nameLead, speed) + PAUSE_SHORT
-    val t0Widget = t0Ask + revealMs(nameAsk, speed) + 500
+    val carryStart = 470                       // the answer reveals while the page scrolls up
+    val t0Lead = 520
+    val t0Ask = t0Lead + revealMs(nameLead, speed) + beat(PAUSE_SHORT, speed)
+    val t0Widget = t0Ask + revealMs(nameAsk, speed) + beat(PAUSE_WIDGET, speed)
 
-    val t1Intro = carryStart + revealMs(nameMeet, speed) + PAUSE_SHORT
-    val t1Ask = t1Intro + revealMs(intro, speed) + PAUSE_LONG
-    val t1Widget = t1Ask + revealMs(goalAsk, speed) + 500
+    val t1Intro = carryStart + revealMs(nameMeet, speed) + beat(PAUSE_SHORT, speed)
+    val t1Ask = t1Intro + revealMs(intro, speed) + beat(PAUSE_LONG, speed)
+    val t1Widget = t1Ask + revealMs(goalAsk, speed) + beat(PAUSE_WIDGET, speed)
 
-    val t2Ask = carryStart + revealMs(goal, speed) + PAUSE_SHORT
-    val t2Widget = t2Ask + revealMs(roleAsk, speed) + 500
+    val t2Ask = carryStart + revealMs(goal, speed) + beat(PAUSE_SHORT, speed)
+    val t2Widget = t2Ask + revealMs(roleAsk, speed) + beat(PAUSE_WIDGET, speed)
 
-    val t3Ask = carryStart + revealMs(role, speed) + PAUSE_SHORT
-    val t3Widget = t3Ask + revealMs(screenAsk, speed) + 500
+    val t3Ask = carryStart + revealMs(role, speed) + beat(PAUSE_SHORT, speed)
+    val t3Widget = t3Ask + revealMs(screenAsk, speed) + beat(PAUSE_WIDGET, speed)
 
-    val t4Ask = carryStart + revealMs(screenOption?.label.orEmpty(), speed) + PAUSE_SHORT
+    val t4Ask = carryStart + revealMs(screenOption?.label.orEmpty(), speed) + beat(PAUSE_SHORT, speed)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1311,13 +1319,13 @@ private fun SetupPage(
         LaunchedEffect(step, usageSettled) {
             if (step == STEP_REVIEW && usageSettled) {
                 usage = withContext(Dispatchers.IO) { loadUsage(context) }
-                delay(revealMs(reviewAsk, speed) + 400L)
+                delay(revealMs(reviewAsk, speed) + beat(340, speed))
                 progress.animateTo(1f, tween(2400, easing = FastOutSlowInEasing))
-                delay(250)
+                delay(210)
                 reviewDone = true
-                delay(revealMs(closingNow, speed) + 900L)
+                delay(revealMs(closingNow, speed) + beat(760, speed))
                 closed = true
-                delay(revealMs(opener, speed) + 900L)
+                delay(revealMs(opener, speed) + beat(760, speed))
                 step = STEP_FINALE
             } else if (step < STEP_REVIEW) {
                 reviewDone = false
@@ -1724,7 +1732,8 @@ private fun Beat(
     anchors: MutableMap<String, LayoutCoordinates>? = null,
 ) {
     val dimAfter = dimAfterMillis
-        ?: if (settle) delayMillis + revealMs(text, LocalRevealSpeed.current) + 1100 else null
+        ?: if (settle) delayMillis + revealMs(text, LocalRevealSpeed.current) +
+            beat(900, LocalRevealSpeed.current) else null
     var timedOut by remember { mutableStateOf(false) }
     LaunchedEffect(dimAfter) {
         if (dimAfter != null) {
@@ -2004,15 +2013,15 @@ private fun SetupFinale(
     val speed = LocalRevealSpeed.current
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        delay(300)
+        delay(260)
         phase = 2                                   // day count reveals
-        delay(revealMs(hard, speed) + 900L)
+        delay(revealMs(hard, speed) + beat(760, speed))
         phase = 3                                   // lead-in to the counter
-        delay(revealMs(leadIn, speed) + 450L)
+        delay(revealMs(leadIn, speed) + beat(380, speed))
         phase = 4                                   // counter blurs in, then rolls
-        delay(ROLL_START_MS + ROLL_MS + 500L)
+        delay(ROLL_START_MS + ROLL_MS + beat(420, speed))
         phase = 5                                   // closing line
-        delay(revealMs(closing, speed) + 700L)
+        delay(revealMs(closing, speed) + beat(590, speed))
         phase = 6                                   // footnote + Continue
     }
 
@@ -2097,35 +2106,43 @@ private fun SetupFinale(
                 }
             }
 
-            BlurInOut(
-                visible = phase >= 6,
-                keepComposed = false,
-                modifier = Modifier.fillMaxWidth(),
+            // The button block grows in rather than landing at full height, so the centred
+            // lines above glide up with it instead of jumping in one frame.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(tween(750, easing = LinearOutSlowInEasing)),
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(top = height * 0.02f),
+                BlurInOut(
+                    visible = phase >= 6,
+                    keepComposed = false,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = "An estimate from your answers and usage, an $LIFESPAN-year lifespan and " +
-                            "${WAKING_HOURS.roundToInt()} waking hours a day.",
-                        color = IntroDim,
-                        fontFamily = CalSansFamily,
-                        fontSize = (unit.value * 0.03f).sp,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(unit * 0.04f))
-                    AuthPill(
-                        label = "Continue",
-                        width = unit,
-                        primary = true,
-                        enabled = true,
-                        loading = false,
-                        dimmed = false,
-                        onClick = onContinue,
-                        heightFactor = 0.14f,
-                        fontFactor = 0.044f,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(top = height * 0.02f),
+                    ) {
+                        Text(
+                            text = "An estimate from your answers and usage, an $LIFESPAN-year lifespan and " +
+                                "${WAKING_HOURS.roundToInt()} waking hours a day.",
+                            color = IntroDim,
+                            fontFamily = CalSansFamily,
+                            fontSize = (unit.value * 0.03f).sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(unit * 0.04f))
+                        AuthPill(
+                            label = "Continue",
+                            width = unit,
+                            primary = true,
+                            enabled = true,
+                            loading = false,
+                            dimmed = false,
+                            onClick = onContinue,
+                            heightFactor = 0.14f,
+                            fontFactor = 0.044f,
+                        )
+                    }
                 }
             }
         }
@@ -2234,9 +2251,9 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
     val speed = LocalRevealSpeed.current
     var phase by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        delay(400)
+        delay(340)
         phase = 2
-        delay(revealMs(headline, speed) + 300L)
+        delay(revealMs(headline, speed) + beat(260, speed))
         phase = 3
         view.buzz(Haptic.Soft)
     }
@@ -3307,15 +3324,15 @@ private fun KomaPhoneBlockedDemo(apps: List<AppUse>, focus: AppUse?, w: Dp) {
     val showBlocked by remember { derivedStateOf { open.value > 0.3f } }
 
     LaunchedEffect(focus?.pkg) {
-        delay(450)
+        delay(400)
         locked = true
         view.buzz(Haptic.Soft)
         if (focus == null) return@LaunchedEffect
-        delay(1250)
+        delay(1080)
         view.buzz(Haptic.Tick)
-        launch { tap.animateTo(1f, tween(550, easing = LinearOutSlowInEasing)) }
-        delay(220)
-        open.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
+        launch { tap.animateTo(1f, tween(460, easing = LinearOutSlowInEasing)) }
+        delay(180)
+        open.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -3978,9 +3995,10 @@ private fun KomaPhoneList(
             .padding(horizontal = w * 0.05f)
             .padding(top = w * (KOMA_PHONE_TOP_INSET + 0.02f)),
     ) {
-        KomaPhoneUsageRow(w, on = granted, onClick = onAsk)
-        Spacer(Modifier.height(w * 0.035f))
+        // Already granted on the review step? Then there is nothing to ask for here.
         if (!granted) {
+            KomaPhoneUsageRow(w, on = false, onClick = onAsk)
+            Spacer(Modifier.height(w * 0.035f))
             Words(
                 "Usage access is off, so there are no times yet.\nTurn it on above to fill in your week.",
                 w.value * 0.034f, IntroDim,
