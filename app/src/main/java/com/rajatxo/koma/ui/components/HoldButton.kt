@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -108,6 +109,7 @@ fun HoldButton(
     doneLabel: String = "Let's goo",
     colors: HoldColors = HoldColors.Start,
     holdMs: Int = 1700,
+    onHoldChange: (Boolean) -> Unit = {},
     onComplete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -121,6 +123,9 @@ fun HoldButton(
     LaunchedEffect(Unit) {
         while (true) withFrameMillis { seconds = it / 1000f }
     }
+
+    // A hold that never finishes (page dismissed mid-press) must not leave it buzzing.
+    DisposableEffect(Unit) { onDispose { haptics.stop() } }
 
     val pressed = state == HoldState.Pressing || state == HoldState.Holding
     val widthScale by animateFloatAsState(if (pressed) 0.95f else 1f, tween(300, easing = SpringEase), label = "holdX")
@@ -155,13 +160,15 @@ fun HoldButton(
                     onPress = {
                         if (state != HoldState.Idle) return@detectTapGestures
                         state = HoldState.Pressing
-                        haptics.start((RETRACT_MS + holdMs + 200).toLong())
+                        onHoldChange(true)
+                        haptics.start()
                         val job = scope.launch {
                             progress.animateTo(0f, tween(RETRACT_MS, easing = EaseOutCubic))
                             state = HoldState.Holding
                             progress.animateTo(1f, tween(holdMs, easing = FillEase))
                             state = HoldState.Done
                             haptics.stop()
+                            onHoldChange(false)
                             delay(650) // let the white layer and "Done" land before leaving
                             onComplete()
                         }
@@ -169,6 +176,7 @@ fun HoldButton(
                         if (state != HoldState.Done) {
                             job.cancel()
                             haptics.stop()
+                            onHoldChange(false)
                             state = HoldState.Idle
                             scope.launch { progress.animateTo(1f, tween(340, easing = EaseOutCubic)) }
                         }
@@ -219,6 +227,13 @@ fun HoldButton(
 private enum class HoldState { Idle, Pressing, Holding, Done }
 
 private const val RETRACT_MS = 280
+/**
+ * Ramp-up length, and a ceiling far above any real hold (the fill lands in ~2 s).
+ * Only [HoldHaptics.stop] is meant to end the buzz; the ceiling is just a backstop
+ * so a dropped process can never leave the motor running.
+ */
+private const val RAMP_MS = 2200L
+private const val LONGEST_HOLD_MS = 8_000L
 
 private val EaseOutCubic = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
 private val SpringEase = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1.12f)
@@ -370,6 +385,11 @@ private val BLOBS = listOf(
 /**
  * One continuous vibration for the whole hold — a call in silent, not a click.
  * The amplitude ramps up and never hits zero, so there is no gap between steps.
+ *
+ * The waveform is deliberately longer than any hold: [stop] is what ends it. A
+ * duration guessed from the animation clock ran out early whenever the page was
+ * still busy revealing (frames drop, the fill stretches), which read as the buzz
+ * dying halfway through the press.
  */
 private class HoldHaptics(context: Context) {
     private val vibrator: Vibrator? = if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -379,18 +399,19 @@ private class HoldHaptics(context: Context) {
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
-    fun start(totalMs: Long) {
+    fun start() {
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
         val effect = if (v.hasAmplitudeControl()) {
-            val steps = (totalMs / 20L).toInt().coerceAtLeast(1)
+            val steps = (LONGEST_HOLD_MS / 20L).toInt().coerceAtLeast(1)
+            val ramp = (RAMP_MS / 20L).toInt().coerceAtLeast(1)
             VibrationEffect.createWaveform(
                 LongArray(steps) { 20L },
-                IntArray(steps) { i -> (40 + 215 * i / steps.toFloat()).toInt().coerceIn(1, 255) },
+                IntArray(steps) { i -> (40 + 215 * (i.toFloat() / ramp).coerceAtMost(1f)).toInt().coerceIn(1, 255) },
                 -1,
             )
         } else {
-            VibrationEffect.createOneShot(totalMs, VibrationEffect.DEFAULT_AMPLITUDE)
+            VibrationEffect.createOneShot(LONGEST_HOLD_MS, VibrationEffect.DEFAULT_AMPLITUDE)
         }
         runCatching { v.vibrate(effect) }
     }

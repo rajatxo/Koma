@@ -1015,6 +1015,9 @@ private const val WIDGET_GAP_RATIO = 0.65f
 internal val AccentGradient = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
 /** Only the skip-intro shimmer, per the owner's pick: pale blue → violet. */
 private val SkipGradient = listOf(Color(0xFFA9CBFF), Color(0xFFB39AFF))
+/** Waste: the top app row's tint and the "still spent" number. Red on purpose. */
+private val WasteRed = Color(0xFFE70000)
+private val WasteGradient = listOf(Color(0xFFE70000), Color(0xFFFF5A36))
 
 private val GOALS = listOf(
     "Deeper focus",
@@ -2250,12 +2253,14 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
 
     val speed = LocalRevealSpeed.current
     var phase by remember { mutableStateOf(0) }
+    // True while the hold is vibrating; a buzz now would cancel that waveform.
+    var holding by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(340)
         phase = 2
         delay(revealMs(headline, speed) + beat(260, speed).toLong())
         phase = 3
-        view.buzz(Haptic.Soft)
+        if (!holding) view.buzz(Haptic.Soft)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).glowBackground()) {
@@ -2290,29 +2295,29 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
                         "${clockText(hours)} to ${clockText(hours * (1 - CUT))}.",
                 )
                 Benefit(
-                    phase >= 3, 200, unit, Icons.Filled.Favorite, "Room for what you picked",
+                    phase >= 3, 110, unit, Icons.Filled.Favorite, "Room for what you picked",
                     "More space for ${
                         if (profile.goal.isBlank() || profile.goal == "Something else") "what matters to you"
                         else profile.goal.lowercase()
                     }, with fewer pulls on your attention.",
                 )
                 Benefit(
-                    phase >= 3, 400, unit, Icons.Filled.DateRange,
+                    phase >= 3, 220, unit, Icons.Filled.DateRange,
                     "About $days ${if (days == 1) "day" else "days"} a year",
                     "That is time in full 24-hour days, handed back to you.",
                 )
                 Benefit(
-                    phase >= 3, 600, unit, Icons.Filled.Notifications,
+                    phase >= 3, 330, unit, Icons.Filled.Notifications,
                     "Fewer interruptions",
                     "One quiet pause when you drift, instead of a feed that never ends.",
                 )
                 Benefit(
-                    phase >= 3, 800, unit, Icons.Filled.Star,
+                    phase >= 3, 440, unit, Icons.Filled.Star,
                     "More of the good stuff",
                     "The book, the walk, the person in front of you — back in the frame.",
                 )
                 Benefit(
-                    phase >= 3, 1000, unit, Icons.Filled.CheckCircle,
+                    phase >= 3, 550, unit, Icons.Filled.CheckCircle,
                     "Small wins that stay",
                     "Koma starts with the apps you picked and adjusts as the weeks go by.",
                 )
@@ -2331,6 +2336,7 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
             HoldButton(
                 modifier = Modifier.fillMaxWidth().height(unit * 0.14f),
                 fontSize = (unit.value * 0.044f).sp,
+                onHoldChange = { holding = it },
                 onComplete = {
                     view.buzz(Haptic.Strong)
                     onNext()
@@ -2351,7 +2357,10 @@ private fun Benefit(
     title: String,
     body: String,
 ) {
-    BlurInOut(visible = visible, delayMillis = delayMillis, modifier = Modifier.fillMaxWidth()) {
+    BlurInOut(
+        visible = visible, delayMillis = delayMillis, durationIn = 420,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Row(Modifier.fillMaxWidth().padding(bottom = unit * 0.05f)) {
             Icon(
                 icon, null, tint = KomaColors.Sage,
@@ -4031,6 +4040,44 @@ private fun KomaPhoneList(
                 }
             }
         }
+
+        // Their own week, added up: what is still going to these apps every day.
+        val dailyHours = picked.filter { it.pkg !in removed }.sumOf { it.weekMs } / 3_600_000f / 7f
+        if (left > 0 && dailyHours >= 0.1f) {
+            Spacer(Modifier.height(w * 0.05f))
+            BlurInOut(
+                visible = true,
+                delayMillis = 450 + left * 170,
+                durationIn = 520,
+                maxBlur = 8.dp,
+                rise = 8.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = w * 0.03f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Words("You still hand these apps", w.value * 0.036f, IntroDim)
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(brush = Brush.linearGradient(WasteGradient))) {
+                                append(clockText(dailyHours))
+                            }
+                            append(" a day")
+                        },
+                        color = Color.White,
+                        fontFamily = CalSansFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (w.value * 0.062f).sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Words(
+                        "still spent here, every day — ${clockText(dailyHours * 7f)} a week.",
+                        w.value * 0.033f, IntroDim,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -4040,8 +4087,9 @@ private fun KomaPhoneAppRow(app: AppUse, w: Dp, top: Boolean, onRemove: () -> Un
         Modifier
             .fillMaxWidth()
             .height(w * 0.145f)
-            .clip(RoundedCornerShape(w * 0.035f))
-            .background(if (top) KomaColors.Sage.copy(alpha = 0.12f) else Color.Transparent),
+            .clip(if (top) CircleShape else RoundedCornerShape(w * 0.035f))
+            .background(if (top) WasteRed.copy(alpha = 0.22f) else Color.Transparent)
+            .padding(horizontal = w * 0.05f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(app.icon, null, Modifier.size(w * 0.095f).clip(CircleShape))
@@ -4049,14 +4097,15 @@ private fun KomaPhoneAppRow(app: AppUse, w: Dp, top: Boolean, onRemove: () -> Un
         Column(Modifier.weight(1f)) {
             Text(
                 app.label,
-                color = if (top) KomaColors.Sage else Color.White,
+                color = Color.White,
                 fontFamily = CalSansFamily,
                 fontSize = (w.value * 0.046f).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 if (app.weekMs > 0L) "${clockText(app.weekMs / 3_600_000f)} in 7 days"
                 else "No usage time yet",
-                color = IntroDim, fontFamily = CalSansFamily, fontSize = (w.value * 0.034f).sp,
+                color = if (top) Color(0xFFFFB4A8) else IntroDim,
+                fontFamily = CalSansFamily, fontSize = (w.value * 0.034f).sp,
             )
         }
         // Roomy tap area around a small round button.
