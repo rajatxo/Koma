@@ -37,23 +37,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -105,53 +102,41 @@ fun ParticleDissolve(
     blockTouches: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current.density
-    val layer = rememberGraphicsLayer()
-    val progress = remember { Animatable(if (startDissolved) 1f else 0f) }
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    var field by remember { mutableStateOf<ParticleField?>(null) }
-    var ready by remember { mutableStateOf(false) } // a capture attempt has finished (success or not)
+    val localDensity = LocalDensity.current
+    val density = localDensity.density
+    // Keyed on contentKey: new content must start from its own state, not inherit the old progress.
+    val progress = remember(contentKey) { Animatable(if (startDissolved) 1f else 0f) }
+    var captured by remember(contentKey) { mutableStateOf<Bitmap?>(null) }
+    var captureStarted by remember(contentKey) { mutableStateOf(false) }
+    var field by remember(contentKey) { mutableStateOf<ParticleField?>(null) }
+    var ready by remember(contentKey) { mutableStateOf(false) } // a capture attempt has finished
     val renderer = remember { ParticleRenderer() }
     val latestMidpoint by rememberUpdatedState(onMidpoint)
     val latestFinished by rememberUpdatedState(onFinished)
 
-    // Take the picture the dust is made from. Runs ahead of time so a tap can start instantly.
-    LaunchedEffect(boxSize, contentKey) {
-        if (boxSize.width == 0 || boxSize.height == 0) return@LaunchedEffect
-        ready = false
-        delay(100) // let the first layout and any entrance settle
-        androidx.compose.runtime.withFrameNanos { }
-        androidx.compose.runtime.withFrameNanos { }
-        field = try {
-            val captured = layer.toImageBitmap().asAndroidBitmap()
-            val soft = if (captured.config == Bitmap.Config.HARDWARE) {
-                captured.copy(Bitmap.Config.ARGB_8888, false)
-            } else captured
-            withContext(Dispatchers.Default) { buildField(soft, maxParticles) }
-        } catch (e: Exception) {
-            null
-        }
+    // Turn the picture into dust off the main thread. A tap during this window just waits for it.
+    LaunchedEffect(captured) {
+        val bitmap = captured ?: return@LaunchedEffect
+        field = withContext(Dispatchers.Default) { buildField(bitmap, maxParticles) }
+        captured = null          // only the dust needs the pixels; let the bitmap go
+        bitmap.recycle()
         ready = true
     }
 
     LaunchedEffect(dissolved) {
         val target = if (dissolved) 1f else 0f
         if (progress.value == target) return@LaunchedEffect
-        snapshotFlow { ready }.first { it }
+        // Never hang the UI if the picture fails: after the timeout the sweep below still runs.
+        withTimeoutOrNull(1500) { snapshotFlow { ready }.first { it } }
         var fired = false
-        if (field == null) {
-            // Capture failed: no dust, but never leave the UI stuck.
-            progress.snapTo(target)
-        } else {
-            val remaining = abs(target - progress.value)
-            progress.animateTo(
-                target,
-                tween((durationMillis * remaining).roundToInt().coerceAtLeast(1), easing = LinearEasing),
-            ) {
-                if (target == 1f && !fired && value >= midpoint) {
-                    fired = true
-                    latestMidpoint?.invoke()
-                }
+        val remaining = abs(target - progress.value)
+        progress.animateTo(
+            target,
+            tween((durationMillis * remaining).roundToInt().coerceAtLeast(1), easing = LinearEasing),
+        ) {
+            if (target == 1f && !fired && value >= midpoint) {
+                fired = true
+                latestMidpoint?.invoke()
             }
         }
         if (target == 1f && !fired) latestMidpoint?.invoke()
@@ -172,29 +157,34 @@ fun ParticleDissolve(
 
     Box(
         modifier = modifier
-            .onSizeChanged { boxSize = it }
             .then(inputBlocker)
             .drawWithContent {
-                // Always record, so the picture can be taken even while the content is hidden.
-                layer.record { this@drawWithContent.drawContent() }
+                // Take the picture on the first frame, by drawing the same content into a plain
+                // software bitmap. No GraphicsLayer: its snapshot inherits layer.alpha and comes
+                // back empty while the content is dust, which kills the rebuild half of the effect.
+                if (!captureStarted && size.width > 0f && size.height > 0f) {
+                    captureStarted = true
+                    captured = try {
+                        val bitmap = Bitmap.createBitmap(
+                            size.width.toInt(), size.height.toInt(), Bitmap.Config.ARGB_8888,
+                        )
+                        draw(localDensity, layoutDirection, Canvas(android.graphics.Canvas(bitmap)), size) {
+                            this@drawWithContent.drawContent()
+                        }
+                        bitmap
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+
                 val p = progress.value
-                val f = field
-                when {
-                    p <= 0f -> {
-                        layer.alpha = 1f
-                        drawLayer(layer)
-                    }
-                    f == null -> {                      // no particles available: plain fade
-                        layer.alpha = 1f - p
-                        drawLayer(layer)
-                    }
-                    else -> {
-                        layer.alpha = 1f
-                        // Real content only ahead of the ragged edge.
-                        val clipX = floor(min(1f, p / SWEEP + BAND) * size.width) // whole pixel: no hairline at the seam
-                        if (clipX < size.width) clipRect(left = clipX) { drawLayer(layer) }
-                        drawIntoCanvas { renderer.draw(it.nativeCanvas, f, p, density, glow) }
-                    }
+                if (p <= 0f) {
+                    drawContent()
+                } else {
+                    // Real content only ahead of the ragged edge; whole pixels, so no hairline at the seam.
+                    val clipX = floor(min(1f, p / SWEEP + BAND) * size.width)
+                    if (clipX < size.width) clipRect(left = clipX) { drawContent() }
+                    field?.let { f -> drawIntoCanvas { renderer.draw(it.nativeCanvas, f, p, density, glow) } }
                 }
             },
     ) {
