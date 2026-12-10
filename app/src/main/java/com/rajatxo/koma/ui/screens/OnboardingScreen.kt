@@ -205,7 +205,9 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.KomaAccessibilityService
 import com.rajatxo.koma.ui.components.HoldButton
+import com.rajatxo.koma.ui.components.LocalAssembleOnEnter
 import com.rajatxo.koma.ui.components.LocalRevealSpeed
+import com.rajatxo.koma.ui.components.ParticleDissolve
 import com.rajatxo.koma.ui.components.RevealText
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.revealMs
@@ -246,6 +248,9 @@ fun OnboardingScreen(
 ) {
     // 0 sign-in, 1 questions, 2 good news, 3 apps, 4 how it works, 5 summary, 6 access, 7 seal, 8 preview end
     var page by remember { mutableStateOf(0) }
+    // Direction of the last move: a page reached by going back rebuilds its pill out of dust.
+    var cameBack by remember { mutableStateOf(false) }
+    fun go(to: Int) { cameBack = to < page; page = to }
     var profile by remember { mutableStateOf<OnboardingProfile?>(null) }
     // 1x unless the person picks another tempo in the back capsule.
     var speed by rememberSaveable { mutableStateOf(1f) }
@@ -280,6 +285,7 @@ fun OnboardingScreen(
     CompositionLocalProvider(
         LocalRevealSpeed provides speed,
         LocalSpeedControl provides if (page in 1..6 && page != 5) speedControl else null,
+        LocalAssembleOnEnter provides cameBack,
     ) {
         // Expanded tempo menu: a tap on anything that doesn't consume it folds it away.
         // Watching the final pass means real buttons (Continue, Skip, the options)
@@ -305,34 +311,34 @@ fun OnboardingScreen(
                 saved.SaveableStateProvider(current) {
                     val p = profile
                     when {
-                        current == 0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { page = 1 })
+                        current == 0 -> AuthFlow(onGoogleIdToken, onEmailAuth, onGuest, onFinished = { go(1) })
                         current == 1 || p == null -> SetupPage(
                             session = session,
-                            onBack = { page = 0 },
-                            onFinished = { profile = it; skipped = false; onProfile(it); page = 2 },
-                            onSkip = { profile = it; skipped = true; onProfile(it); page = 5 },
+                            onBack = { go(0) },
+                            onFinished = { profile = it; skipped = false; onProfile(it); go(2) },
+                            onSkip = { profile = it; skipped = true; onProfile(it); go(5) },
                             onUsageGranted = { usageTick++ },
                         )
-                        current == 2 -> NewsPage(p, onBack = { page = 1 }, onNext = { page = 3 })
+                        current == 2 -> NewsPage(p, onBack = { go(1) }, onNext = { go(3) })
                         current == 3 -> AppsPage(
                             usageApps, removed.value, onRemove = { removed.value = removed.value + it },
-                            onBack = { page = 2 }, onNext = { page = 4 }, onReload = { usageTick++ },
+                            onBack = { go(2) }, onNext = { go(4) }, onReload = { usageTick++ },
                         )
                         current == 4 -> HowPage(
                             homeApps, topApp,
-                            onBack = { page = 3 }, onNext = { page = 5 },
+                            onBack = { go(3) }, onNext = { go(5) },
                         )
                         current == 5 -> GoodNews(
-                            p, onBack = { page = if (skipped) 1 else 4 }, onNext = { page = 6 },
+                            p, onBack = { go(if (skipped) 1 else 4) }, onNext = { go(6) },
                         )
-                        current == 6 -> AccessPage(combined = skipped, onBack = { page = 5 }, onDone = { page = 7 })
+                        current == 6 -> AccessPage(combined = skipped, onBack = { go(5) }, onDone = { go(7) })
                         current == 7 -> Box {
-                            KomaSeal { if (PREVIEW_ONLY) page = 8 else onComplete() }
+                            KomaSeal { if (PREVIEW_ONLY) go(8) else onComplete() }
                             BoxWithConstraints(Modifier.fillMaxSize()) {
-                                BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = { page = 6 })
+                                BackArrow(maxWidth, maxHeight, alpha = { 1f }, onClick = { go(6) })
                             }
                         }
-                        else -> PreviewEnd(onBack = { page = 6 }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; skipped = false; removed.value = emptyList(); page = 0 })
+                        else -> PreviewEnd(onBack = { go(6) }, onRestart = { (1..8).forEach { saved.removeState(it) }; profile = null; skipped = false; removed.value = emptyList(); go(0) })
                     }
                 }
             }
@@ -625,6 +631,8 @@ private fun AuthPill(
     icon: (@Composable () -> Unit)? = null,
     heightFactor: Float = 0.139f,
     fontFactor: Float = 0.04f,
+    dissolve: Boolean = false,             // turn into dust on tap, navigate at the midpoint
+    restoreAfterMillis: Long? = null,      // only for pills that stay on screen after the tap
 ) {
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
@@ -640,51 +648,75 @@ private fun AuthPill(
     )
     val foreground = if (primary) Color.Black else Color.White
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(width * heightFactor)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                alpha = pillAlpha
-            }
-            .clip(CircleShape)
-            .background(if (primary) Color.White else IntroButton)
-            .clickable(
-                enabled = enabled && !loading,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = {
-                    view.buzz(Haptic.Soft)
-                    onClick()
-                },
-            ),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (loading || icon != null) {
-            Box(modifier = Modifier.size(width * 0.05f), contentAlignment = Alignment.Center) {
-                if (loading) {
-                    CircularProgressIndicator(
-                        color = foreground,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(width * 0.044f),
-                    )
-                } else {
-                    icon?.invoke()
-                }
-            }
-            Spacer(Modifier.width(width * 0.025f))
+    var dissolving by remember { mutableStateOf(false) }
+    val assemble = LocalAssembleOnEnter.current
+    LaunchedEffect(dissolving) {
+        if (dissolving && restoreAfterMillis != null) {
+            delay(restoreAfterMillis)
+            dissolving = false
         }
-        Text(
-            text = label,
-            color = foreground,
-            fontFamily = CalSansFamily,
-            fontSize = (width.value * fontFactor).sp,
-            fontWeight = FontWeight.Medium,
+    }
+
+    val pill: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(width * heightFactor)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                    alpha = pillAlpha
+                }
+                .clip(CircleShape)
+                .background(if (primary) Color.White else IntroButton)
+                .clickable(
+                    enabled = enabled && !loading && !dissolving,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = {
+                        view.buzz(Haptic.Soft)
+                        if (dissolve) dissolving = true else onClick()
+                    },
+                ),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (loading || icon != null) {
+                Box(modifier = Modifier.size(width * 0.05f), contentAlignment = Alignment.Center) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            color = foreground,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(width * 0.044f),
+                        )
+                    } else {
+                        icon?.invoke()
+                    }
+                }
+                Spacer(Modifier.width(width * 0.025f))
+            }
+            Text(
+                text = label,
+                color = foreground,
+                fontFamily = CalSansFamily,
+                fontSize = (width.value * fontFactor).sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+
+    if (dissolve) {
+        ParticleDissolve(
+            dissolved = dissolving,
+            startDissolved = assemble,     // came back to this page: rebuild from dust
+            onMidpoint = onClick,          // the button is gone: now go to the next page
+            modifier = Modifier.fillMaxWidth(),
+            contentKey = label,
+            content = pill,
         )
+    } else {
+        pill()
     }
 }
 
@@ -1854,6 +1886,8 @@ private fun NameEntry(
             onClick = onDone,
             heightFactor = 0.12f,
             fontFactor = 0.042f,
+            dissolve = true,
+            restoreAfterMillis = 1400L,   // this pill stays on screen while the step changes
         )
     }
 }
@@ -2120,6 +2154,7 @@ private fun SetupFinale(
                         onClick = onContinue,
                         heightFactor = 0.14f,
                         fontFactor = 0.044f,
+                        dissolve = true,
                     )
                 }
             }
@@ -3014,7 +3049,7 @@ private fun BoxScope.BottomFade(height: Dp) {
 private fun NextPill(unit: Dp, label: String = "Continue", onClick: () -> Unit) {
     AuthPill(
         label = label, width = unit, primary = true, enabled = true, loading = false, dimmed = false,
-        onClick = onClick, heightFactor = 0.14f, fontFactor = 0.044f,
+        onClick = onClick, heightFactor = 0.14f, fontFactor = 0.044f, dissolve = true,
     )
 }
 
