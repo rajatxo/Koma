@@ -990,7 +990,7 @@ private const val PAUSE_WIDGET = 430
  * A pause in ms at the current reveal tempo. The sentences speed up with the tempo
  * capsule, so the gaps have to as well — otherwise 1.5x reads as 1.5x text, 1x pauses.
  */
-private fun beat(ms: Int, speed: Float): Long = (ms / speed.coerceIn(0.25f, 4f)).toLong()
+private fun beat(ms: Int, speed: Float): Int = (ms / speed.coerceIn(0.25f, 4f)).toInt()
 /** How dim a line is while it is carried at the top of the next page. */
 private const val CARRY_LEVEL = 0.38f
 
@@ -1319,13 +1319,13 @@ private fun SetupPage(
         LaunchedEffect(step, usageSettled) {
             if (step == STEP_REVIEW && usageSettled) {
                 usage = withContext(Dispatchers.IO) { loadUsage(context) }
-                delay(revealMs(reviewAsk, speed) + beat(340, speed))
+                delay(revealMs(reviewAsk, speed) + beat(340, speed).toLong())
                 progress.animateTo(1f, tween(2400, easing = FastOutSlowInEasing))
                 delay(210)
                 reviewDone = true
-                delay(revealMs(closingNow, speed) + beat(760, speed))
+                delay(revealMs(closingNow, speed) + beat(760, speed).toLong())
                 closed = true
-                delay(revealMs(opener, speed) + beat(760, speed))
+                delay(revealMs(opener, speed) + beat(760, speed).toLong())
                 step = STEP_FINALE
             } else if (step < STEP_REVIEW) {
                 reviewDone = false
@@ -2015,13 +2015,13 @@ private fun SetupFinale(
     LaunchedEffect(Unit) {
         delay(260)
         phase = 2                                   // day count reveals
-        delay(revealMs(hard, speed) + beat(760, speed))
+        delay(revealMs(hard, speed) + beat(760, speed).toLong())
         phase = 3                                   // lead-in to the counter
-        delay(revealMs(leadIn, speed) + beat(380, speed))
+        delay(revealMs(leadIn, speed) + beat(380, speed).toLong())
         phase = 4                                   // counter blurs in, then rolls
-        delay(ROLL_START_MS + ROLL_MS + beat(420, speed))
+        delay(ROLL_START_MS + ROLL_MS + beat(420, speed).toLong())
         phase = 5                                   // closing line
-        delay(revealMs(closing, speed) + beat(590, speed))
+        delay(revealMs(closing, speed) + beat(590, speed).toLong())
         phase = 6                                   // footnote + Continue
     }
 
@@ -2253,7 +2253,7 @@ private fun GoodNews(profile: OnboardingProfile, onBack: () -> Unit, onNext: () 
     LaunchedEffect(Unit) {
         delay(340)
         phase = 2
-        delay(revealMs(headline, speed) + beat(260, speed))
+        delay(revealMs(headline, speed) + beat(260, speed).toLong())
         phase = 3
         view.buzz(Haptic.Soft)
     }
