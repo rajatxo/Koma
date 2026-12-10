@@ -40,6 +40,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -215,6 +216,17 @@ import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.revealMs
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import kotlin.math.ceil
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
@@ -454,6 +466,9 @@ private fun requestIgnoreBattery(context: Context) {
 
 private val IntroDim = Color(0xFF8A8A8A)
 private val IntroButton = Color(0xFF1E1E1E)
+
+/** The weekly numbers on the apps page. */
+private val WeekNumberColor = Color(0xFFB39AFF)
 private val IntroError = Color(0xFFE5736B)
 
 /** Current reveal tempo and whether its menu is open, or null where it isn't offered. */
@@ -1047,8 +1062,8 @@ private val SCREEN_OPTIONS = listOf(
     ScreenTimeOption("1–3 hrs", 2f),
     ScreenTimeOption("3–5 hrs", 4f),
     ScreenTimeOption("5–7 hrs", 6f),
-    ScreenTimeOption("7+ hrs", 8.5f),
-    ScreenTimeOption("No idea", 4.5f),
+    ScreenTimeOption("7–8 hrs", 7.5f),
+    ScreenTimeOption("9+ hrs", 9.5f),
 )
 
 // ── Haptics ─────────────────────────────────────────────────────────────────
@@ -1160,10 +1175,8 @@ private fun SetupPage(
     var goal by rememberSaveable { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf("") }
     var screenIndex by rememberSaveable { mutableStateOf(-1) }
-    // A dialled answer (whole hours) wins over a preset chip; 0 = nothing dialled yet.
-    var customHours by rememberSaveable { mutableStateOf(0) }
-    // What the hour capsule is showing; separate so turning it can't answer by itself.
-    var dialHours by rememberSaveable { mutableStateOf(6) }
+    // A "Custom" answer (minutes, in 15s) wins over a preset chip; 0 = nothing set yet.
+    var customMinutes by rememberSaveable { mutableStateOf(0) }
 
     // Lines from steps before this one were restored (rotation etc.), so they skip their reveal.
     // A restored step from an older run is about to be reset, so its lines must reveal again.
@@ -1196,8 +1209,8 @@ private fun SetupPage(
 
     val cleanName = name.trim()
     val screenOption = SCREEN_OPTIONS.getOrNull(screenIndex)
-    val screenLabel = if (customHours > 0) "$customHours hr" else screenOption?.label.orEmpty()
-    val screenGuess = if (customHours > 0) customHours.toFloat() else screenOption?.hours ?: 0f
+    val screenLabel = if (customMinutes > 0) customLabel(customMinutes) else screenOption?.label.orEmpty()
+    val screenGuess = if (customMinutes > 0) customMinutes / 60f else screenOption?.hours ?: 0f
     val reviewClosing = usage?.let {
         "You guessed $screenLabel.\nYour phone shows about\n" +
             "${clockText(it.dailyHours)} a day, mostly\non ${it.apps.firstOrNull()?.label ?: "your apps"}."
@@ -1533,35 +1546,30 @@ private fun SetupPage(
                             unit = unit,
                             onPick = { picked ->
                                 choose {
-                                    customHours = 0
+                                    customMinutes = 0
                                     screenIndex = SCREEN_OPTIONS.indexOfFirst { it.label == picked }
                                 }
                             },
                         )
-                        Spacer(Modifier.height(unit * 0.04f))
-                        // Or dial your own: any whole hour up to 20.
-                        HourCapsule(
-                            value = dialHours,
-                            min = 1,
-                            max = 20,
-                            unit = unit,
-                            onValue = { dialHours = it },
-                        )
-                        Spacer(Modifier.height(unit * 0.028f))
-                        ShimmerText(
-                            text = "Use $dialHours hr",
-                            fontSize = (unit.value * 0.044f).sp,
-                            gradient = AccentGradient,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) {
+                        Spacer(Modifier.height(unit * 0.033f))
+                        BlurInOut(
+                            visible = true,
+                            delayMillis = SCREEN_OPTIONS.size * 110,
+                            durationIn = 800,
+                            maxBlur = 10.dp,
+                            rise = 10.dp,
+                        ) {
+                            CustomCapsule(
+                                initialMinutes = customMinutes,
+                                unit = unit,
+                                onDone = { minutes ->
                                     choose(Haptic.Strong) {
                                         screenIndex = -1
-                                        customHours = dialHours
+                                        customMinutes = minutes
                                     }
-                                }
-                                .padding(horizontal = unit * 0.05f, vertical = unit * 0.028f),
-                        )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1990,141 +1998,301 @@ private fun AnswerChip(
     }
 }
 
-/**
- * The daily-hours dial: − / a rolling number / + in one capsule. Tap either side, or
- * drag the number up and down (up = more). Whole hours, [min]..[max].
- *
- * [onValue] fires once per step; nothing is committed here — the page's "Use" pill
- * does that, so turning the dial can never answer the question by accident.
- */
+// ── Custom time capsule ─────────────────────────────────────────────────────────────
+// "Custom" is a capsule like the others. Tap it and it grows into a panel: the word
+// blurs away, a big time and a ruler blur in. Drag the ruler (it coasts, then one spring
+// settles it on the nearest 15 minutes), tap Done to answer.
+
+private const val CUSTOM_STEP = 15              // minutes per notch
+private const val CUSTOM_MIN = 15
+private const val CUSTOM_MAX = 20 * 60
+private const val CUSTOM_START = 4 * 60
+private const val CUSTOM_DP_PER_MIN = 0.001433f // × unit: one notch is about 2.2% of the width
+private const val CUSTOM_CARRY = 0.26f          // seconds of coasting added before it settles
+
+/** "3h 45m" — the big number. */
+private fun customText(min: Int): String {
+    val h = min / 60
+    val m = min % 60
+    return when {
+        h == 0 -> "${m}m"
+        m == 0 -> "${h}h"
+        else -> "${h}h ${m}m"
+    }
+}
+
+/** "3 hr 45 min" — read inside sentences ("You guessed …"). */
+private fun customLabel(min: Int): String {
+    val h = min / 60
+    val m = min % 60
+    return when {
+        h == 0 -> "$m min"
+        m == 0 -> if (h == 1) "1 hr" else "$h hrs"
+        else -> "$h hr $m min"
+    }
+}
+
+/** Blur only; the fade comes from the transition itself. [amount] is read at draw time. */
+private fun Modifier.softBlur(maxRadius: Dp, amount: () -> Float): Modifier = graphicsLayer {
+    val r = maxRadius.toPx() * amount()
+    renderEffect = if (r > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        BlurEffect(r, r, TileMode.Decal)
+    } else {
+        null
+    }
+}
+
 @Composable
-private fun HourCapsule(
-    value: Int,
-    min: Int,
-    max: Int,
+private fun CustomCapsule(
+    initialMinutes: Int,
     unit: Dp,
-    onValue: (Int) -> Unit,
+    onDone: (Int) -> Unit,
 ) {
     val view = LocalView.current
-    val pos = remember { Animatable(value.toFloat()) }
-    LaunchedEffect(value) {
-        pos.animateTo(value.toFloat(), spring(dampingRatio = 0.75f, stiffness = 600f))
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var open by remember { mutableStateOf(false) }
+    var pos by remember {
+        mutableFloatStateOf((if (initialMinutes > 0) initialMinutes else CUSTOM_START).toFloat())
     }
-    // Read through the state, so a long drag never works from a stale value.
-    val current = rememberUpdatedState(value)
-    fun bump(steps: Int) {
-        val next = (current.value + steps).coerceIn(min, max)
-        if (next == current.value) return
-        view.rollTick(0.45f)
-        onValue(next)
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var lastTickNs by remember { mutableStateOf(0L) }
+    val ppm = with(density) { (unit * CUSTOM_DP_PER_MIN).toPx() } // pixels per minute
+
+    // The number on show only changes when the ruler passes a notch.
+    val shown by remember {
+        derivedStateOf {
+            ((pos / CUSTOM_STEP).roundToInt() * CUSTOM_STEP).coerceIn(CUSTOM_MIN, CUSTOM_MAX)
+        }
     }
 
-    Row(
-        modifier = Modifier
-            .width(unit * 0.62f)
-            .height(unit * 0.155f)
-            .clip(CircleShape)
-            .background(IntroButton)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DialKey("−", unit) { bump(-1) }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .pointerInput(Unit) {
-                    var acc = 0f
-                    detectVerticalDragGestures { change, dy ->
-                        change.consume()
-                        acc -= dy // up is more
-                        val step = size.height * 0.5f
-                        val steps = (acc / step).toInt()
-                        if (steps != 0) {
-                            acc -= steps * step
-                            bump(steps)
-                        }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HourDigits({ pos.value }, unit)
-                Spacer(Modifier.width(unit * 0.016f))
-                Text(
-                    "hr", color = IntroDim, fontFamily = CalSansFamily,
-                    fontSize = (unit.value * 0.042f).sp,
-                )
+    /** Every move goes through here, so a tick fires once per notch however it was moved. */
+    fun move(to: Float, silent: Boolean = false) {
+        val next = to.coerceIn(CUSTOM_MIN.toFloat(), CUSTOM_MAX.toFloat())
+        val before = (pos / CUSTOM_STEP).roundToInt()
+        val after = (next / CUSTOM_STEP).roundToInt()
+        pos = next
+        if (!silent && after != before) {
+            val now = System.nanoTime()
+            if (now - lastTickNs > 28_000_000L) { // never a buzz buzz buzz smear
+                lastTickNs = now
+                view.rollTick(if ((after * CUSTOM_STEP) % 60 == 0) 0.7f else 0.32f)
             }
         }
-        DialKey("+", unit) { bump(1) }
     }
-}
 
-@Composable
-private fun DialKey(glyph: String, unit: Dp, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(unit * 0.13f)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            glyph, color = Color.White.copy(alpha = 0.85f), fontFamily = CalSansFamily,
-            fontWeight = FontWeight.Medium, fontSize = (unit.value * 0.075f).sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/** Two digit windows: the tens (fades in once the number reaches 10) and the ones. */
-@Composable
-private fun HourDigits(pos: () -> Float, unit: Dp) {
-    val cell = unit * 0.10f
-    val digitW = unit * 0.062f
-    Row(Modifier.height(cell), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .width(digitW)
-                .height(cell)
-                .clipToBounds()
-                .graphicsLayer { alpha = ((pos() - 9.15f) / 0.8f).coerceIn(0f, 1f) },
-        ) {
-            DigitStrip({ (pos() / 10f) % 10f }, cell, unit)
+    // On opening, the ruler glides in from a little to the side.
+    LaunchedEffect(open) {
+        if (open) {
+            val end = pos
+            animate(end - 80f, end, animationSpec = spring(0.9f, 90f)) { v, _ ->
+                move(v, silent = true)
+            }
         }
-        Box(Modifier.width(digitW).height(cell).clipToBounds()) {
-            DigitStrip({ pos() % 10f }, cell, unit)
+    }
+
+    val corner by animateDpAsState(
+        targetValue = if (open) unit * 0.09f else unit * 0.2f, // 0.2 is "as round as it goes"
+        animationSpec = spring(0.85f, 320f),
+        label = "customCorner",
+    )
+    val shape = RoundedCornerShape(corner)
+
+    AnimatedContent(
+        targetState = open,
+        modifier = Modifier
+            .clip(shape)
+            .background(IntroButton)
+            .border(1.dp, Color.White.copy(alpha = if (open) 0.1f else 0f), shape)
+            .clickable(
+                enabled = !open,
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                view.buzz(Haptic.Soft)
+                open = true
+            },
+        transitionSpec = {
+            (fadeIn(tween(420, delayMillis = 150)) togetherWith fadeOut(tween(170))) using
+                SizeTransform(clip = false) { _, _ -> spring(0.82f, 300f) }
+        },
+        contentAlignment = Alignment.Center,
+        label = "customCapsule",
+    ) { isOpen ->
+        val blur by transition.animateFloat(
+            transitionSpec = { tween(380) },
+            label = "customBlur",
+        ) { if (it == EnterExitState.Visible) 0f else 1f }
+
+        if (!isOpen) {
+            Box(
+                Modifier
+                    .softBlur(10.dp) { blur }
+                    .padding(horizontal = unit * 0.05f, vertical = unit * 0.03f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Custom",
+                    color = Color.White,
+                    fontFamily = CalSansFamily,
+                    fontSize = (unit.value * 0.044f).sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .width(unit * 0.92f)
+                    .softBlur(12.dp) { blur }
+                    .padding(top = unit * 0.035f, bottom = unit * 0.04f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.height(unit * 0.11f), contentAlignment = Alignment.Center) {
+                    BlurDigits(customText(shown), unit)
+                }
+                TimeRuler(
+                    pos = { pos },
+                    unit = unit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(unit * 0.13f)
+                        .draggable(
+                            orientation = Orientation.Horizontal,
+                            state = rememberDraggableState { dx -> move(pos - dx / ppm) },
+                            onDragStarted = { job?.cancel() },
+                            onDragStopped = { vx ->
+                                // Where it would coast to, rounded to a notch; one spring
+                                // carries it there, starting at the hand's own speed.
+                                val v = (-vx / ppm).coerceIn(-1800f, 1800f)
+                                val land = (((pos + v * CUSTOM_CARRY) / CUSTOM_STEP).roundToInt() * CUSTOM_STEP)
+                                    .coerceIn(CUSTOM_MIN, CUSTOM_MAX).toFloat()
+                                job?.cancel()
+                                job = scope.launch {
+                                    animate(pos, land, v, spring(0.86f, 130f)) { p, _ -> move(p) }
+                                }
+                            },
+                        ),
+                )
+                Spacer(Modifier.height(unit * 0.025f))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable(role = Role.Button) {
+                            job?.cancel()
+                            onDone((pos / CUSTOM_STEP).roundToInt() * CUSTOM_STEP)
+                        }
+                        .padding(horizontal = unit * 0.11f, vertical = unit * 0.028f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Done",
+                        color = Color.Black,
+                        fontFamily = CalSansFamily,
+                        fontSize = (unit.value * 0.042f).sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * 0–9 with a second 0 underneath. The strip's window reads one cell, so where the
- * count wraps the pixels are identical: no jump, just the next number rolling in.
+ * The time, one glyph per slot. A glyph that changes blurs out while the new one blurs in,
+ * so a number never jumps. Slots are counted from the right, so "m" stays put when the
+ * text grows from "45m" to "1h 45m".
  */
 @Composable
-private fun DigitStrip(offset: () -> Float, cell: Dp, unit: Dp) {
-    val cellPx = with(LocalDensity.current) { cell.toPx() }
-    Column(
-        Modifier.fillMaxWidth().graphicsLayer { translationY = -offset() * cellPx },
-    ) {
-        for (d in 0..10) {
-            Box(Modifier.height(cell).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = (d % 10).toString(),
-                    color = Color.White,
-                    fontFamily = CalSansFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (unit.value * 0.072f).sp,
-                    lineHeight = (unit.value * 0.072f).sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
+private fun BlurDigits(text: String, unit: Dp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val n = text.length
+        text.forEachIndexed { i, c ->
+            key(n - i) {
+                AnimatedContent(
+                    targetState = c,
+                    transitionSpec = { fadeIn(tween(230, delayMillis = 30)) togetherWith fadeOut(tween(150)) },
+                    label = "glyph",
+                ) { ch ->
+                    val blur by transition.animateFloat(
+                        transitionSpec = { tween(230) },
+                        label = "glyphBlur",
+                    ) { if (it == EnterExitState.Visible) 0f else 1f }
+                    Text(
+                        text = ch.toString(),
+                        color = Color.White,
+                        fontFamily = CalSansFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = (unit.value * 0.075f).sp,
+                        modifier = Modifier.softBlur(7.dp) { blur },
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * A dial seen from the front: ticks fall away in height and ink towards the edges, hour
+ * ticks are taller and carry a label, and one tall tick stays fixed in the middle.
+ * [pos] (minutes) is read while drawing, so dragging never recomposes anything.
+ */
+@Composable
+private fun TimeRuler(pos: () -> Float, unit: Dp, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        fontFamily = CalSansFamily,
+        fontSize = (unit.value * 0.03f).sp,
+        color = Color.White,
+    )
+    Box(
+        modifier.drawBehind {
+            val ppm = (unit * CUSTOM_DP_PER_MIN).toPx()
+            val cx = size.width / 2f
+            val reach = size.width / 2f - 14.dp.toPx()
+            val p = pos()
+            val first = floor((p - reach / ppm) / CUSTOM_STEP).toInt()
+            val last = ceil((p + reach / ppm) / CUSTOM_STEP).toInt()
+            val top = size.height * 0.16f
+            val stroke = 1.3.dp.toPx()
+            for (i in first..last) {
+                val m = i * CUSTOM_STEP
+                if (m < 0 || m > CUSTOM_MAX) continue
+                val x = (m - p) * ppm
+                val f = (1f - (x / reach) * (x / reach)).coerceIn(0f, 1f)
+                if (f <= 0f) continue
+                val hour = m % 60 == 0
+                val half = m % 30 == 0
+                val len = size.height * (if (hour) 0.40f else if (half) 0.28f else 0.19f) *
+                    (0.55f + 0.45f * f)
+                val ink = (0.18f + 0.82f * f) * (if (hour) 0.9f else 0.55f)
+                drawLine(
+                    color = Color.White.copy(alpha = ink),
+                    start = Offset(cx + x, top),
+                    end = Offset(cx + x, top + len),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                if (hour && m > 0) {
+                    val layout = measurer.measure("${m / 60}h", labelStyle)
+                    drawText(
+                        layout,
+                        topLeft = Offset(cx + x - layout.size.width / 2f, top + len + 4.dp.toPx()),
+                        alpha = ink * 0.8f,
+                    )
+                }
+            }
+            // The fixed pointer.
+            drawLine(
+                color = Color.White,
+                start = Offset(cx, top - 2.dp.toPx()),
+                end = Offset(cx, top + size.height * 0.5f),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        },
+    )
 }
 
 /** Track with a lime → aqua fill. [progress] is read at draw time. */
@@ -4218,9 +4386,9 @@ private fun KomaPhoneList(
             }
         }
 
-        // Their own week, added up: what is still going to these apps every day.
-        val dailyHours = picked.filter { it.pkg !in removed }.sumOf { it.weekMs } / 3_600_000f / 7f
-        if (left > 0 && dailyHours >= 0.1f) {
+        // Their own week, added up: what is still going to these apps in seven days.
+        val weekHours = picked.filter { it.pkg !in removed }.sumOf { it.weekMs } / 3_600_000f
+        if (left > 0 && weekHours >= 0.1f) {
             Spacer(Modifier.height(w * 0.05f))
             BlurInOut(
                 visible = true,
@@ -4230,23 +4398,39 @@ private fun KomaPhoneList(
                 rise = 8.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    buildAnnotatedString {
-                        append("That's ")
-                        withStyle(
-                            SpanStyle(
-                                brush = Brush.linearGradient(WasteGradient),
-                                fontWeight = FontWeight.Bold,
-                            )
-                        ) { append(clockText(dailyHours)) }
-                        append(" a day")
-                    },
-                    color = Color.White,
-                    fontFamily = CalSansFamily,
-                    fontSize = (w.value * 0.05f).sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = w * 0.03f),
-                )
+                // The whole week in days: 24 h is one. One decimal, no trailing ".0".
+                val tenths = (weekHours / 24f * 10f).roundToInt().coerceAtLeast(1)
+                val daysText = if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+                val number = SpanStyle(color = WeekNumberColor, fontWeight = FontWeight.Bold)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = w * 0.03f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        buildAnnotatedString {
+                            append("That's ")
+                            withStyle(number) { append(clockText(weekHours)) }
+                            append(" a week")
+                        },
+                        color = Color.White,
+                        fontFamily = CalSansFamily,
+                        fontSize = (w.value * 0.05f).sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(w * 0.016f))
+                    Text(
+                        buildAnnotatedString {
+                            append("Like ")
+                            withStyle(number) { append(daysText) }
+                            append(if (tenths == 10) " full day" else " full days")
+                            append(" out of every 7")
+                        },
+                        color = IntroDim,
+                        fontFamily = CalSansFamily,
+                        fontSize = (w.value * 0.038f).sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
