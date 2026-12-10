@@ -44,6 +44,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -129,10 +130,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
@@ -211,8 +214,10 @@ import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.revealMs
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.sin
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -3261,20 +3266,351 @@ private fun iconAccent(icon: ImageBitmap): Color = runCatching {
  * What the phone shows for each "How it works" scene:
  *  0 · the home screen, with the most-used app picked out
  *  1 · a generic scrolling feed under that app's name and icon
- *  2 · the home screen again, the most-used app now locked by Koma
+ *  2 · the home screen, the app gets locked, is tapped and opens on its blocked screen
  *  3 · the same feed dimmed, with Koma's nudge sliding in on top
  */
 @Composable
 private fun KomaPhoneScenes(apps: List<AppUse>, focus: AppUse?, scene: Int, w: Dp) {
     val dim by animateFloatAsState(if (scene == 3) 0.3f else 1f, tween(700), label = "feedDim")
+    // Keyed by the scene itself, so a scene that is fading out keeps its own content.
     Crossfade(
-        targetState = scene == 0 || scene == 2,
+        targetState = scene,
         modifier = Modifier.fillMaxSize(),
         animationSpec = tween(450),
         label = "phoneScene",
-    ) { home ->
-        if (home) KomaPhoneHome(apps, focus, locked = scene == 2, w = w)
-        else KomaPhoneFeed(focus, moving = scene == 1, dim = dim, w = w)
+    ) { s ->
+        when (s) {
+            0 -> KomaPhoneHome(apps, focus, locked = false, w = w)
+            2 -> KomaPhoneBlockedDemo(apps, focus, w)
+            else -> KomaPhoneFeed(focus, moving = s == 1, dim = dim, w = w)
+        }
+    }
+}
+
+private fun blockedEase(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * The home screen, then: lock → tap → the app opens full screen on its blocked page.
+ * The opening is a circle that grows from the icon (same trick as a real app launch):
+ * it starts exactly icon-sized, round, in the icon's colour, and ends as the full screen.
+ */
+@Composable
+private fun KomaPhoneBlockedDemo(apps: List<AppUse>, focus: AppUse?, w: Dp) {
+    val view = LocalView.current
+    var locked by remember { mutableStateOf(false) }
+    val tap = remember { Animatable(0f) }
+    val open = remember { Animatable(0f) }
+    val accent = remember(focus?.pkg) { focus?.icon?.let { iconAccent(it) } ?: PhoneAccentFallback }
+    val showBlocked by remember { derivedStateOf { open.value > 0.3f } }
+
+    LaunchedEffect(focus?.pkg) {
+        delay(450)
+        locked = true
+        view.buzz(Haptic.Soft)
+        if (focus == null) return@LaunchedEffect
+        delay(1250)
+        view.buzz(Haptic.Tick)
+        launch { tap.animateTo(1f, tween(550, easing = LinearOutSlowInEasing)) }
+        delay(220)
+        open.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Where the first icon sits on the home grid (KomaPhoneHome puts the focus app first).
+        val cell = (maxWidth - w * 0.08f) / 4f
+        val iconSize = w * 0.17f
+        val cx = w * 0.04f + cell / 2f
+        val cy = w * (KOMA_PHONE_TOP_INSET + 0.05f) + iconSize / 2f
+
+        KomaPhoneHome(apps, focus, locked, w)
+
+        if (focus != null) {
+            // The tap: a soft disc and ring spreading out of the icon.
+            val r = iconSize * 0.75f
+            Box(
+                Modifier
+                    .offset(x = cx - r, y = cy - r)
+                    .size(r * 2f)
+                    .graphicsLayer {
+                        val t = tap.value
+                        val s = 0.5f + 0.9f * t
+                        scaleX = s
+                        scaleY = s
+                        alpha = if (t <= 0f || t >= 1f) 0f else (1f - t) * 0.6f
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .border(w * 0.006f, Color.White, CircleShape),
+            )
+
+            // The app opening: grows out of the icon until it is the whole screen.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = open.value
+                        alpha = if (p <= 0f) 0f else 1f
+                        transformOrigin = TransformOrigin(cx.toPx() / size.width, cy.toPx() / size.height)
+                        val sx = iconSize.toPx() / size.width
+                        val sy = iconSize.toPx() / size.height
+                        scaleX = sx + (1f - sx) * p
+                        scaleY = sy + (1f - sy) * p
+                        // 50% corners on a screen-shaped box, squeezed to icon size, is a circle.
+                        shape = RoundedCornerShape(percent = (50 - 44 * p).toInt())
+                        clip = true
+                    }
+                    .background(Color(0xFF08080B))
+                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.42f), Color.Transparent)))
+                    // Starts as the icon's own colour so the circle reads as the icon itself.
+                    .drawBehind { drawRect(accent, alpha = (1f - open.value * 2.2f).coerceIn(0f, 1f)) },
+            )
+
+            if (showBlocked) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = blockedEase((open.value - 0.35f) / 0.5f) },
+                ) {
+                    KomaBlockedContent(focus, accent, w)
+                }
+            }
+        }
+    }
+}
+
+/** The blocked page itself: glow, logo with a frosted lower third, lock, message, countdown. */
+@Composable
+private fun KomaBlockedContent(app: AppUse, accent: Color, w: Dp) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val iconIn = remember { Animatable(0f) }
+    val lockIn = remember { Animatable(0f) }
+    val shake = remember { Animatable(1f) } // 1 = at rest
+    var seconds by remember { mutableStateOf(15 * 60) }
+
+    fun wiggle() {
+        scope.launch {
+            shake.snapTo(0f)
+            shake.animateTo(1f, tween(700, easing = LinearEasing))
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        launch { iconIn.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 160f)) }
+        delay(420)
+        launch { lockIn.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 420f)) }
+        delay(160)
+        view.buzz(Haptic.Strong) // the lock lands
+        wiggle()
+    }
+    LaunchedEffect(Unit) {
+        while (seconds > 0) {
+            delay(1000)
+            seconds -= 1
+        }
+    }
+
+    val inf = rememberInfiniteTransition(label = "blocked")
+    val drift by inf.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
+    )
+    val pulse by inf.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "pulse",
+    )
+    val bob by inf.animateFloat(
+        -1f, 1f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob",
+    )
+
+    val iconSize = w * 0.30f
+    val lockSize = w * 0.10f
+
+    Box(Modifier.fillMaxSize()) {
+        // Two slow colour glows that drift about behind everything.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val a = size.width
+                    val c1 = Offset(a * (0.25f + 0.5f * drift), a * 0.45f)
+                    drawCircle(
+                        Brush.radialGradient(listOf(accent.copy(alpha = 0.38f), Color.Transparent), c1, a * 0.8f),
+                        radius = a * 0.8f, center = c1,
+                    )
+                    val c2 = Offset(a * (0.85f - 0.55f * drift), a * 0.95f)
+                    drawCircle(
+                        Brush.radialGradient(listOf(SkipGradient[1].copy(alpha = 0.22f), Color.Transparent), c2, a * 0.7f),
+                        radius = a * 0.7f, center = c2,
+                    )
+                },
+        )
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(top = w * (KOMA_PHONE_TOP_INSET + 0.035f)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) {
+                // Rings pulsing out from behind the logo, once the lock has landed.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            for (k in 0..1) {
+                                val ph = (pulse + k * 0.5f) % 1f
+                                drawCircle(
+                                    accent,
+                                    radius = size.minDimension / 2f * (1f + 0.7f * ph),
+                                    alpha = (1f - ph) * 0.28f * lockIn.value.coerceIn(0f, 1f),
+                                    style = Stroke(width = 1.5.dp.toPx()),
+                                )
+                            }
+                        },
+                )
+                // Logo + lock, together, so the "no" shake moves them as one.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 0.72f + 0.28f * iconIn.value
+                            scaleX = s
+                            scaleY = s
+                            alpha = iconIn.value.coerceIn(0f, 1f)
+                            val k = shake.value
+                            val wob = sin(k * 6f * PI.toFloat()) * (1f - k)
+                            rotationZ = wob * 9f
+                            translationX = wob * 6.dp.toPx()
+                            translationY = bob * 3.dp.toPx()
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            view.buzz(Haptic.Soft)
+                            wiggle()
+                        },
+                ) {
+                    KomaBlockedLogo(app, w)
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = lockSize / 2f)
+                            .graphicsLayer {
+                                val l = lockIn.value
+                                val s = 1f + 0.9f * (1f - l)
+                                scaleX = s
+                                scaleY = s
+                                alpha = l.coerceIn(0f, 1f)
+                                translationY = -(1f - l) * 18.dp.toPx()
+                            }
+                            .size(lockSize)
+                            .clip(CircleShape)
+                            .background(Color(0xFF16121F))
+                            .border(w * 0.005f, Color.White.copy(alpha = 0.22f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Lock, null, tint = KomaColors.Sage,
+                            modifier = Modifier.size(lockSize * 0.52f),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(lockSize / 2f + w * 0.045f))
+            Box(Modifier.fillMaxWidth().padding(horizontal = w * 0.08f), Alignment.TopCenter) {
+                RevealText(
+                    "${app.label} is blocked",
+                    fontSize = (w.value * 0.066f).sp,
+                    lineHeight = (w.value * 0.084f).sp,
+                    delayMillis = 450,
+                )
+            }
+            Spacer(Modifier.height(w * 0.015f))
+            BlurInOut(
+                visible = true,
+                delayMillis = 1100,
+                maxBlur = 8.dp,
+                rise = 6.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = w * 0.1f),
+            ) {
+                Words("Koma is keeping it closed for now.", w.value * 0.037f, IntroDim)
+            }
+            Spacer(Modifier.height(w * 0.03f))
+            BlurInOut(visible = true, delayMillis = 1400, maxBlur = 8.dp, rise = 6.dp) {
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = w * 0.045f, vertical = w * 0.024f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(w * 0.02f)
+                            .graphicsLayer {
+                                alpha = 0.4f + 0.6f * ((sin(pulse * 2f * PI.toFloat()) + 1f) / 2f)
+                            }
+                            .clip(CircleShape)
+                            .background(KomaColors.Sage),
+                    )
+                    Spacer(Modifier.width(w * 0.025f))
+                    Text(
+                        "Opens again in %d:%02d".format(seconds / 60, seconds % 60),
+                        color = Color.White,
+                        fontFamily = CalSansFamily,
+                        fontSize = (w.value * 0.036f).sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The app's logo, big. The top is sharp; the lower third is a blurred copy that fades
+ * towards the bottom, so the logo seems to dissolve into frosted glass under the lock.
+ * (Below Android 12 the blur is skipped and the logo just fades out at the bottom.)
+ */
+@Composable
+private fun KomaBlockedLogo(app: AppUse, w: Dp) {
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            app.icon, null,
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(0f to Color.Black, 0.5f to Color.Black, 0.8f to Color.Transparent),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                .clip(CircleShape),
+        )
+        Image(
+            app.icon, null,
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.45f to Color.Transparent,
+                            0.75f to Color.Black,
+                            1f to Color.Black.copy(alpha = 0.55f),
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                .blur(w * 0.026f, BlurredEdgeTreatment(CircleShape)),
+        )
     }
 }
 
