@@ -183,7 +183,7 @@ fun ParticleDissolve(
                 } else {
                     // Real content only ahead of the ragged edge; whole pixels, so no hairline at the seam.
                     val clipX = floor(min(1f, p / SWEEP + BAND) * size.width)
-                    if (clipX < size.width) clipRect(left = clipX) { this@drawWithContent.drawContent() }
+                    if (clipX < size.width) clipRect(left = clipX) { drawContent() }
                     field?.let { f -> drawIntoCanvas { renderer.draw(it.nativeCanvas, f, p, density, glow) } }
                 }
             },
