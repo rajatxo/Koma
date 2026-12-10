@@ -1015,9 +1015,10 @@ private const val WIDGET_GAP_RATIO = 0.65f
 internal val AccentGradient = listOf(Color(0xFFD4FF9C), Color(0xFF9EF9FF))
 /** Only the skip-intro shimmer, per the owner's pick: pale blue → violet. */
 private val SkipGradient = listOf(Color(0xFFA9CBFF), Color(0xFFB39AFF))
-/** Waste: the top app row's tint and the "still spent" number. Red on purpose. */
-private val WasteRed = Color(0xFFE70000)
-private val WasteGradient = listOf(Color(0xFFE70000), Color(0xFFFF5A36))
+/** Waste: the top app row's wash and the "still spent" number. Hot red → amber, so it lands. */
+private val WasteRed = Color(0xFFFF2E55)
+private val WasteRedEnd = Color(0xFFFF9500)
+private val WasteGradient = listOf(WasteRed, WasteRedEnd)
 
 private val GOALS = listOf(
     "Deeper focus",
@@ -1671,7 +1672,7 @@ private fun SetupPage(
                 contentAlignment = Alignment.Center,
             ) {
                 ShimmerText(
-                    text = "Skip Intro...",
+                    text = "Skip to permissions",
                     fontSize = (unit.value * 0.052f).sp,
                     gradient = SkipGradient,
                     modifier = Modifier
@@ -2493,7 +2494,9 @@ private fun AccessPage(combined: Boolean = false, onBack: () -> Unit, onDone: ()
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(Modifier.height(height * 0.075f))
+                    // Skip path: the copy is shorter, so the first card starts right under it
+                    // (the black fade over its top edge is intentional).
+                    Spacer(Modifier.height(height * if (combined) 0.035f else 0.075f))
                     BlurInOut(visible = ready, keepComposed = false, modifier = Modifier.fillMaxWidth()) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             if (combined) {
@@ -4053,29 +4056,23 @@ private fun KomaPhoneList(
                 rise = 8.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = w * 0.03f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Words("You still hand these apps", w.value * 0.036f, IntroDim)
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(brush = Brush.linearGradient(WasteGradient))) {
-                                append(clockText(dailyHours))
-                            }
-                            append(" a day")
-                        },
-                        color = Color.White,
-                        fontFamily = CalSansFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = (w.value * 0.062f).sp,
-                        textAlign = TextAlign.Center,
-                    )
-                    Words(
-                        "still spent here, every day — ${clockText(dailyHours * 7f)} a week.",
-                        w.value * 0.033f, IntroDim,
-                    )
-                }
+                Text(
+                    buildAnnotatedString {
+                        append("That's ")
+                        withStyle(
+                            SpanStyle(
+                                brush = Brush.linearGradient(WasteGradient),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        ) { append(clockText(dailyHours)) }
+                        append(" a day")
+                    },
+                    color = Color.White,
+                    fontFamily = CalSansFamily,
+                    fontSize = (w.value * 0.05f).sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = w * 0.03f),
+                )
             }
         }
     }
@@ -4088,7 +4085,11 @@ private fun KomaPhoneAppRow(app: AppUse, w: Dp, top: Boolean, onRemove: () -> Un
             .fillMaxWidth()
             .height(w * 0.145f)
             .clip(if (top) CircleShape else RoundedCornerShape(w * 0.035f))
-            .background(if (top) WasteRed.copy(alpha = 0.22f) else Color.Transparent)
+            .background(
+                if (top) Brush.horizontalGradient(
+                    listOf(WasteRed.copy(alpha = 0.42f), WasteRedEnd.copy(alpha = 0.16f)),
+                ) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+            )
             .padding(horizontal = w * 0.05f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -4104,7 +4105,7 @@ private fun KomaPhoneAppRow(app: AppUse, w: Dp, top: Boolean, onRemove: () -> Un
             Text(
                 if (app.weekMs > 0L) "${clockText(app.weekMs / 3_600_000f)} in 7 days"
                 else "No usage time yet",
-                color = if (top) Color(0xFFFFB4A8) else IntroDim,
+                color = if (top) Color(0xFFFFC2A8) else IntroDim,
                 fontFamily = CalSansFamily, fontSize = (w.value * 0.034f).sp,
             )
         }
