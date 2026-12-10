@@ -59,6 +59,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -1159,6 +1160,10 @@ private fun SetupPage(
     var goal by rememberSaveable { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf("") }
     var screenIndex by rememberSaveable { mutableStateOf(-1) }
+    // A dialled answer (whole hours) wins over a preset chip; 0 = nothing dialled yet.
+    var customHours by rememberSaveable { mutableStateOf(0) }
+    // What the hour capsule is showing; separate so turning it can't answer by itself.
+    var dialHours by rememberSaveable { mutableStateOf(6) }
 
     // Lines from steps before this one were restored (rotation etc.), so they skip their reveal.
     // A restored step from an older run is about to be reset, so its lines must reveal again.
@@ -1191,8 +1196,10 @@ private fun SetupPage(
 
     val cleanName = name.trim()
     val screenOption = SCREEN_OPTIONS.getOrNull(screenIndex)
+    val screenLabel = if (customHours > 0) "$customHours hr" else screenOption?.label.orEmpty()
+    val screenGuess = if (customHours > 0) customHours.toFloat() else screenOption?.hours ?: 0f
     val reviewClosing = usage?.let {
-        "You guessed ${screenOption?.label.orEmpty()}.\nYour phone shows about\n" +
+        "You guessed $screenLabel.\nYour phone shows about\n" +
             "${clockText(it.dailyHours)} a day, mostly\non ${it.apps.firstOrNull()?.label ?: "your apps"}."
     } ?: "Thanks, $cleanName.\nI know where to start."
     val closingNow by rememberUpdatedState(reviewClosing)
@@ -1252,7 +1259,7 @@ private fun SetupPage(
     val t3Ask = carryStart + revealMs(role, speed) + beat(PAUSE_SHORT, speed)
     val t3Widget = t3Ask + revealMs(screenAsk, speed) + beat(PAUSE_WIDGET, speed)
 
-    val t4Ask = carryStart + revealMs(screenOption?.label.orEmpty(), speed) + beat(PAUSE_SHORT, speed)
+    val t4Ask = carryStart + revealMs(screenLabel, speed) + beat(PAUSE_SHORT, speed)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1510,7 +1517,7 @@ private fun SetupPage(
                 StepSlot(
                     index = STEP_SCREEN,
                     step = step,
-                    answer = screenOption?.label.orEmpty(),
+                    answer = screenLabel,
                     unit = unit,
                     gap = gap,
                     answerDelay = carryStart,
@@ -1519,14 +1526,43 @@ private fun SetupPage(
                     anchors = anchors,
                     instant = firstStep > STEP_SCREEN + 1,
                 ) {
-                    ChipGroup(
-                        options = SCREEN_OPTIONS.map { it.label },
-                        selected = screenOption?.label.orEmpty(),
-                        unit = unit,
-                        onPick = { picked ->
-                            choose { screenIndex = SCREEN_OPTIONS.indexOfFirst { it.label == picked } }
-                        },
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ChipGroup(
+                            options = SCREEN_OPTIONS.map { it.label },
+                            selected = screenOption?.label.orEmpty(),
+                            unit = unit,
+                            onPick = { picked ->
+                                choose {
+                                    customHours = 0
+                                    screenIndex = SCREEN_OPTIONS.indexOfFirst { it.label == picked }
+                                }
+                            },
+                        )
+                        Spacer(Modifier.height(unit * 0.04f))
+                        // Or dial your own: any whole hour up to 20.
+                        HourCapsule(
+                            value = dialHours,
+                            min = 1,
+                            max = 20,
+                            unit = unit,
+                            onValue = { dialHours = it },
+                        )
+                        Spacer(Modifier.height(unit * 0.028f))
+                        ShimmerText(
+                            text = "Use $dialHours hr",
+                            fontSize = (unit.value * 0.044f).sp,
+                            gradient = AccentGradient,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    choose(Haptic.Strong) {
+                                        screenIndex = -1
+                                        customHours = dialHours
+                                    }
+                                }
+                                .padding(horizontal = unit * 0.05f, vertical = unit * 0.028f),
+                        )
+                    }
                 }
             }
 
@@ -1632,7 +1668,8 @@ private fun SetupPage(
 
         // ── Finale ──
         if (inFinale) {
-            val hours = usage?.dailyHours?.takeIf { it > 0.25f } ?: screenOption?.hours ?: 4.5f
+            val hours = usage?.dailyHours?.takeIf { it > 0.25f }
+                ?: screenGuess.takeIf { it > 0f } ?: 4.5f
             val days = (hours * 365f / 24f).roundToInt().coerceAtLeast(1)
             val years = (hours / WAKING_HOURS * (LIFESPAN - ASSUMED_AGE).coerceAtLeast(1))
                 .roundToInt()
@@ -1651,7 +1688,7 @@ private fun SetupPage(
                             goal = goal,
                             age = ASSUMED_AGE,
                             role = role,
-                            screenTimeLabel = screenOption?.label.orEmpty(),
+                            screenTimeLabel = screenLabel,
                             screenTimeHours = hours,
                         )
                     )
@@ -1685,8 +1722,8 @@ private fun SetupPage(
                                     goal = goal,
                                     age = ASSUMED_AGE,
                                     role = role,
-                                    screenTimeLabel = screenOption?.label.orEmpty(),
-                                    screenTimeHours = screenOption?.hours ?: 4.5f,
+                                    screenTimeLabel = screenLabel,
+                                    screenTimeHours = screenGuess.takeIf { it > 0f } ?: 4.5f,
                                 )
                             )
                         }
@@ -1950,6 +1987,143 @@ private fun AnswerChip(
             fontSize = (unit.value * 0.044f).sp,
             fontWeight = FontWeight.Medium,
         )
+    }
+}
+
+/**
+ * The daily-hours dial: − / a rolling number / + in one capsule. Tap either side, or
+ * drag the number up and down (up = more). Whole hours, [min]..[max].
+ *
+ * [onValue] fires once per step; nothing is committed here — the page's "Use" pill
+ * does that, so turning the dial can never answer the question by accident.
+ */
+@Composable
+private fun HourCapsule(
+    value: Int,
+    min: Int,
+    max: Int,
+    unit: Dp,
+    onValue: (Int) -> Unit,
+) {
+    val view = LocalView.current
+    val pos = remember { Animatable(value.toFloat()) }
+    LaunchedEffect(value) {
+        pos.animateTo(value.toFloat(), spring(dampingRatio = 0.75f, stiffness = 600f))
+    }
+    // Read through the state, so a long drag never works from a stale value.
+    val current = rememberUpdatedState(value)
+    fun bump(steps: Int) {
+        val next = (current.value + steps).coerceIn(min, max)
+        if (next == current.value) return
+        view.rollTick(0.45f)
+        onValue(next)
+    }
+
+    Row(
+        modifier = Modifier
+            .width(unit * 0.62f)
+            .height(unit * 0.155f)
+            .clip(CircleShape)
+            .background(IntroButton)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DialKey("−", unit) { bump(-1) }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .pointerInput(Unit) {
+                    var acc = 0f
+                    detectVerticalDragGestures { change, dy ->
+                        change.consume()
+                        acc -= dy // up is more
+                        val step = size.height * 0.5f
+                        val steps = (acc / step).toInt()
+                        if (steps != 0) {
+                            acc -= steps * step
+                            bump(steps)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HourDigits({ pos.value }, unit)
+                Spacer(Modifier.width(unit * 0.016f))
+                Text(
+                    "hr", color = IntroDim, fontFamily = CalSansFamily,
+                    fontSize = (unit.value * 0.042f).sp,
+                )
+            }
+        }
+        DialKey("+", unit) { bump(1) }
+    }
+}
+
+@Composable
+private fun DialKey(glyph: String, unit: Dp, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(unit * 0.13f)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            glyph, color = Color.White.copy(alpha = 0.85f), fontFamily = CalSansFamily,
+            fontWeight = FontWeight.Medium, fontSize = (unit.value * 0.075f).sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Two digit windows: the tens (fades in once the number reaches 10) and the ones. */
+@Composable
+private fun HourDigits(pos: () -> Float, unit: Dp) {
+    val cell = unit * 0.10f
+    val digitW = unit * 0.062f
+    Row(Modifier.height(cell), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .width(digitW)
+                .height(cell)
+                .clipToBounds()
+                .graphicsLayer { alpha = ((pos() - 9.15f) / 0.8f).coerceIn(0f, 1f) },
+        ) {
+            DigitStrip({ (pos() / 10f) % 10f }, cell, unit)
+        }
+        Box(Modifier.width(digitW).height(cell).clipToBounds()) {
+            DigitStrip({ pos() % 10f }, cell, unit)
+        }
+    }
+}
+
+/**
+ * 0–9 with a second 0 underneath. The strip's window reads one cell, so where the
+ * count wraps the pixels are identical: no jump, just the next number rolling in.
+ */
+@Composable
+private fun DigitStrip(offset: () -> Float, cell: Dp, unit: Dp) {
+    val cellPx = with(LocalDensity.current) { cell.toPx() }
+    Column(
+        Modifier.fillMaxWidth().graphicsLayer { translationY = -offset() * cellPx },
+    ) {
+        for (d in 0..10) {
+            Box(Modifier.height(cell).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = (d % 10).toString(),
+                    color = Color.White,
+                    fontFamily = CalSansFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (unit.value * 0.072f).sp,
+                    lineHeight = (unit.value * 0.072f).sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
