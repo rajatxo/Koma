@@ -11,6 +11,12 @@ import com.rajatxo.koma.data.KomaAccountStore
 import com.rajatxo.koma.ui.screens.HomeScreen
 import com.rajatxo.koma.ui.screens.OnboardingScreen
 
+/**
+ * shortcut: while the inside of the app is being built, this opens straight
+ * into Home and skips the onboarding. Set it to false to see the intro again.
+ */
+private const val START_INSIDE = true
+
 @Composable
 fun KomaRoot() {
     val context = LocalContext.current
@@ -31,7 +37,7 @@ fun KomaRoot() {
         mutableStateOf(prefs.getLong("intro_seen", -1L) == versionCode)
     }
 
-    if (onboardingComplete && introDone) {
+    if (START_INSIDE || (onboardingComplete && introDone)) {
         HomeScreen()
     } else {
         OnboardingScreen(
