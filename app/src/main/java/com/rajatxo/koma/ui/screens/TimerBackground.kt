@@ -23,8 +23,11 @@ import kotlin.random.Random
 /** 1 = the approved speed. Lower is slower. */
 private const val FogSpeed = 0.6f
 
-/** How much of the screen the fog covers, measured from the top. */
-private const val FogFraction = 0.55f
+/** The fog ends this far down the screen, below the watch. */
+private const val FogEnd = 0.68f
+
+/** The fade only starts here, so the watch never sits on a fading background. */
+private const val FogFadeFrom = 0.56f
 
 /** Fog is soft, so it is rendered small and stretched to the screen. */
 private const val FrameWidth = 180
@@ -60,7 +63,7 @@ fun TimerBackground() {
 
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Page)
-        val fogHeight = size.height * FogFraction
+        val fogHeight = size.height * FogEnd
         frame?.let {
             drawImage(
                 image = it,
@@ -68,8 +71,8 @@ fun TimerBackground() {
                 filterQuality = FilterQuality.Medium,
             )
         }
-        // Melt the fog's lower edge into the page.
-        val fadeFrom = fogHeight * 0.55f
+        // Melt the fog's lower edge into the page, below the watch.
+        val fadeFrom = size.height * FogFadeFrom
         drawRect(
             brush = Brush.verticalGradient(
                 0f to Color.Transparent,
