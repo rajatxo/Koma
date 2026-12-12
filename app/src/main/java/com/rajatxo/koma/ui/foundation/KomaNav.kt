@@ -123,11 +123,11 @@ enum class KomaTab(val label: String) {
 private val NavOrder = listOf(KomaTab.Home, KomaTab.Apps, KomaTab.Timer, KomaTab.Blocker)
 
 /** Sizes as multiples of the bar height. */
-private const val SlotWidthRatio = 1.36f
+private const val SlotWidthRatio = 1.40f
 private const val SidePadRatio = 0.06f
 private const val PillInsetRatio = 0.04f
 private const val PillHeightRatio = 0.82f
-private const val IconRatio = 0.36f
+private const val IconRatio = 0.38f
 
 /** Capsule body, top -> bottom. Dark at the top, getting properly black toward the bottom. */
 private val NavBodyTop = Color(0xFF0E0E0E)
@@ -243,9 +243,9 @@ fun telegramNavMetrics(
     // Whole bar width, measured in bar heights.
     val widthInBars = n * SlotWidthRatio + 2f * SidePadRatio
 
-    // 14.5% of the width (the reference's proportion), never taller than 10% of the
+    // 15% of the width (the reference's proportion), never taller than 10.5% of the
     // height, and never wider than 92% of the width.
-    val bar = minOf(w * 0.145f, h * 0.10f, w * 0.92f / widthInBars).coerceIn(40.dp, 64.dp)
+    val bar = minOf(w * 0.150f, h * 0.105f, w * 0.92f / widthInBars).coerceIn(40.dp, 66.dp)
 
     return TelegramNavMetrics(
         barWidth = bar * widthInBars,
