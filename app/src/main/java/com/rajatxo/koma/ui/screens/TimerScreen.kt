@@ -24,8 +24,8 @@ import androidx.compose.ui.unit.IntSize
 import com.rajatxo.koma.R
 import kotlin.math.roundToInt
 
-private const val CenterY = 0.31f      // watch centre, fraction of screen height
-private const val WidthF = 0.68f       // case diameter, fraction of screen width
+private const val CenterY = 0.33f      // watch centre, fraction of screen height
+private const val WidthF = 0.72f       // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 
 /**
@@ -33,8 +33,8 @@ private const val Dial = 0.835f        // dial radius, fraction of case radius
  * (res/drawable-nodpi/watch_silver.png), so the page draws instantly and the
  * metal stays crisp at any density. Only the hands are drawn per frame.
  *
- * The watch is composited straight onto the page, so the shared glow background
- * shows through around it. `CenterY` / `WidthF` place it.
+ * The backdrop is TimerBackground (its own file). `CenterY` / `WidthF` place the
+ * watch; `WidthF` zooms the whole clock.
  */
 @Composable
 fun TimerScreen(seconds: Int = 10 * 3600 + 10 * 60 + 35) {
@@ -47,24 +47,11 @@ fun TimerScreen(seconds: Int = 10 * 3600 + 10 * 60 + 35) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         val r = w * WidthF / 2f
+        val c = Offset(w / 2f, h * CenterY)
+
+        TimerBackground(center = c, radius = r * 1.95f)
 
         Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(w / 2f, h * CenterY)
-
-            // The page's glow: a soft white halo around the watch, in place of the
-            // top-of-screen gradient the other tabs use.
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.10f),
-                    0.35f to Color.White.copy(alpha = 0.05f),
-                    1f to Color.Transparent,
-                    center = c,
-                    radius = r * 1.95f,
-                ),
-                radius = r * 1.95f,
-                center = c,
-            )
-
             // Bitmap geometry: case diameter is 2r, ring adds 0.75r above the centre.
             drawImage(
                 image = watch,
