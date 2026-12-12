@@ -11,7 +11,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -348,31 +352,53 @@ private fun KomaCapsule(
             .drawWithContent {
                 drawCapsuleFace()
                 drawContent()
-                drawRim(edgeTop = 0.16f, edgeMid = 0.04f, edgeBottom = 0.035f, specular = 0.24f)
+                drawRim(edgeTop = 0.16f, edgeMid = 0.04f, edgeBottom = 0.20f, specular = 0.24f)
             }
             .pointerInput(sidePadPx, slotPx) {
-                detectHorizontalDragGestures(
-                    onDragStart = { start -> dragX = start.x },
-                    onDragCancel = { dragX = null },
-                    onDragEnd = {
-                        val x = dragX
-                        val list = latestTabs
-                        dragX = null
-                        if (x != null && list.isNotEmpty()) {
-                            val i = ((x - sidePadPx) / slotPx).toInt().coerceIn(0, list.lastIndex)
-                            val tab = list[i]
-                            // Lifted over a different tab: open it.
-                            if (tab != latestActive) {
-                                pendingTab = tab
-                                latestSelect(tab)
-                            }
+                // Hold + drag. Runs on the Initial pass (before the tab items see the touch),
+                // keeps following the finger even when it slides off the bar, and only takes
+                // over once the finger has really moved, so a plain tap still reaches the item.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val startX = down.position.x
+                    val slop = viewConfiguration.touchSlop
+                    var dragStarted = false
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                        if (!dragStarted && abs(change.position.x - startX) > slop) {
+                            dragStarted = true
                         }
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        dragX = change.position.x
-                    },
-                )
+
+                        if (change.changedToUpIgnoreConsumed()) {
+                            if (dragStarted) {
+                                change.consume() // not a tap
+                                val x = dragX
+                                val list = latestTabs
+                                dragX = null
+                                if (x != null && list.isNotEmpty()) {
+                                    val i = ((x - sidePadPx) / slotPx).toInt().coerceIn(0, list.lastIndex)
+                                    val tab = list[i]
+                                    // Lifted over a different tab: open it.
+                                    if (tab != latestActive) {
+                                        pendingTab = tab
+                                        latestSelect(tab)
+                                    }
+                                }
+                            }
+                            break
+                        }
+
+                        if (dragStarted) {
+                            change.consume()
+                            dragX = change.position.x
+                        }
+                    }
+                    // Gesture ended or was cancelled: never leave the pill stuck mid-drag.
+                    dragX = null
+                }
             },
     ) {
         // ---- Lit pill (behind the icons) -------------------------------------
@@ -546,7 +572,8 @@ private fun DrawScope.drawRim(
     drawRoundRect(
         brush = Brush.verticalGradient(
             0.0f to Color.White.copy(alpha = edgeTop),
-            0.5f to Color.White.copy(alpha = edgeMid),
+            0.45f to Color.White.copy(alpha = edgeMid),
+            0.78f to Color.White.copy(alpha = edgeMid),
             1.0f to Color.White.copy(alpha = edgeBottom),
             startY = 0f,
             endY = h,
