@@ -73,13 +73,13 @@ import kotlinx.coroutines.launch
  *  Tabs: Home · Apps · Timer · Blocker
  *
  *  LOOK  (matched to the reference nav, every size is a fraction of bar height)
- *   - Capsule: near-black body, lighter at the top, soft sheen on the upper half,
- *     faint light along the bottom edge, 1dp glass rim (bright on top, dim in the
- *     middle, a little light again at the bottom) plus a specular streak that
- *     fades out toward both ends of the top edge. Deep drop shadow underneath.
- *   - Selected pill: a dark "lens". Almost-black centre, light rim that glows all
- *     the way round (stronger at the two rounded ends), top-lit sheen, its own
- *     glass rim + specular streak.
+ *   - Capsule: near-black, almost flat body. ONE soft light in the top centre
+ *     (fades out before the ends), a very faint light at the bottom centre, thin
+ *     glass rim with a specular streak that is brightest in the middle of the
+ *     top edge and fades out toward both ends.
+ *   - Selected pill: dark "button". Top and sides stay dark; the only light is a
+ *     soft glow + a brighter hairline along the BOTTOM edge. No glow around the
+ *     other sides.
  *   - Icons: bold, rounded, filled. Mid-grey with a soft top-to-bottom gradient
  *     when idle, bright silver when selected.
  *   - Icon-only, equal-width slots, exactly like the reference.
@@ -121,17 +121,23 @@ private const val PillInsetRatio = 0.04f
 private const val PillHeightRatio = 0.82f
 private const val IconRatio = 0.36f
 
-/** Capsule body, top -> bottom. */
-private val NavBodyTop = Color(0xFF1B1B1B)
-private val NavBodyUpper = Color(0xFF111111)
-private val NavBodyLower = Color(0xFF0A0A0A)
-private val NavBodyBottom = Color(0xFF0E0E0E)
+/** Capsule body, top -> bottom. Nearly flat: the light comes from the glows. */
+private val NavBodyTop = Color(0xFF0E0E0E)
+private val NavBodyUpper = Color(0xFF0B0B0B)
+private val NavBodyLower = Color(0xFF090909)
+private val NavBodyBottom = Color(0xFF0B0B0B)
 
-/** Selected pill, centre -> rim. */
-private val NavPillCore = Color(0xFF050505)
-private val NavPillCoreEdge = Color(0xFF090909)
-private val NavPillShoulder = Color(0xFF161616)
-private val NavPillRim = Color(0xFF2B2B2B)
+/** Selected pill, top -> bottom: dark almost all the way, lifting at the bottom. */
+private val NavPillTop = Color(0xFF060606)
+private val NavPillMid = Color(0xFF0A0A0A)
+private val NavPillBottom = Color(0xFF161616)
+
+/** Light strengths. Turn these up / down to taste (0f = off). */
+private const val CapsuleTopGlowAlpha = 0.07f      // soft light, top centre of the bar
+private const val CapsuleBottomGlowAlpha = 0.025f  // faint light, bottom centre of the bar
+private const val PillBottomGlowAlpha = 0.15f      // soft glow inside the pill, bottom
+private const val PillRimBottomAlpha = 0.28f       // bright hairline along the pill's bottom
+private const val PillRimOtherAlpha = 0.05f        // the pill's rim everywhere else (dim)
 
 /** Icon ink: idle (top, bottom) and selected (top, bottom). */
 private val NavIconIdleTop = Color(0xFF9B9B9B)
@@ -312,7 +318,7 @@ private fun KomaCapsule(
             .drawWithContent {
                 drawCapsuleFace()
                 drawContent()
-                drawRim(edgeTop = 0.20f, edgeMid = 0.05f, edgeBottom = 0.12f, specular = 0.22f)
+                drawRim(edgeTop = 0.16f, edgeMid = 0.04f, edgeBottom = 0.07f, specular = 0.24f)
             }
             .pointerInput(swipeThresholdPx) {
                 var travel = 0f
@@ -383,7 +389,7 @@ private fun KomaCapsule(
 
 // ------------------------------- drawing -------------------------------------
 
-/** Body of the capsule: dark glass, lit from the top. */
+/** Body of the capsule: near-black glass with a soft light in the top centre. */
 private fun DrawScope.drawCapsuleFace() {
     val w = size.width
     val h = size.height
@@ -399,71 +405,93 @@ private fun DrawScope.drawCapsuleFace() {
         ),
     )
 
-    // Soft sheen on the upper half.
-    drawRect(
-        brush = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.06f),
-            1f to Color.Transparent,
-            startY = 0f,
-            endY = h * 0.50f,
-        ),
-        size = Size(w, h * 0.50f),
+    // Light in the top centre only: a wide flat ellipse that is gone before the ends.
+    softGlow(
+        center = Offset(w / 2f, 0f),
+        radiusX = w * 0.42f,
+        radiusY = h * 0.90f,
+        alpha = CapsuleTopGlowAlpha,
     )
 
-    // Faint light gathering along the bottom edge.
-    drawRect(
-        brush = Brush.verticalGradient(
-            0f to Color.Transparent,
-            1f to Color.White.copy(alpha = 0.035f),
-            startY = h * 0.82f,
-            endY = h,
-        ),
-        topLeft = Offset(0f, h * 0.82f),
-        size = Size(w, h * 0.18f),
+    // Very faint light gathering at the bottom centre.
+    softGlow(
+        center = Offset(w / 2f, h),
+        radiusX = w * 0.40f,
+        radiusY = h * 0.45f,
+        alpha = CapsuleBottomGlowAlpha,
     )
 }
 
 /**
- * The selected pill, drawn in its own (stretching) bounds: a dark lens with a
- * light rim that glows all the way round, top-lit, with a glass edge.
+ * A white glow that is strongest at [center] and fades to nothing at the edge of
+ * an ellipse [radiusX] wide and [radiusY] tall (a circle stretched with a transform).
+ */
+private fun DrawScope.softGlow(center: Offset, radiusX: Float, radiusY: Float, alpha: Float) {
+    if (alpha <= 0f || radiusX <= 0f || radiusY <= 0f) return
+    val r = 100f
+    withTransform({ scale(scaleX = radiusX / r, scaleY = radiusY / r, pivot = center) }) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color.White.copy(alpha = alpha),
+                1f to Color.Transparent,
+                center = center,
+                radius = r,
+            ),
+            radius = r,
+            center = center,
+        )
+    }
+}
+
+/**
+ * The selected pill, drawn in its own (stretching) bounds: a dark button that is
+ * only lit along the bottom. Top and sides stay dark.
  */
 private fun DrawScope.drawNavPill() {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return
 
-    // Elliptical radial gradient: draw a square h x h and stretch it to w x h, so
-    // the glow follows the pill's shape instead of being a circle.
-    withTransform({ scale(scaleX = w / h, scaleY = 1f, pivot = Offset.Zero) }) {
-        drawRect(
-            brush = Brush.radialGradient(
-                0.00f to NavPillCore,
-                0.66f to NavPillCoreEdge,
-                0.86f to NavPillShoulder,
-                1.00f to NavPillRim,
-                center = Offset(h / 2f, h / 2f),
-                radius = h / 2f,
-            ),
-            size = Size(h, h),
-        )
-    }
-
-    // Light from above.
+    // Dark body, lifting only at the very bottom.
     drawRect(
         brush = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.06f),
-            1f to Color.Transparent,
+            0.00f to NavPillTop,
+            0.55f to NavPillMid,
+            1.00f to NavPillBottom,
             startY = 0f,
-            endY = h * 0.45f,
+            endY = h,
         ),
-        size = Size(w, h * 0.45f),
     )
 
-    drawRim(edgeTop = 0.20f, edgeMid = 0.05f, edgeBottom = 0.12f, specular = 0.30f)
+    // Soft glow rising from the bottom centre.
+    softGlow(
+        center = Offset(w / 2f, h),
+        radiusX = w * 0.50f,
+        radiusY = h * 0.60f,
+        alpha = PillBottomGlowAlpha,
+    )
+
+    // Hairline rim: dim all round, bright only along the bottom.
+    val stroke = 0.85.dp.toPx()
+    val rimSize = Size(w - stroke, h - stroke)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            0.00f to Color.White.copy(alpha = PillRimOtherAlpha),
+            0.45f to Color.White.copy(alpha = PillRimOtherAlpha * 0.5f),
+            0.75f to Color.White.copy(alpha = PillRimOtherAlpha * 1.2f),
+            1.00f to Color.White.copy(alpha = PillRimBottomAlpha),
+            startY = 0f,
+            endY = h,
+        ),
+        topLeft = Offset(stroke / 2f, stroke / 2f),
+        size = rimSize,
+        cornerRadius = CornerRadius(rimSize.height / 2f),
+        style = Stroke(width = stroke),
+    )
 }
 
 /**
- * Glass edge for any stadium shape that fills this scope: a hairline that is
+ * Glass edge for the capsule (a stadium shape that fills this scope): a hairline that is
  * bright on top, dim in the middle and slightly lit at the bottom, plus a
  * specular streak along the top edge that fades out toward both ends.
  */
