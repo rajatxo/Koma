@@ -50,12 +50,14 @@ fun HomeScreen() {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(KomaColors.Canvas)
-            .glowBackground(),
+            .background(KomaColors.Canvas),
     ) {
         val width = maxWidth
         val height = maxHeight
         var activeTab by rememberSaveable { mutableStateOf(KomaTab.Home) }
+
+        // Top glow on every page except Timer, which lights its own clock instead.
+        if (activeTab != KomaTab.Timer) Box(Modifier.fillMaxSize().glowBackground())
 
         // Wordmark and profile only belong on Home; other tabs own their own top.
         if (activeTab == KomaTab.Home) Header(width = width, height = height)

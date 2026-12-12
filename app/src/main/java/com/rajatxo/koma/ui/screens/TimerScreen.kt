@@ -51,6 +51,20 @@ fun TimerScreen(seconds: Int = 10 * 3600 + 10 * 60 + 35) {
         Canvas(Modifier.fillMaxSize()) {
             val c = Offset(w / 2f, h * CenterY)
 
+            // The page's glow: a soft white halo around the watch, in place of the
+            // top-of-screen gradient the other tabs use.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to Color.White.copy(alpha = 0.10f),
+                    0.35f to Color.White.copy(alpha = 0.05f),
+                    1f to Color.Transparent,
+                    center = c,
+                    radius = r * 1.95f,
+                ),
+                radius = r * 1.95f,
+                center = c,
+            )
+
             // Bitmap geometry: case diameter is 2r, ring adds 0.75r above the centre.
             drawImage(
                 image = watch,
