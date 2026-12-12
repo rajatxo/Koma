@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,10 +87,12 @@ import kotlinx.coroutines.launch
  *   - Icon-only, equal-width slots, exactly like the reference.
  *
  *  MOTION
- *   - The pill slides to the tapped tab on a lightly damped spring; its leading
+ *   - Tap a tab: the pill slides to it on a lightly damped spring; its leading
  *     edge moves faster than the trailing edge so it stretches while travelling.
- *   - Icon pop on select, press-in squish, 25 ms haptic, swipe the bar to change
- *     tab (wraps around).
+ *   - Hold and drag along the bar: the pill lifts slightly, follows the finger
+ *     (stretching as it goes) and each icon lights up as the pill passes under it.
+ *     Lift your finger and the tab under the pill opens; the pill settles into it.
+ *   - Icon pop on select, press-in squish, 25 ms haptic on tab change.
  *
  *  FITS ANY SCREEN (Koma layout laws)
  *   - Root is BoxWithConstraints; every size derives from maxWidth / maxHeight.
@@ -121,11 +125,11 @@ private const val PillInsetRatio = 0.04f
 private const val PillHeightRatio = 0.82f
 private const val IconRatio = 0.36f
 
-/** Capsule body, top -> bottom. Nearly flat: the light comes from the glows. */
+/** Capsule body, top -> bottom. Dark at the top, getting properly black toward the bottom. */
 private val NavBodyTop = Color(0xFF0E0E0E)
-private val NavBodyUpper = Color(0xFF0B0B0B)
-private val NavBodyLower = Color(0xFF090909)
-private val NavBodyBottom = Color(0xFF0B0B0B)
+private val NavBodyUpper = Color(0xFF0A0A0A)
+private val NavBodyLower = Color(0xFF050505)
+private val NavBodyBottom = Color(0xFF030303)
 
 /** Selected pill, top -> bottom: dark almost all the way, lifting at the bottom. */
 private val NavPillTop = Color(0xFF060606)
@@ -134,7 +138,7 @@ private val NavPillBottom = Color(0xFF161616)
 
 /** Light strengths. Turn these up / down to taste (0f = off). */
 private const val CapsuleTopGlowAlpha = 0.07f      // soft light, top centre of the bar
-private const val CapsuleBottomGlowAlpha = 0.025f  // faint light, bottom centre of the bar
+private const val CapsuleBottomGlowAlpha = 0.008f  // almost-off light, bottom centre of the bar
 private const val PillBottomGlowAlpha = 0.15f      // soft glow inside the pill, bottom
 private const val PillRimBottomAlpha = 0.28f       // bright hairline along the pill's bottom
 private const val PillRimOtherAlpha = 0.05f        // the pill's rim everywhere else (dim)
@@ -254,7 +258,7 @@ fun telegramNavMetrics(
 
 /**
  * The dark capsule: shadow, glass body, the sliding lit pill, the row of tabs and
- * the glass rim on top of everything.
+ * the glass rim on top of everything. Supports tap, and hold-and-drag to pick a tab.
  */
 @Composable
 private fun KomaCapsule(
@@ -268,40 +272,66 @@ private fun KomaCapsule(
     val slotPx = with(density) { metrics.slotWidth.toPx() }
     val insetPx = with(density) { metrics.pillInsetH.toPx() }
     val pillHeightPx = with(density) { metrics.pillHeight.roundToPx() }
-    val swipeThresholdPx = with(density) { 28.dp.toPx() }
 
-    // Latest values for the long-lived swipe detector below.
+    // Latest values for the long-lived drag detector below.
     val latestSelect by rememberUpdatedState(onSelect)
     val latestTabs by rememberUpdatedState(tabs)
     val latestActive by rememberUpdatedState(activeTab)
 
-    val activeIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
+    // Finger x (in bar pixels) while dragging, null otherwise.
+    var dragX by remember { mutableStateOf<Float?>(null) }
+    // Tab picked on release, held until activeTab catches up so the pill never flickers back.
+    var pendingTab by remember { mutableStateOf<KomaTab?>(null) }
+    LaunchedEffect(activeTab) { pendingTab = null }
 
-    // Slots are equal width, so the pill's target edges are plain arithmetic.
-    val targetLeft = sidePadPx + activeIndex * slotPx + insetPx
-    val targetRight = sidePadPx + (activeIndex + 1) * slotPx - insetPx
+    val dragging = dragX != null
+    val lastIndex = (tabs.size - 1).coerceAtLeast(0)
+
+    // Which slot the pill is over right now (finger while dragging, else the chosen tab).
+    val shownIndex = dragX
+        ?.let { ((it - sidePadPx) / slotPx).toInt().coerceIn(0, lastIndex) }
+        ?: tabs.indexOf(pendingTab ?: activeTab).coerceAtLeast(0)
+    val shownTab = tabs.getOrNull(shownIndex) ?: activeTab
+
+    // Pill edges. Resting: exactly on the slot. Dragging: centred on the finger, clamped to the bar.
+    val pillWidthPx = slotPx - 2f * insetPx
+    val minCenter = sidePadPx + slotPx / 2f
+    val maxCenter = sidePadPx + (lastIndex + 0.5f) * slotPx
+    val targetLeft = dragX
+        ?.let { it.coerceIn(minCenter, maxCenter) - pillWidthPx / 2f }
+        ?: (sidePadPx + shownIndex * slotPx + insetPx)
+    val targetRight = targetLeft + pillWidthPx
 
     // Pill edges, animated separately so the pill stretches while it travels.
     val pillLeft = remember { Animatable(targetLeft) }
     val pillRight = remember { Animatable(targetRight) }
-    LaunchedEffect(targetLeft, targetRight) {
+    LaunchedEffect(targetLeft, targetRight, dragging) {
         val goingRight = targetLeft > pillLeft.value
+        // Leading edge is stiffer (arrives first), trailing edge catches up.
+        val leadK = if (dragging) 1100f else 700f
+        val trailK = if (dragging) 650f else 420f
         coroutineScope {
-            // Leading edge is stiffer (arrives first), trailing edge catches up.
             launch {
                 pillLeft.animateTo(
                     targetLeft,
-                    spring(dampingRatio = 0.80f, stiffness = if (goingRight) 420f else 700f),
+                    spring(dampingRatio = 0.80f, stiffness = if (goingRight) trailK else leadK),
                 )
             }
             launch {
                 pillRight.animateTo(
                     targetRight,
-                    spring(dampingRatio = 0.80f, stiffness = if (goingRight) 700f else 420f),
+                    spring(dampingRatio = 0.80f, stiffness = if (goingRight) leadK else trailK),
                 )
             }
         }
     }
+
+    // The pill lifts a little while it is being dragged.
+    val pillScale by animateFloatAsState(
+        targetValue = if (dragging) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "navPillLift",
+    )
 
     Box(
         modifier = Modifier
@@ -318,29 +348,29 @@ private fun KomaCapsule(
             .drawWithContent {
                 drawCapsuleFace()
                 drawContent()
-                drawRim(edgeTop = 0.16f, edgeMid = 0.04f, edgeBottom = 0.07f, specular = 0.24f)
+                drawRim(edgeTop = 0.16f, edgeMid = 0.04f, edgeBottom = 0.035f, specular = 0.24f)
             }
-            .pointerInput(swipeThresholdPx) {
-                var travel = 0f
+            .pointerInput(sidePadPx, slotPx) {
                 detectHorizontalDragGestures(
-                    onDragStart = { travel = 0f },
-                    onDragCancel = { travel = 0f },
+                    onDragStart = { start -> dragX = start.x },
+                    onDragCancel = { dragX = null },
                     onDragEnd = {
+                        val x = dragX
                         val list = latestTabs
-                        val index = list.indexOf(latestActive)
-                        if (list.size > 1 && index >= 0) {
-                            // Swipe left = next tab, swipe right = previous (wraps around).
-                            if (travel <= -swipeThresholdPx) {
-                                latestSelect(list[(index + 1) % list.size])
-                            } else if (travel >= swipeThresholdPx) {
-                                latestSelect(list[(index - 1 + list.size) % list.size])
+                        dragX = null
+                        if (x != null && list.isNotEmpty()) {
+                            val i = ((x - sidePadPx) / slotPx).toInt().coerceIn(0, list.lastIndex)
+                            val tab = list[i]
+                            // Lifted over a different tab: open it.
+                            if (tab != latestActive) {
+                                pendingTab = tab
+                                latestSelect(tab)
                             }
                         }
-                        travel = 0f
                     },
-                    onHorizontalDrag = { change, dragAmount ->
+                    onHorizontalDrag = { change, _ ->
                         change.consume()
-                        travel += dragAmount
+                        dragX = change.position.x
                     },
                 )
             },
@@ -361,6 +391,10 @@ private fun KomaCapsule(
                             )
                         }
                     }
+                    .graphicsLayer {
+                        scaleX = pillScale
+                        scaleY = pillScale
+                    }
                     .clip(CircleShape)
                     .drawBehind { drawNavPill() },
             )
@@ -377,7 +411,8 @@ private fun KomaCapsule(
                 key(tab) {
                     KomaNavItem(
                         tab = tab,
-                        isActive = tab == activeTab,
+                        // Lights up as the pill passes over it.
+                        isActive = tab == shownTab,
                         metrics = metrics,
                         onClick = { onSelect(tab) },
                     )
@@ -397,8 +432,8 @@ private fun DrawScope.drawCapsuleFace() {
     drawRect(
         brush = Brush.verticalGradient(
             0.00f to NavBodyTop,
-            0.28f to NavBodyUpper,
-            0.70f to NavBodyLower,
+            0.22f to NavBodyUpper,
+            0.55f to NavBodyLower,
             1.00f to NavBodyBottom,
             startY = 0f,
             endY = h,
