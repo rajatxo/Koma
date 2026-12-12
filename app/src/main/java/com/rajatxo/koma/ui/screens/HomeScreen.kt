@@ -64,7 +64,10 @@ fun HomeScreen() {
             animationSpec = tween(durationMillis = 220),
             label = "tabPage",
         ) { tab ->
-            TabPage(tab = tab, width = width)
+            when (tab) {
+                KomaTab.Timer -> TimerScreen()
+                else -> TabPage(tab = tab, width = width)
+            }
         }
 
         // White nav capsule, centred at the bottom, nav inset owned here.
