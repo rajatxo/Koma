@@ -1,5 +1,6 @@
 package com.rajatxo.koma.ui.foundation
 
+import android.content.Context
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.animation.animateColorAsState
@@ -9,87 +10,91 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.rajatxo.koma.R
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /*
  * =============================================================================
- *  KomaNav.kt  —  everything the bar needs: the tab list, the metrics, the
- *  capsule, the items and the icon lookups. One file, no other nav code.
+ *  KomaNav.kt  —  the whole bottom bar in one file: tab list, metrics, the dark
+ *  glass capsule, the lit pill, the items and the four icons (drawn in code).
  * =============================================================================
- *  Tabs: Home · Timer · Blocker   (Apps is no longer part of the bar)
+ *  Tabs: Home · Apps · Timer · Blocker
  *
- *  LOOK  (measured from the reference image, every number is a fraction of the
- *         bar height H so it scales on any screen)
- *   - Three stacked capsules: a white tray (7.3% of H rim), a light-grey inner
- *     capsule (#EDEDED) sitting inside it with its own soft shadow, and the
- *     graphite pill on top of that.
- *   - Big soft shadow around the capsule (tight contact shadow + wide ambient).
- *   - Selected tab: graphite pill (#202020), brighter inner glow at the two
- *     rounded ends (#323232 -> #202020), 1px darker edge (#151515) and its own
- *     soft drop shadow, sitting a little lower than centre.
- *   - Idle icon + label: near-black (#121212). Selected: white.
- *   - Tabs HUG their content (icon + label + side padding), like the reference,
- *     so the pill is exactly as wide as the active tab.
+ *  LOOK  (matched to the reference nav, every size is a fraction of bar height)
+ *   - Capsule: near-black body, lighter at the top, soft sheen on the upper half,
+ *     faint light along the bottom edge, 1dp glass rim (bright on top, dim in the
+ *     middle, a little light again at the bottom) plus a specular streak that
+ *     fades out toward both ends of the top edge. Deep drop shadow underneath.
+ *   - Selected pill: a dark "lens". Almost-black centre, light rim that glows all
+ *     the way round (stronger at the two rounded ends), top-lit sheen, its own
+ *     glass rim + specular streak.
+ *   - Icons: bold, rounded, filled. Mid-grey with a soft top-to-bottom gradient
+ *     when idle, bright silver when selected.
+ *   - Icon-only, equal-width slots, exactly like the reference.
  *
  *  MOTION
- *   - The pill slides to the tapped tab on a lightly damped spring. Its leading
- *     edge moves faster than the trailing edge, so it stretches while travelling.
- *   - Icon pop on select, outline -> filled cross-fade, press-in squish,
- *     25 ms haptic on change, swipe the bar left / right to change tab.
+ *   - The pill slides to the tapped tab on a lightly damped spring; its leading
+ *     edge moves faster than the trailing edge so it stretches while travelling.
+ *   - Icon pop on select, press-in squish, 25 ms haptic, swipe the bar to change
+ *     tab (wraps around).
  *
  *  FITS ANY SCREEN (Koma layout laws)
- *   - Root is BoxWithConstraints; every size derives from maxWidth/maxHeight.
+ *   - Root is BoxWithConstraints; every size derives from maxWidth / maxHeight.
  *   - No insets here — the caller positions the bar and owns the bottom inset.
+ *   - No drawables: the old ic_home / ic_apps / ic_timer / ic_blocker (and their
+ *     _filled versions) are no longer used by this file.
  * =============================================================================
  */
 
@@ -106,61 +111,60 @@ enum class KomaTab(val label: String) {
 
 // ----------------------------- tunables --------------------------------------
 
-/** Idle icon + label colour. */
-private val NavInk = Color(0xFF121212)
+/** Left -> right order of the bar (fixed). */
+private val NavOrder = listOf(KomaTab.Home, KomaTab.Apps, KomaTab.Timer, KomaTab.Blocker)
 
-/** Selected icon + label colour (on the graphite pill). */
-private val NavInkActive = Color.White
+/** Sizes as multiples of the bar height. */
+private const val SlotWidthRatio = 1.36f
+private const val SidePadRatio = 0.06f
+private const val PillInsetRatio = 0.04f
+private const val PillHeightRatio = 0.82f
+private const val IconRatio = 0.36f
 
-/** Thick outer rim of the capsule. */
-private val NavRim = Color.White
+/** Capsule body, top -> bottom. */
+private val NavBodyTop = Color(0xFF1B1B1B)
+private val NavBodyUpper = Color(0xFF111111)
+private val NavBodyLower = Color(0xFF0A0A0A)
+private val NavBodyBottom = Color(0xFF0E0E0E)
 
-/** Light-grey face inside the rim. */
-private val NavFace = Color(0xFFEDEDED)
+/** Selected pill, centre -> rim. */
+private val NavPillCore = Color(0xFF050505)
+private val NavPillCoreEdge = Color(0xFF090909)
+private val NavPillShoulder = Color(0xFF161616)
+private val NavPillRim = Color(0xFF2B2B2B)
 
-/** The selected-tab pill: base, end glow and hairline edge. */
-private val NavPill = Color(0xFF202020)
-private val NavPillGlow = Color(0xFF323232)
-private val NavPillEdge = Color(0xFF151515)
+/** Icon ink: idle (top, bottom) and selected (top, bottom). */
+private val NavIconIdleTop = Color(0xFF9B9B9B)
+private val NavIconIdleBottom = Color(0xFF777777)
+private val NavIconActiveTop = Color(0xFFE2E2E2)
+private val NavIconActiveBottom = Color(0xFFB4B4B4)
 
-/** Capsule shadows: tight contact shadow + wide ambient shadow. */
-private val NavShadowTightAmbient = Color.Black.copy(alpha = 0.10f)
-private val NavShadowTightSpot = Color.Black.copy(alpha = 0.12f)
-private val NavShadowSoftAmbient = Color.Black.copy(alpha = 0.06f)
-private val NavShadowSoftSpot = Color.Black.copy(alpha = 0.10f)
-
-/** Drop shadow under the graphite pill. */
-private val NavPillShadowAmbient = Color.Black.copy(alpha = 0.18f)
-private val NavPillShadowSpot = Color.Black.copy(alpha = 0.24f)
-
-/**
- * true  = idle tabs also show the FILLED icon (matches the reference, where
- *         every icon is bold). false = idle tabs show the outline icon.
- */
-private const val IdleIconsFilled = true
-
-/** Left -> right order of the bar (fixed). Apps is intentionally not here. */
-private val NavOrder = listOf(KomaTab.Home, KomaTab.Timer, KomaTab.Blocker)
+/** Drop shadow under the whole capsule. */
+private val NavShadowAmbient = Color.Black.copy(alpha = 0.50f)
+private val NavShadowSpot = Color.Black.copy(alpha = 0.65f)
 
 // ------------------------------ public API -----------------------------------
 
+/**
+ * @param showLabels kept so existing call sites still compile. The reference bar
+ * is icon-only, so it has no effect.
+ */
 @Composable
 fun KomaTabCapsule(
     tabs: List<KomaTab>,
     activeTab: KomaTab,
     onTabSelected: (KomaTab) -> Unit,
     modifier: Modifier = Modifier,
-    showLabels: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") showLabels: Boolean = false,
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
 
-    // Always Home -> Timer -> Blocker. Anything else the caller passes is ignored.
+    // Always Home -> Apps -> Timer -> Blocker. Anything else the caller passes is ignored.
     val orderedTabs = remember(tabs) { NavOrder.filter { it in tabs } }
 
     // 25ms one-shot vibration on tab change.
     val navVibrator = remember {
-        context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? Vibrator
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
     val select: (KomaTab) -> Unit = { tab ->
         if (tab != activeTab) {
@@ -169,46 +173,20 @@ fun KomaTabCapsule(
         }
     }
 
-    // Latest values for the long-lived swipe detector below.
-    val latestSelect by rememberUpdatedState(select)
-    val latestTabs by rememberUpdatedState(orderedTabs)
-    val latestActive by rememberUpdatedState(activeTab)
-    val swipeThresholdPx = with(density) { 28.dp.toPx() }
-
     BoxWithConstraints(
-        modifier = modifier.pointerInput(swipeThresholdPx) {
-            var travel = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { travel = 0f },
-                onDragCancel = { travel = 0f },
-                onDragEnd = {
-                    val list = latestTabs
-                    val index = list.indexOf(latestActive)
-                    if (list.size > 1 && index >= 0) {
-                        // Swipe left = next tab, swipe right = previous (wraps around).
-                        if (travel <= -swipeThresholdPx) {
-                            latestSelect(list[(index + 1) % list.size])
-                        } else if (travel >= swipeThresholdPx) {
-                            latestSelect(list[(index - 1 + list.size) % list.size])
-                        }
-                    }
-                    travel = 0f
-                },
-                onHorizontalDrag = { change, dragAmount ->
-                    change.consume()
-                    travel += dragAmount
-                },
-            )
-        },
+        modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        val m = telegramNavMetrics(maxWidth = maxWidth, maxHeight = maxHeight)
+        val m = telegramNavMetrics(
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            tabCount = orderedTabs.size,
+        )
 
-        TelegramCapsule(
+        KomaCapsule(
             metrics = m,
             tabs = orderedTabs,
             activeTab = activeTab,
-            showLabels = showLabels,
             onSelect = select,
         )
     }
@@ -218,93 +196,89 @@ fun KomaTabCapsule(
 
 /**
  * Every size the bar needs. All values are fractions of [barHeight], taken from
- * the reference (bar height 110 px: rim 8, pill 81, icon 37, text 29, gap 12...).
+ * the reference (bar 100 px tall: pill 82, icon glyph 27, side gap 10, ...).
  */
 class TelegramNavMetrics(
-    /** Total height of the capsule, rim included. */
+    /** Total width of the capsule. */
+    val barWidth: Dp,
+    /** Total height of the capsule. */
     val barHeight: Dp,
-    /** Thickness of the white rim. */
-    val rim: Dp,
-    /** Height of a tab slot = height of the graphite pill. */
-    val slotHeight: Dp,
-    /** Horizontal padding inside each tab (icon/label to pill edge). */
-    val slotPadH: Dp,
-    /** Gap between two neighbouring tabs. */
-    val slotGap: Dp,
-    /** Space from the capsule's outer edge to the first / last tab. */
+    /** Space from the capsule's outer edge to the first / last slot. */
     val sidePad: Dp,
+    /** Width of one tab slot (all slots are equal). */
+    val slotWidth: Dp,
+    /** Height of the selected pill. */
+    val pillHeight: Dp,
+    /** Gap between a slot's edge and the pill, on each side. */
+    val pillInsetH: Dp,
+    /** Icon box (the glyph itself fills ~75% of it). */
     val iconSize: Dp,
-    /** Gap between an icon and its label. */
-    val labelGap: Dp,
-    /** Label font size, as Dp (converted to sp at the call site). */
-    val labelSize: Dp,
 )
 
 /** Bar metrics as fractions of the available space (Koma layout laws). */
-fun telegramNavMetrics(maxWidth: Dp, maxHeight: Dp): TelegramNavMetrics {
+fun telegramNavMetrics(
+    maxWidth: Dp,
+    maxHeight: Dp,
+    tabCount: Int = NavOrder.size,
+): TelegramNavMetrics {
     // Guard: a parent could (rarely) hand us unbounded space.
     val w = if (maxWidth == Dp.Infinity) 360.dp else maxWidth
     val h = if (maxHeight == Dp.Infinity) 800.dp else maxHeight
+    val n = tabCount.coerceAtLeast(1)
 
-    // Three hugging tabs come out ~6.1 x bar height wide, so 14.5% of the
-    // width keeps the whole bar inside ~90% of the screen.
-    val bar = minOf(w * 0.145f, h * 0.10f).coerceIn(44.dp, 64.dp)
+    // Whole bar width, measured in bar heights.
+    val widthInBars = n * SlotWidthRatio + 2f * SidePadRatio
+
+    // 14.5% of the width (the reference's proportion), never taller than 10% of the
+    // height, and never wider than 92% of the width.
+    val bar = minOf(w * 0.145f, h * 0.10f, w * 0.92f / widthInBars).coerceIn(40.dp, 64.dp)
 
     return TelegramNavMetrics(
+        barWidth = bar * widthInBars,
         barHeight = bar,
-        rim = bar * 0.073f,
-        slotHeight = bar * 0.736f,
-        slotPadH = bar * 0.30f,
-        slotGap = bar * 0.136f,
-        sidePad = bar * 0.137f,
-        iconSize = bar * 0.336f,
-        labelGap = bar * 0.109f,
-        labelSize = bar * 0.264f,
+        sidePad = bar * SidePadRatio,
+        slotWidth = bar * SlotWidthRatio,
+        pillHeight = bar * PillHeightRatio,
+        pillInsetH = bar * PillInsetRatio,
+        iconSize = bar * IconRatio,
     )
 }
 
 // ------------------------------ capsule --------------------------------------
 
-/** Left / right edge of a tab slot, measured inside the tab row. */
-private class SlotBounds(val left: Float, val right: Float)
-
 /**
- * The white capsule: shadows, white tray, grey inner capsule, the sliding
- * graphite pill and the row of tabs.
+ * The dark capsule: shadow, glass body, the sliding lit pill, the row of tabs and
+ * the glass rim on top of everything.
  */
 @Composable
-private fun TelegramCapsule(
+private fun KomaCapsule(
     metrics: TelegramNavMetrics,
     tabs: List<KomaTab>,
     activeTab: KomaTab,
-    showLabels: Boolean,
     onSelect: (KomaTab) -> Unit,
 ) {
     val density = LocalDensity.current
     val sidePadPx = with(density) { metrics.sidePad.toPx() }
-    val pillHeightPx = with(density) { metrics.slotHeight.roundToPx() }
-    val hairlinePx = with(density) { 0.75.dp }
+    val slotPx = with(density) { metrics.slotWidth.toPx() }
+    val insetPx = with(density) { metrics.pillInsetH.toPx() }
+    val pillHeightPx = with(density) { metrics.pillHeight.roundToPx() }
+    val swipeThresholdPx = with(density) { 28.dp.toPx() }
+
+    // Latest values for the long-lived swipe detector below.
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestTabs by rememberUpdatedState(tabs)
+    val latestActive by rememberUpdatedState(activeTab)
 
     val activeIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
 
-    // Where each tab sits inside the row (filled in by the tabs themselves).
-    val bounds = remember { mutableStateMapOf<Int, SlotBounds>() }
-    val active = bounds[activeIndex]
-    val targetLeft = active?.let { it.left + sidePadPx }
-    val targetRight = active?.let { it.right + sidePadPx }
+    // Slots are equal width, so the pill's target edges are plain arithmetic.
+    val targetLeft = sidePadPx + activeIndex * slotPx + insetPx
+    val targetRight = sidePadPx + (activeIndex + 1) * slotPx - insetPx
 
     // Pill edges, animated separately so the pill stretches while it travels.
-    val pillLeft = remember { Animatable(0f) }
-    val pillRight = remember { Animatable(0f) }
-    var placed by remember { mutableStateOf(false) }
-    LaunchedEffect(activeIndex, targetLeft, targetRight) {
-        if (targetLeft == null || targetRight == null) return@LaunchedEffect
-        if (!placed) {
-            pillLeft.snapTo(targetLeft)
-            pillRight.snapTo(targetRight)
-            placed = true
-            return@LaunchedEffect
-        }
+    val pillLeft = remember { Animatable(targetLeft) }
+    val pillRight = remember { Animatable(targetRight) }
+    LaunchedEffect(targetLeft, targetRight) {
         val goingRight = targetLeft > pillLeft.value
         coroutineScope {
             // Leading edge is stiffer (arrives first), trailing edge catches up.
@@ -325,47 +299,54 @@ private fun TelegramCapsule(
 
     Box(
         modifier = Modifier
+            .width(metrics.barWidth)
             .height(metrics.barHeight)
-            // Wide ambient shadow first, tight contact shadow on top of it.
             .shadow(
-                elevation = metrics.barHeight * 0.36f,
+                elevation = metrics.barHeight * 0.30f,
                 shape = CircleShape,
                 clip = false,
-                ambientColor = NavShadowSoftAmbient,
-                spotColor = NavShadowSoftSpot,
+                ambientColor = NavShadowAmbient,
+                spotColor = NavShadowSpot,
             )
-            .shadow(
-                elevation = metrics.barHeight * 0.045f,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = NavShadowTightAmbient,
-                spotColor = NavShadowTightSpot,
-            )
-            .background(color = NavRim, shape = CircleShape),
-    ) {
-        // ---- Grey inner capsule (middle layer) -------------------------------
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(metrics.rim)
-                .shadow(
-                    elevation = metrics.rim * 0.55f,
-                    shape = CircleShape,
-                    clip = false,
-                    ambientColor = NavShadowTightAmbient,
-                    spotColor = NavShadowTightSpot,
+            .clip(CircleShape)
+            .drawWithContent {
+                drawCapsuleFace()
+                drawContent()
+                drawRim(edgeTop = 0.20f, edgeMid = 0.05f, edgeBottom = 0.12f, specular = 0.22f)
+            }
+            .pointerInput(swipeThresholdPx) {
+                var travel = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { travel = 0f },
+                    onDragCancel = { travel = 0f },
+                    onDragEnd = {
+                        val list = latestTabs
+                        val index = list.indexOf(latestActive)
+                        if (list.size > 1 && index >= 0) {
+                            // Swipe left = next tab, swipe right = previous (wraps around).
+                            if (travel <= -swipeThresholdPx) {
+                                latestSelect(list[(index + 1) % list.size])
+                            } else if (travel >= swipeThresholdPx) {
+                                latestSelect(list[(index - 1 + list.size) % list.size])
+                            }
+                        }
+                        travel = 0f
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        travel += dragAmount
+                    },
                 )
-                .background(color = NavFace, shape = CircleShape),
-        )
-
-        // ---- Graphite pill (behind the icons) --------------------------------
-        Box(modifier = Modifier.matchParentSize()) {
+            },
+    ) {
+        // ---- Lit pill (behind the icons) -------------------------------------
+        Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .layout { measurable, constraints ->
                         val l = pillLeft.value
                         val r = pillRight.value
-                        val w = if (placed) (r - l).roundToInt().coerceAtLeast(0) else 0
+                        val w = (r - l).roundToInt().coerceAtLeast(0)
                         val placeable = measurable.measure(Constraints.fixed(w, pillHeightPx))
                         layout(constraints.maxWidth, constraints.maxHeight) {
                             placeable.place(
@@ -374,77 +355,170 @@ private fun TelegramCapsule(
                             )
                         }
                     }
-                    .shadow(
-                        elevation = metrics.barHeight * 0.075f,
-                        shape = CircleShape,
-                        clip = false,
-                        ambientColor = NavPillShadowAmbient,
-                        spotColor = NavPillShadowSpot,
-                    )
                     .clip(CircleShape)
-                    .background(NavPill)
-                    .drawBehind {
-                        // Brighter glow on the two rounded ends, fading to graphite.
-                        val glow = (size.height * 0.75f / size.width).coerceAtMost(0.5f)
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                0f to NavPillGlow,
-                                glow to NavPill,
-                                (1f - glow) to NavPill,
-                                1f to NavPillGlow,
-                                startX = 0f,
-                                endX = size.width,
-                            ),
-                        )
-                    }
-                    .border(width = hairlinePx, color = NavPillEdge, shape = CircleShape),
+                    .drawBehind { drawNavPill() },
             )
         }
 
         // ---- Tabs ------------------------------------------------------------
-        // The side padding lives on a wrapper, so each tab reports its position
-        // inside the row (without the inset) and the pill adds [sidePad] itself.
-        Box(
+        Row(
             modifier = Modifier
-                .align(Alignment.Center)
+                .fillMaxSize()
                 .padding(horizontal = metrics.sidePad),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(metrics.slotGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    key(tab) {
-                        TelegramNavItem(
-                            tab = tab,
-                            isActive = tab == activeTab,
-                            metrics = metrics,
-                            showLabel = showLabels,
-                            onClick = { onSelect(tab) },
-                            onPlaced = { left, right ->
-                                val old = bounds[index]
-                                if (old == null || old.left != left || old.right != right) {
-                                    bounds[index] = SlotBounds(left, right)
-                                }
-                            },
-                        )
-                    }
+            tabs.forEach { tab ->
+                key(tab) {
+                    KomaNavItem(
+                        tab = tab,
+                        isActive = tab == activeTab,
+                        metrics = metrics,
+                        onClick = { onSelect(tab) },
+                    )
                 }
             }
         }
     }
 }
 
+// ------------------------------- drawing -------------------------------------
+
+/** Body of the capsule: dark glass, lit from the top. */
+private fun DrawScope.drawCapsuleFace() {
+    val w = size.width
+    val h = size.height
+
+    drawRect(
+        brush = Brush.verticalGradient(
+            0.00f to NavBodyTop,
+            0.28f to NavBodyUpper,
+            0.70f to NavBodyLower,
+            1.00f to NavBodyBottom,
+            startY = 0f,
+            endY = h,
+        ),
+    )
+
+    // Soft sheen on the upper half.
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.06f),
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = h * 0.50f,
+        ),
+        size = Size(w, h * 0.50f),
+    )
+
+    // Faint light gathering along the bottom edge.
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.Transparent,
+            1f to Color.White.copy(alpha = 0.035f),
+            startY = h * 0.82f,
+            endY = h,
+        ),
+        topLeft = Offset(0f, h * 0.82f),
+        size = Size(w, h * 0.18f),
+    )
+}
+
+/**
+ * The selected pill, drawn in its own (stretching) bounds: a dark lens with a
+ * light rim that glows all the way round, top-lit, with a glass edge.
+ */
+private fun DrawScope.drawNavPill() {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+
+    // Elliptical radial gradient: draw a square h x h and stretch it to w x h, so
+    // the glow follows the pill's shape instead of being a circle.
+    withTransform({ scale(scaleX = w / h, scaleY = 1f, pivot = Offset.Zero) }) {
+        drawRect(
+            brush = Brush.radialGradient(
+                0.00f to NavPillCore,
+                0.66f to NavPillCoreEdge,
+                0.86f to NavPillShoulder,
+                1.00f to NavPillRim,
+                center = Offset(h / 2f, h / 2f),
+                radius = h / 2f,
+            ),
+            size = Size(h, h),
+        )
+    }
+
+    // Light from above.
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.06f),
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = h * 0.45f,
+        ),
+        size = Size(w, h * 0.45f),
+    )
+
+    drawRim(edgeTop = 0.20f, edgeMid = 0.05f, edgeBottom = 0.12f, specular = 0.30f)
+}
+
+/**
+ * Glass edge for any stadium shape that fills this scope: a hairline that is
+ * bright on top, dim in the middle and slightly lit at the bottom, plus a
+ * specular streak along the top edge that fades out toward both ends.
+ */
+private fun DrawScope.drawRim(
+    edgeTop: Float,
+    edgeMid: Float,
+    edgeBottom: Float,
+    specular: Float,
+) {
+    val w = size.width
+    val h = size.height
+    val stroke = 0.85.dp.toPx()
+    val topLeft = Offset(stroke / 2f, stroke / 2f)
+    val rimSize = Size(w - stroke, h - stroke)
+    val corner = CornerRadius(rimSize.height / 2f)
+
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = edgeTop),
+            0.5f to Color.White.copy(alpha = edgeMid),
+            1.0f to Color.White.copy(alpha = edgeBottom),
+            startY = 0f,
+            endY = h,
+        ),
+        topLeft = topLeft,
+        size = rimSize,
+        cornerRadius = corner,
+        style = Stroke(width = stroke),
+    )
+
+    clipRect(bottom = h * 0.34f) {
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                0.0f to Color.Transparent,
+                0.5f to Color.White.copy(alpha = specular),
+                1.0f to Color.Transparent,
+                startX = 0f,
+                endX = w,
+            ),
+            topLeft = topLeft,
+            size = rimSize,
+            cornerRadius = corner,
+            style = Stroke(width = stroke),
+        )
+    }
+}
+
 // -------------------------------- item ---------------------------------------
 
 @Composable
-private fun TelegramNavItem(
+private fun KomaNavItem(
     tab: KomaTab,
     isActive: Boolean,
     metrics: TelegramNavMetrics,
-    showLabel: Boolean,
     onClick: () -> Unit,
-    onPlaced: (left: Float, right: Float) -> Unit,
 ) {
     // Selected icon pop: quick grow, then a soft spring back to 1.0.
     val scale = remember { Animatable(1f) }
@@ -457,143 +531,112 @@ private fun TelegramNavItem(
             )
             scale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
             )
         }
     }
 
-    // Idle icon -> filled icon cross-fade (the "fill" animation).
-    val fill by animateFloatAsState(
-        targetValue = if (isActive) 1f else 0f,
+    // Icon ink glides between idle grey and selected silver.
+    val inkTop by animateColorAsState(
+        targetValue = if (isActive) NavIconActiveTop else NavIconIdleTop,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "navTabFill",
+        label = "navIconTop",
     )
-
-    // Ink colour glides between near-black and white.
-    val tint by animateColorAsState(
-        targetValue = if (isActive) NavInkActive else NavInk,
+    val inkBottom by animateColorAsState(
+        targetValue = if (isActive) NavIconActiveBottom else NavIconIdleBottom,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "navTabTint",
+        label = "navIconBottom",
     )
 
     // Tiny press-in feedback.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press = animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = if (pressed) 0.88f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
         label = "navTabPress",
     )
 
-    val outlineRes = fluidTabIcon(tab)
-    val filledRes = rememberFilledIcon(tab, outlineRes)
-    val idleRes = if (IdleIconsFilled) filledRes else outlineRes
-    val labelSp = with(LocalDensity.current) { metrics.labelSize.toSp() }
+    val iconPath = remember(tab) { komaIconPath(tab) }
 
-    Row(
+    Box(
         modifier = Modifier
-            .height(metrics.slotHeight)
-            // Report this tab's edges so the pill knows where to go.
-            .onGloballyPositioned { coords ->
-                val x = coords.positionInParent().x
-                onPlaced(x, x + coords.size.width)
-            }
+            .width(metrics.slotWidth)
+            .fillMaxHeight()
+            .semantics { contentDescription = tab.label }
             .selectable(
                 selected = isActive,
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick,
-            )
-            .padding(horizontal = metrics.slotPadH),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Canvas(
             modifier = Modifier
                 .size(metrics.iconSize)
                 .graphicsLayer {
                     scaleX = scale.value * press.value
                     scaleY = scale.value * press.value
                 },
-            contentAlignment = Alignment.Center,
         ) {
-            if (filledRes == idleRes) {
-                // Idle and selected icon are the same drawable: still pops on select.
-                Icon(
-                    painter = painterResource(filledRes),
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(metrics.iconSize),
-                )
-            } else {
-                Icon(
-                    painter = painterResource(idleRes),
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier
-                        .size(metrics.iconSize)
-                        .graphicsLayer { alpha = 1f - fill },
-                )
-                Icon(
-                    painter = painterResource(filledRes),
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier
-                        .size(metrics.iconSize)
-                        .graphicsLayer { alpha = fill },
+            // Icons live on a 24 x 24 grid; scale it to the icon box.
+            val s = size.minDimension / 24f
+            withTransform({ scale(scaleX = s, scaleY = s, pivot = Offset.Zero) }) {
+                drawPath(
+                    path = iconPath,
+                    brush = Brush.verticalGradient(
+                        0f to inkTop,
+                        1f to inkBottom,
+                        startY = 0f,
+                        endY = 24f,
+                    ),
                 )
             }
         }
-
-        if (showLabel) {
-            Spacer(modifier = Modifier.width(metrics.labelGap))
-            Text(
-                text = tabLabel(tab),
-                color = tint,
-                fontSize = labelSp,
-                lineHeight = labelSp,
-                // Reference uses the same bold-ish weight for idle and selected.
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
     }
 }
 
-// ------------------------------- helpers -------------------------------------
+// -------------------------------- icons --------------------------------------
 
-private fun fluidTabIcon(tab: KomaTab): Int = when (tab) {
-    KomaTab.Home -> R.drawable.ic_home
-    KomaTab.Apps -> R.drawable.ic_apps // not shown in the bar any more
-    KomaTab.Timer -> R.drawable.ic_timer
-    KomaTab.Blocker -> R.drawable.ic_blocker
-}
+/** Rounded house with a doorway. */
+private const val HomeIconPath =
+    "M11.1 2.9 a1.4 1.4 0 0 1 1.8 0 l7.4 6.2 c0.5 0.4 0.7 1 0.7 1.6 V19 " +
+        "a2.5 2.5 0 0 1 -2.5 2.5 H14.5 v-5.2 a1 1 0 0 0 -1 -1 h-3 a1 1 0 0 0 -1 1 " +
+        "v5.2 H5.5 A2.5 2.5 0 0 1 3 19 v-8.3 c0 -0.6 0.3 -1.2 0.7 -1.6 Z"
 
-private fun tabLabel(tab: KomaTab): String = when (tab) {
-    KomaTab.Home -> "Home"
-    KomaTab.Apps -> "Apps"
-    KomaTab.Timer -> "Timer"
-    KomaTab.Blocker -> "Blocker"
-}
+/** Stopwatch: crown, round body, and a hand cut out of the body (even-odd). */
+private const val TimerIconPath =
+    "M10.5 1.5 H13.5 A1 1 0 0 1 13.5 3.5 V5.1334 A8.5 8.5 0 1 1 10.5 5.1334 " +
+        "V3.5 A1 1 0 0 1 10.5 1.5 Z " +
+        "M12.831 14.221 L16.431 10.071 A1.1 1.1 0 0 0 14.769 8.629 " +
+        "L11.169 12.779 A1.1 1.1 0 0 0 12.831 14.221 Z"
 
-/**
- * Looks up an optional filled drawable (ic_home_filled, ic_timer_filled,
- * ic_blocker_filled). Falls back to the outline icon if the project doesn't
- * have one, so nothing breaks at build or run time.
- */
-@Composable
-private fun rememberFilledIcon(tab: KomaTab, outlineRes: Int): Int {
-    val context = LocalContext.current
-    return remember(tab, outlineRes) {
-        val name = when (tab) {
-            KomaTab.Home -> "ic_home_filled"
-            KomaTab.Apps -> "ic_apps_filled"
-            KomaTab.Timer -> "ic_timer_filled"
-            KomaTab.Blocker -> "ic_blocker_filled"
+/** "No entry": a ring with a slash. Ring + slash wind the same way so they merge. */
+private const val BlockerIconPath =
+    "M12 2.4 A9.6 9.6 0 1 1 12 21.6 A9.6 9.6 0 1 1 12 2.4 Z " +
+        "M12 5.2 A6.8 6.8 0 1 0 12 18.8 A6.8 6.8 0 1 0 12 5.2 Z " +
+        "M7.192 5.212 L18.788 16.808 L16.808 18.788 L5.212 7.192 Z"
+
+private fun komaIconPath(tab: KomaTab): Path = when (tab) {
+    KomaTab.Home -> svgPath(HomeIconPath)
+    // Four soft squares.
+    KomaTab.Apps -> Path().apply {
+        for (x in listOf(3.5f, 12.7f)) {
+            for (y in listOf(3.5f, 12.7f)) {
+                addRoundRect(RoundRect(x, y, x + 7.8f, y + 7.8f, CornerRadius(2.6f)))
+            }
         }
-        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
-        if (id != 0) id else outlineRes
     }
+    KomaTab.Timer -> svgPath(TimerIconPath, evenOdd = true)
+    KomaTab.Blocker -> svgPath(BlockerIconPath)
 }
+
+private fun svgPath(data: String, evenOdd: Boolean = false): Path =
+    PathParser().parsePathString(data).toPath().apply {
+        if (evenOdd) fillType = PathFillType.EvenOdd
+    }
