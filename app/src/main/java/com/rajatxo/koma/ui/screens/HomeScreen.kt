@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +40,8 @@ import com.rajatxo.koma.ui.foundation.KomaTab
 import com.rajatxo.koma.ui.foundation.KomaTabCapsule
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Home — the canvas every tab lives on. Same black plus top glow as the
@@ -55,6 +58,9 @@ fun HomeScreen() {
         val width = maxWidth
         val height = maxHeight
         var activeTab by rememberSaveable { mutableStateOf(KomaTab.Home) }
+
+        // Build the fog's noise tables while Home is on screen, so Timer opens ready.
+        LaunchedEffect(Unit) { withContext(Dispatchers.Default) { warmTimerBackground() } }
 
         // Top glow on every page except Timer, which lights its own clock instead.
         if (activeTab != KomaTab.Timer) Box(Modifier.fillMaxSize().glowBackground())

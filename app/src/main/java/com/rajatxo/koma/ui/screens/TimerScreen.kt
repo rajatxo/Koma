@@ -53,7 +53,7 @@ fun TimerScreen() {
         val r = w * WidthF / 2f
         val c = Offset(w / 2f, h * CenterY)
 
-        TimerBackground(center = c, radius = r * 1.95f)
+        TimerBackground()
 
         // The real time, re-read once a second. Hands follow it.
         val now by produceState(LocalTime.now()) {

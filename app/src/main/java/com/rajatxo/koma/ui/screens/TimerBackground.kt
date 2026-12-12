@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -18,7 +21,10 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** 1 = the approved speed. Lower is slower. */
-private const val FogSpeed = 1f
+private const val FogSpeed = 0.6f
+
+/** How much of the screen the fog covers, measured from the top. */
+private const val FogFraction = 0.55f
 
 /** Fog is soft, so it is rendered small and stretched to the screen. */
 private const val FrameWidth = 180
@@ -27,11 +33,11 @@ private const val Tile = 256
 
 /** Dense drifting fog, soft glows breaking through and slow shadows. */
 @Composable
-fun TimerBackground(center: Offset = Offset.Unspecified, radius: Float = 0f) {
+fun TimerBackground() {
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(Unit) {
-        val fog = withContext(Dispatchers.Default) { Fog() }
+        val fog = withContext(Dispatchers.Default) { fogTiles }
         val pixels = IntArray(FrameWidth * FrameHeight)
         // Two buffers: one is on screen while the other is being filled.
         val buffers = List(2) { Bitmap.createBitmap(FrameWidth, FrameHeight, Bitmap.Config.ARGB_8888) }
@@ -41,7 +47,8 @@ fun TimerBackground(center: Offset = Offset.Unspecified, radius: Float = 0f) {
         var last = 0L
         while (true) {
             val now = withFrameNanos { it }
-            if (now - last < 32_000_000L) continue // about 30 frames a second
+            // First frame right away; then about 30 a second.
+            if (last != 0L && now - last < 32_000_000L) continue
             last = now
             val seconds = (now - start) / 1_000_000_000f * FogSpeed
             withContext(Dispatchers.Default) { fog.render(seconds, pixels) }
@@ -52,15 +59,38 @@ fun TimerBackground(center: Offset = Offset.Unspecified, radius: Float = 0f) {
     }
 
     Canvas(Modifier.fillMaxSize()) {
-        drawRect(androidx.compose.ui.graphics.Color(0xFF080E10))
+        drawRect(Page)
+        val fogHeight = size.height * FogFraction
         frame?.let {
             drawImage(
                 image = it,
-                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                dstSize = IntSize(size.width.toInt(), fogHeight.toInt()),
                 filterQuality = FilterQuality.Medium,
             )
         }
+        // Melt the fog's lower edge into the page.
+        val fadeFrom = fogHeight * 0.55f
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.Transparent,
+                1f to Page,
+                startY = fadeFrom,
+                endY = fogHeight,
+            ),
+            topLeft = Offset(0f, fadeFrom),
+            size = Size(size.width, fogHeight - fadeFrom),
+        )
     }
+}
+
+private val Page = Color(0xFF080E10)
+
+/** Built once, on a background thread, so the tab opens with the tiles ready. */
+private val fogTiles by lazy { Fog() }
+
+/** Call early (e.g. from Home) to pay the fog's setup cost before it is shown. */
+fun warmTimerBackground() {
+    fogTiles
 }
 
 private class Fog {
