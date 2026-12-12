@@ -83,7 +83,7 @@ private val Err = Color(0xFFE5736B)
 
 private const val HOLD_MS = 650L           // splash holds still, then the mark flies up
 private const val REVEAL_MS = 450          // the mark racks into focus before anything moves
-private const val SIGN_IN_LOCKED = false   // entry is open; only guest actually signs in today
+private const val SIGN_IN_LOCKED = true    // Google + email are not wired yet; only guest is open
 
 // Vertical layout: every y is MID * height + k * width.
 private const val MID = 0.486f

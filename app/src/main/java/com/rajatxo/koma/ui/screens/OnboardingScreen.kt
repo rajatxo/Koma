@@ -359,7 +359,7 @@ fun OnboardingScreen(
 }
 
 /** true while building onboarding: onComplete() is never called. Set false before release. */
-private const val PREVIEW_ONLY = true
+private const val PREVIEW_ONLY = false
 
 /**
  * The intro scene with the email page layered on top of it. The intro stays
