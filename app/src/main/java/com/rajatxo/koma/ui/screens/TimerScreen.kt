@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,7 +24,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.rajatxo.koma.R
+import java.time.LocalTime
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 private const val WidthF = 0.72f       // case diameter, fraction of screen width
@@ -37,7 +41,7 @@ private const val Dial = 0.835f        // dial radius, fraction of case radius
  * watch; `WidthF` zooms the whole clock.
  */
 @Composable
-fun TimerScreen(seconds: Int = 10 * 3600 + 10 * 60 + 35) {
+fun TimerScreen() {
     val resources = LocalContext.current.resources
     val watch = remember {
         BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
@@ -51,6 +55,17 @@ fun TimerScreen(seconds: Int = 10 * 3600 + 10 * 60 + 35) {
 
         TimerBackground(center = c, radius = r * 1.95f)
 
+        // The real time, re-read once a second. Hands follow it.
+        val now by produceState(LocalTime.now()) {
+            while (true) {
+                value = LocalTime.now()
+                delay(1000)
+            }
+        }
+        val second = now.second
+        val minute = now.minute + second / 60f
+        val hour = (now.hour % 12) + minute / 60f
+
         Canvas(Modifier.fillMaxSize()) {
             // Bitmap geometry: case diameter is 2r, ring adds 0.75r above the centre.
             drawImage(
@@ -62,14 +77,11 @@ fun TimerScreen(seconds: Int = 10 * 3600 + 10 * 60 + 35) {
                 dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
             )
 
-            val s = seconds % 60
-            val m = seconds / 60f % 60f
-            val hr = seconds / 3600f % 12f
             val dark = Color(0xFF12151A)
             val shine = Color(0xFFAEB6C2)
-            hand(c, r * Dial, hr * 30f, 0.52f, 0.040f, dark, shine, true)
-            hand(c, r * Dial, m * 6f, 0.84f, 0.028f, dark, shine, true)
-            hand(c, r * Dial, s * 6f, 0.86f, 0.010f, Color(0xFF0E1C45), Color(0xFF7D9BE8), false)
+            hand(c, r * Dial, hour * 30f, 0.52f, 0.040f, dark, shine, true)
+            hand(c, r * Dial, minute * 6f, 0.84f, 0.028f, dark, shine, true)
+            hand(c, r * Dial, second * 6f, 0.86f, 0.010f, Color(0xFF0E1C45), Color(0xFF7D9BE8), false)
             drawCircle(dark, r * 0.05f, c)
             drawCircle(shine, r * 0.022f, c)
             glass(c, r * Dial)
