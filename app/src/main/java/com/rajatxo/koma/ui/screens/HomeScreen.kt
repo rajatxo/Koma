@@ -57,7 +57,8 @@ fun HomeScreen() {
         val height = maxHeight
         var activeTab by rememberSaveable { mutableStateOf(KomaTab.Home) }
 
-        Header(width = width, height = height)
+        // Wordmark and profile only belong on Home; other tabs own their own top.
+        if (activeTab == KomaTab.Home) Header(width = width, height = height)
 
         Crossfade(
             targetState = activeTab,
