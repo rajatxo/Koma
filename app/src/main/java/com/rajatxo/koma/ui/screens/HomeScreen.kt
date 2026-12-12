@@ -1,13 +1,19 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,36 +24,48 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
+import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.foundation.KomaTab
 import com.rajatxo.koma.ui.foundation.KomaTabCapsule
+import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 
 /**
- * Home — a pure-black canvas with the Koma wordmark top-left and a profile
- * button top-right, exactly where Opal puts them. The white tab capsule sits
- * at the bottom.
+ * Home — the canvas every tab lives on. Same black plus top glow as the
+ * onboarding, the wordmark top-left and the profile button top-right, and the
+ * tab capsule at the bottom. The page under the header switches with the tab.
  */
 @Composable
 fun HomeScreen() {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(KomaColors.Canvas),
+            .background(KomaColors.Canvas)
+            .glowBackground(),
     ) {
         val width = maxWidth
         val height = maxHeight
-        var activeTab by remember { mutableStateOf(KomaTab.Home) }
+        var activeTab by rememberSaveable { mutableStateOf(KomaTab.Home) }
 
         Header(width = width, height = height)
+
+        Crossfade(
+            targetState = activeTab,
+            animationSpec = tween(durationMillis = 220),
+            label = "tabPage",
+        ) { tab ->
+            TabPage(tab = tab, width = width)
+        }
 
         // White nav capsule, centred at the bottom, nav inset owned here.
         Row(
@@ -88,6 +106,7 @@ private fun Header(width: Dp, height: Dp) {
         Text(
             text = "Koma",
             color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
             fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -98,5 +117,30 @@ private fun Header(width: Dp, height: Dp) {
             tint = KomaColors.Cream,
             modifier = Modifier.size(width * 0.088f),
         )
+    }
+}
+
+/**
+ * The page under the tab capsule. Placeholder for now — one per tab, so the
+ * bar change is visible while the screens are being built.
+ */
+@Composable
+private fun TabPage(tab: KomaTab, width: Dp) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = tab.label,
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = (width.value * 0.115f).sp,
+            )
+            Spacer(Modifier.height(width * 0.02f))
+            Text(
+                text = "Nothing here yet",
+                color = KomaColors.Muted,
+                fontFamily = CalSansFamily,
+                fontSize = (width.value * 0.042f).sp,
+            )
+        }
     }
 }

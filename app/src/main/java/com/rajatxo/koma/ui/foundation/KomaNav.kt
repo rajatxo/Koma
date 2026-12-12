@@ -63,7 +63,8 @@ import kotlinx.coroutines.launch
 
 /*
  * =============================================================================
- *  KomaTabCapsule.kt  —  FLOATING NAV  (soft white capsule / graphite pill)
+ *  KomaNav.kt  —  everything the bar needs: the tab list, the metrics, the
+ *  capsule, the items and the icon lookups. One file, no other nav code.
  * =============================================================================
  *  Tabs: Home · Timer · Blocker   (Apps is no longer part of the bar)
  *
@@ -91,6 +92,17 @@ import kotlinx.coroutines.launch
  *   - No insets here — the caller positions the bar and owns the bottom inset.
  * =============================================================================
  */
+
+
+/**
+ * Koma's tabs — the only list the bar and the pages share.
+ */
+enum class KomaTab(val label: String) {
+    Home("Home"),
+    Apps("Apps"),
+    Timer("Timer"),
+    Blocker("Blocker"),
+}
 
 // ----------------------------- tunables --------------------------------------
 
