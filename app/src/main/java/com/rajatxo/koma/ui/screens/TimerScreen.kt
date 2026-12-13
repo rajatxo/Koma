@@ -33,8 +33,11 @@ private const val WidthF = 0.72f       // case diameter, fraction of screen widt
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
 
-private val Green = Color(0xFF2E9D57)
-private val Layers = listOf(Color(0xFFDA3B36), Color(0xFFF2B90C), Color(0xFFEE7B22)) // 1st, 2nd, 3rd hour
+private val Green = listOf(Color(0xFFE3EF26), Color(0xFFE2FBCE))
+private val Red = listOf(Color(0xFFDC0000), Color(0xFFBD0000))
+private val Yellow = listOf(Color(0xFFF9D65C), Color(0xFFE0A80B))
+private val Orange = listOf(Color(0xFFF59B45), Color(0xFFD2681B))
+private val Layers = listOf(Red, Yellow, Orange) // 1st, 2nd, 3rd hour
 
 @Composable
 fun TimerScreen() {
@@ -106,6 +109,7 @@ fun TimerScreen() {
             )
             val d = r * Dial
 
+            dial(c, d)
             if (done) {
                 wedge(c, d, 0f, min(total, 3600f), Green)
             } else if (shown > 0f) {
@@ -115,31 +119,66 @@ fun TimerScreen() {
                 if (running) wedge(c, d, left, min(total - layer * 3600f, 3600f), Green)
                 wedge(c, d, 0f, left, Layers[layer % Layers.size])
             }
-
             numbers(c, d)
-            hand(c, d, hourAngle, 0.50f, HourShape)
-            hand(c, d, -shown / 10f, 0.72f, MinuteShape)
+
+            hand(c, d, hourAngle, 0.52f, HourShape)
+            hand(c, d, -shown / 10f, 0.73f, MinuteShape)
             rotate(if (running) -shown * 6f else 0f, c) {
-                drawLine(Color.Black, c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.82f), d * 0.009f, StrokeCap.Round)
+                drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
             }
-            drawCircle(Color(0xFF0B0C0E), d * 0.05f, c)
-            drawCircle(Color(0xFFB9975B), d * 0.018f, c)
+            drawCircle(Color(0xFF8C9096), d * 0.045f, c)
+            drawCircle(Color(0xFF111214), d * 0.018f, c)
+            glass(c, r * Dial)
             flare(c + Offset(r * 0.70f, -r * 0.68f), r * 0.16f, 0.85f)
             flare(c + Offset(-r * 0.69f, r * 0.66f), r * 0.10f, 0.55f)
         }
     }
 }
 
+/** Dark dial with its minute scale, drawn over the PNG dial. */
+private fun DrawScope.dial(c: Offset, d: Float) {
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color(0xFF1C1D20), Color(0xFF070708)),
+            center = c - Offset(0f, d * 0.25f), radius = d * 1.3f,
+        ),
+        d, c,
+    )
+
+    fun at(minute: Int, radius: Float): Offset {
+        val a = Math.toRadians(minute * 6.0)
+        return c - Offset(sin(a).toFloat(), cos(a).toFloat()) * (d * radius)
+    }
+
+    for (m in 0 until 60) {
+        val major = m % 5 == 0
+        drawLine(
+            if (major) Color(0xFFD9DCE0) else Color(0xFF5E6167),
+            at(m, if (major) 0.64f else 0.67f), at(m, 0.71f),
+            d * if (major) 0.014f else 0.006f, StrokeCap.Round,
+        )
+    }
+}
+
 /** Sector from `from` to `to` seconds, running anticlockwise from ∞. One turn is one hour. */
-private fun DrawScope.wedge(c: Offset, d: Float, from: Float, to: Float, color: Color) {
+private fun DrawScope.wedge(c: Offset, d: Float, from: Float, to: Float, colors: List<Color>) {
     if (to <= from) return
     val radius = d * 0.89f
+    val topLeft = c - Offset(radius, radius)
     drawArc(
-        color.copy(alpha = 0.92f), -90f - from / 10f, -(to - from) / 10f, true,
-        c - Offset(radius, radius), Size(radius * 2, radius * 2),
+        brush = Brush.linearGradient(
+            colors, start = topLeft, end = c + Offset(radius, radius),
+        ),
+        startAngle = -90f - from / 10f,
+        sweepAngle = -(to - from) / 10f,
+        useCenter = true,
+        topLeft = topLeft,
+        size = Size(radius * 2, radius * 2),
+        alpha = 0.92f,
     )
 }
 
+/** Silver labels: ∞ at the top, then 5…55 running anticlockwise. */
 private fun DrawScope.numbers(c: Offset, d: Float) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
@@ -150,20 +189,22 @@ private fun DrawScope.numbers(c: Offset, d: Float) {
     val canvas = drawContext.canvas.nativeCanvas
     for (m in 0 until 60 step 5) {
         val label = if (m == 0) "∞" else m.toString()
-        val size = d * if (m == 0) 0.23f else 0.14f
+        val size = d * if (m == 0) 0.23f else 0.135f
         paint.textSize = size
         paint.getTextBounds(label, 0, label.length, bounds)
         val a = Math.toRadians(m * 6.0)
-        val x = c.x - sin(a).toFloat() * d * 0.74f
-        val y = c.y - cos(a).toFloat() * d * 0.74f - bounds.exactCenterY()
+        val x = c.x - sin(a).toFloat() * d * 0.845f
+        val y = c.y - cos(a).toFloat() * d * 0.845f - bounds.exactCenterY()
 
+        // drop shadow, top highlight, then the silver gradient
         paint.shader = null
-        paint.color = 0xB3FFFFFF.toInt()
-        canvas.drawText(label, x, y + size * 0.035f, paint)
         paint.color = android.graphics.Color.BLACK
+        canvas.drawText(label, x, y + size * 0.07f, paint)
+        paint.color = android.graphics.Color.WHITE
+        canvas.drawText(label, x, y - size * 0.015f, paint)
         paint.shader = LinearGradient(
             0f, y + bounds.top, 0f, y + bounds.bottom,
-            intArrayOf(0xFF4B4F57.toInt(), 0xFF15171B.toInt(), 0xFF000000.toInt()),
+            intArrayOf(0xFFF7F7F7.toInt(), 0xFFD2D2D2.toInt(), 0xFF777777.toInt()),
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
         )
         canvas.drawText(label, x, y, paint)
@@ -209,18 +250,37 @@ private fun DrawScope.hand(c: Offset, d: Float, angle: Float, len: Float, shape:
         close()
     }
     translate(-d * 0.018f, d * 0.03f) {
-        rotate(angle, c) { drawPath(path, Color.Black.copy(alpha = 0.30f)) }
+        rotate(angle, c) { drawPath(path, Color.Black.copy(alpha = 0.55f)) }
     }
     rotate(angle, c) {
         drawPath(
             path,
             Brush.horizontalGradient(
-                listOf(Color(0xFF555961), Color(0xFF14161A), Color.Black),
+                listOf(Color.White, Color(0xFFD5D8DD), Color(0xFF8D929A)),
                 startX = c.x - l * 0.08f, endX = c.x + l * 0.08f,
             ),
         )
-        drawPath(path, Color.White.copy(alpha = 0.45f), style = Stroke(d * 0.004f))
     }
+}
+
+private fun DrawScope.glass(c: Offset, d: Float) {
+    drawCircle(
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.10f),
+            0.32f to Color.White.copy(alpha = 0.02f),
+            0.75f to Color.Transparent,
+            1f to Color.White.copy(alpha = 0.04f),
+            start = c + Offset(-d * 0.7f, -d * 0.7f),
+            end = c + Offset(d * 0.7f, d * 0.7f),
+        ),
+        d, c,
+    )
+    val box = Rect(c, d * 0.91f)
+    drawArc(
+        Color.White.copy(alpha = 0.55f), 198f, 62f, false, box.topLeft, box.size,
+        style = Stroke(d * 0.018f, cap = StrokeCap.Round),
+    )
+    drawCircle(Color.Black.copy(alpha = 0.18f), d * 0.975f, c, style = Stroke(d * 0.05f))
 }
 
 private fun DrawScope.flare(at: Offset, size: Float, strength: Float) {
