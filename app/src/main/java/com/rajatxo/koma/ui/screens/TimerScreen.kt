@@ -4,11 +4,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -24,13 +26,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.rajatxo.koma.R
 import kotlin.math.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 internal const val WidthF = 0.72f      // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
+private const val FadeStart = 0.575f   // black sheet edge at rest, as a fraction of height
+private const val FadeAt = 0.215f      // the ∞ icon: the top sheet starts dropping here
+private const val FadeRamp = 0.13f     // soft edge of each sheet
 
 private val Green = Color(0xFFE3EF26)
 private val Red = Color(0xFFDC0000)
@@ -79,6 +86,12 @@ fun TimerScreen() {
     )
     val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
 
+    // Page reveal. The sheet follows the finger; released short of the halfway
+    // mark it settles back, released past it, the page stays open.
+    var reveal by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val r = constraints.maxWidth * WidthF / 2f
         val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
@@ -88,27 +101,46 @@ fun TimerScreen() {
         val chains by rememberChainScene(r)
         val chainTime = rememberChainTime(chains != null)
 
+        val maxReveal = constraints.maxHeight * (FadeStart - FadeAt / 2f)
+        val settle = {
+            settling?.cancel()
+            settling = scope.launch {
+                animate(
+                    reveal, if (reveal > maxReveal / 2f) maxReveal else 0f,
+                    animationSpec = tween(320),
+                ) { v, _ ->
+                    reveal = v
+                }
+            }
+            Unit
+        }
+
         Canvas(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                // Temporary test controls until the time picker exists.
-                detectTapGestures(
-                    onTap = {
-                        if (startedAt == 0L) {
-                            done = false
-                            minutes = when (minutes) { 0 -> 30; 30 -> 40; 40 -> 80; else -> 0 }
-                        }
-                    },
-                    onLongPress = {
-                        if (startedAt > 0L) {
-                            startedAt = 0L
-                        } else if (minutes > 0) {
-                            done = false
-                            now = SystemClock.elapsedRealtime()
-                            startedAt = now
-                        }
-                    },
-                )
-            },
+            Modifier.fillMaxSize()
+                // Temporary start/stop until the buttons exist.
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onLongPress = {
+                            if (startedAt > 0L) {
+                                startedAt = 0L
+                            } else if (minutes > 0) {
+                                done = false
+                                now = SystemClock.elapsedRealtime()
+                                startedAt = now
+                            }
+                        },
+                    )
+                }
+                .pointerInput(maxReveal) {
+                    detectVerticalDragGestures(
+                        onDragStart = { settling?.cancel() },
+                        onDragEnd = { settle() },
+                        onDragCancel = { settle() },
+                    ) { change, drag ->
+                        change.consume()
+                        reveal = (reveal - drag).coerceIn(0f, maxReveal)
+                    }
+                },
         ) {
             val t = chainTime.floatValue
             chainsBehind(chains, t, c, r)
@@ -160,7 +192,36 @@ fun TimerScreen() {
                 crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             }
             chainsFront(chains, t, c, r)
+
+            // Black sheets: one rising from the bottom, and once its edge reaches
+            // the ∞ icon, one dropping from the top until they meet as one page.
+            val rest = size.height * FadeStart
+            val at = size.height * FadeAt
+            val d = reveal.coerceIn(0f, maxReveal)
+            val merged = ((d - (rest - at)) / (at / 2f)).coerceIn(0f, 1f)
+            sheet(rest - d, size.height * FadeRamp * (1f - merged), at / 2f * merged)
         }
+    }
+}
+
+/** The black page: `edge` is the bottom sheet's top, `top` the top sheet's bottom. */
+private fun DrawScope.sheet(edge: Float, ramp: Float, top: Float) {
+    val black = Color.Black
+    if (edge < size.height) {
+        val area = Size(size.width, size.height - edge)
+        if (ramp <= 0f) drawRect(black, Offset(0f, edge), area)
+        else drawRect(
+            Brush.verticalGradient(listOf(Color.Transparent, black), startY = edge, endY = edge + ramp),
+            Offset(0f, edge), area,
+        )
+    }
+    if (top > 0f) {
+        val area = Size(size.width, top + ramp)
+        if (ramp <= 0f) drawRect(black, Offset.Zero, Size(size.width, top))
+        else drawRect(
+            Brush.verticalGradient(listOf(black, Color.Transparent), startY = 0f, endY = top + ramp),
+            Offset.Zero, area,
+        )
     }
 }
 
