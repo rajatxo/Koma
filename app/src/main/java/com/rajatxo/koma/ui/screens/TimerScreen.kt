@@ -28,7 +28,7 @@ import java.time.LocalTime
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-private const val CenterY = 0.33f      // watch centre, fraction of screen height
+private const val CenterY = 0.29f      // watch centre, fraction of screen height
 private const val WidthF = 0.72f       // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 
