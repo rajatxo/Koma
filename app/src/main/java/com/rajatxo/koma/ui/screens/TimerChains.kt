@@ -47,9 +47,9 @@ private var pending: Pair<Float, Deferred<ChainScene>>? = null
 /** One build per size; the warm-up and the page wait on the same job. */
 private fun request(radius: Float): Deferred<ChainScene> = synchronized(builder) {
     val ready = cached
-    if (ready != null && ready.first == radius) return@synchronized CompletableDeferred(ready.second)
+    if (ready != null && abs(ready.first - radius) < 1f) return@synchronized CompletableDeferred(ready.second)
     val running = pending
-    if (running != null && running.first == radius) return@synchronized running.second
+    if (running != null && abs(running.first - radius) < 1f) return@synchronized running.second
     builder.async { buildScene(radius / 388f).also { cached = radius to it } }
         .also { pending = radius to it }
 }
@@ -62,7 +62,7 @@ fun warmChains(radius: Float) {
 /** Builds the chain images once, off the main thread. */
 @Composable
 fun rememberChainScene(watchRadius: Float): State<ChainScene?> =
-    produceState(cached?.takeIf { it.first == watchRadius }?.second, watchRadius) {
+    produceState(cached?.takeIf { abs(it.first - watchRadius) < 1f }?.second, watchRadius) {
         if (value == null && watchRadius > 0f) value = request(watchRadius).await()
     }
 
@@ -176,7 +176,7 @@ private fun buildScene(k: Float): ChainScene {
         k * 1.4f,
     )
     val front = render(
-        listOf(Spec(listOf(p(-170, 1175), p(260, 1095), p(640, 1215), p(1240, 1310)), 2.5f, 0.95f, 0.86f, bezier = true)),
+        listOf(Spec(listOf(p(-170, 1175), p(260, 1095), p(640, 1215), p(1240, 1310)), 0.95f, 2.5f, 0.86f, bezier = true)),
         k * 1.25f,
     )
     return ChainScene(

@@ -6,6 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.rajatxo.koma.ui.KomaRoot
+import com.rajatxo.koma.ui.screens.warmChains
+import com.rajatxo.koma.ui.screens.watchRadius
 import com.rajatxo.koma.ui.theme.KomaTheme
 
 class MainActivity : ComponentActivity() {
@@ -17,6 +19,9 @@ class MainActivity : ComponentActivity() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+
+        // Heaviest artwork in the app; build it now so the Timer intro is instant.
+        warmChains(watchRadius(resources.displayMetrics.widthPixels.toFloat()))
 
         setContent {
             KomaTheme {
