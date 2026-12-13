@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -35,9 +36,12 @@ internal const val WidthF = 0.72f      // case diameter, fraction of screen widt
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
-private const val FadeStart = 0.575f   // black sheet edge at rest, as a fraction of height
-private const val FadeAt = 0.215f      // the ∞ icon: the top sheet starts dropping here
-private const val FadeRamp = 0.13f     // soft edge of each sheet
+private const val FadeStart = 0.575f   // page edge at rest, as a fraction of height
+private const val FadeEnd = 0.225f     // page edge fully open
+private const val FadeRamp = 0.14f     // see-through top edge of the page
+private const val CardMargin = 0.052f  // side margin, fraction of width
+private const val CardRadius = 0.055f  // top corners, fraction of width
+private const val Dim = 0.45f          // how far the art sinks away behind the page
 
 private val Green = Color(0xFFE3EF26)
 private val Red = Color(0xFFDC0000)
@@ -101,7 +105,7 @@ fun TimerScreen() {
         val chains by rememberChainScene(r)
         val chainTime = rememberChainTime(chains != null)
 
-        val maxReveal = constraints.maxHeight * (FadeStart - FadeAt / 2f)
+        val maxReveal = constraints.maxHeight * (FadeStart - FadeEnd)
         val settle = {
             settling?.cancel()
             settling = scope.launch {
@@ -193,36 +197,36 @@ fun TimerScreen() {
             }
             chainsFront(chains, t, c, r)
 
-            // Black sheets: one rising from the bottom, and once its edge reaches
-            // the ∞ icon, one dropping from the top until they meet as one page.
-            val rest = size.height * FadeStart
-            val at = size.height * FadeAt
+            // The page is a card: see-through at its top edge, opaque below, so
+            // the clock and chains sink into it instead of being cut off.
             val d = reveal.coerceIn(0f, maxReveal)
-            val merged = ((d - (rest - at)) / (at / 2f)).coerceIn(0f, 1f)
-            sheet(rest - d, size.height * FadeRamp * (1f - merged), at / 2f * merged)
+            val open = if (maxReveal > 0f) d / maxReveal else 0f
+            page(
+                edge = size.height * FadeStart - d,
+                ramp = size.height * FadeRamp,
+                dim = Dim * open,
+                margin = size.width * CardMargin,
+                radius = size.width * CardRadius,
+            )
         }
     }
 }
 
-/** The black page: `edge` is the bottom sheet's top, `top` the top sheet's bottom. */
-private fun DrawScope.sheet(edge: Float, ramp: Float, top: Float) {
-    val black = Color.Black
-    if (edge < size.height) {
-        val area = Size(size.width, size.height - edge)
-        if (ramp <= 0f) drawRect(black, Offset(0f, edge), area)
-        else drawRect(
-            Brush.verticalGradient(listOf(Color.Transparent, black), startY = edge, endY = edge + ramp),
-            Offset(0f, edge), area,
-        )
+/** The page card, plus the scrim that sinks the art behind it. */
+private fun DrawScope.page(edge: Float, ramp: Float, dim: Float, margin: Float, radius: Float) {
+    if (dim > 0f) drawRect(Color.Black, alpha = dim)
+    if (edge >= size.height) return
+    val card = Path().apply {
+        addRoundRect(RoundRect(margin, edge, size.width - margin, size.height + radius, radius, radius))
     }
-    if (top > 0f) {
-        val area = Size(size.width, top + ramp)
-        if (ramp <= 0f) drawRect(black, Offset.Zero, Size(size.width, top))
-        else drawRect(
-            Brush.verticalGradient(listOf(black, Color.Transparent), startY = 0f, endY = top + ramp),
-            Offset.Zero, area,
-        )
-    }
+    drawPath(
+        card,
+        Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.55f), Color.Black),
+            startY = edge,
+            endY = edge + ramp,
+        ),
+    )
 }
 
 /** Grey dial, over the PNG dial, so the watch stands off the dark page. */
