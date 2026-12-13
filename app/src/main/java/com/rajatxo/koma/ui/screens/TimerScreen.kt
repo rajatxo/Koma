@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
@@ -96,8 +97,12 @@ fun TimerScreen() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val unit = minOf(maxWidth, maxHeight * 0.46f)
 
-            FadeScrollPage(
-                scene = {
+        // The floor turns solid at 65% of the height; the capsule has to sit a little
+        // higher, at 45.5% up from the bottom (0.545 from the top).
+        val capsuleLift = maxHeight * 0.105f + unit * 0.03f + PickerHeight - unit * 0.14f
+
+        FadeScrollPage(
+            scene = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val r = constraints.maxWidth * WidthF / 2f
                     val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
@@ -167,12 +172,14 @@ fun TimerScreen() {
                     index = step,
                     onIndex = { step = it },
                     thickness = unit * 0.14f,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f)
+                        .offset(y = -capsuleLift),
                 )
                 Spacer(Modifier.height(unit * 0.045f))
                 StartButton(
                     height = unit * 0.14f,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f)
+                        .offset(y = -capsuleLift),
                     onClick = startOrStop,
                 )
             },

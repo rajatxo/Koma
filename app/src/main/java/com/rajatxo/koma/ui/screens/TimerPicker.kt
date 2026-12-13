@@ -61,8 +61,10 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -86,16 +88,13 @@ import kotlin.math.roundToInt
 
 private val ChipH = 38.dp
 private val ChipGap = 12.dp
-private val PillH = 64.dp          // collapsed capsule
-private val CardH = 128.dp         // expanded card: time on top, ruler below
-private val SideBtn = 52.dp        // the − and + circles
-private val SideGap = 12.dp
+private val PillH = 64.dp          // default capsule thickness
+private val CardH = 112.dp         // expanded card: time on bottom, ruler above it
 private val TickSpacing = 13.dp
-private val CardShape = RoundedCornerShape(32.dp)   // half of PillH, so it is a capsule when collapsed
 
 /**
- * Total height of the picker block while open. Closed, the block shrinks to the capsule,
- * so the Start button sits just below the time instead of under an empty card.
+ * Height of the whole picker. It is fixed: the card and the chips live in the space
+ * above the capsule, so opening them can never move the Start button below.
  */
 internal val PickerHeight = ChipH + ChipGap + CardH
 
@@ -123,9 +122,12 @@ private val RulerLabels = mapOf(60 to "1h", 120 to "2h", 240 to "4h", 480 to "8h
 // ───────────────────────── picker ─────────────────────────
 
 /**
- * [−] [ 30m ] [+] capsule. Tap the time and it grows upward into a card with a scrubbable
- * ruler, and the preset chips (∞ 15m 30m 1h) appear above it. Tap the time again to close.
+ * [−] [ 30m ] [+] capsule. Tap the time and a card grows out of the top of the capsule
+ * with a scrubbable ruler and the preset chips (∞ 15m 30m 1h) above it. Tap the time
+ * again to close.
  *
+ * The whole block is always [PickerHeight] tall and the capsule is pinned to its
+ * bottom, so whatever is composed under this never moves while it opens.
  * [index] is a position in [TimerSteps]; [onIndex] is called whenever it changes.
  */
 @Composable
@@ -162,65 +164,54 @@ fun TimerPicker(
     ) { if (it) 1f else 0f }
     val o = open.coerceIn(0f, 1f)
 
-    BoxWithConstraints(modifier.height(thickness + (PickerHeight - thickness) * o)) {
-        val full = maxWidth
-        val side = thickness * 0.82f
-        val pillW = full - (side + SideGap) * 2
-        val w = pillW + (full - pillW) * open.coerceAtLeast(0f)
-        val h = thickness + (CardH - thickness) * open.coerceAtLeast(0f)
-        val sideAlpha = (1f - o * 1.6f).coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(thickness / 2f)
+    val sideAlpha = (1f - o * 1.7f).coerceIn(0f, 1f)
+    val stepSize = thickness * 0.70f
 
-        // − and + (fade out and slide away while the card opens)
-        StepButton(
-            plus = false, diameter = side, enabled = !expanded && current > 0, onStep = { step(-1) },
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(bottom = (thickness - side) / 2)
-                .graphicsLayer {
-                    alpha = sideAlpha
-                    translationX = -14.dp.toPx() * o
-                    scaleX = 1f - 0.25f * o; scaleY = 1f - 0.25f * o
-                },
-        )
-        StepButton(
-            plus = true, diameter = side, enabled = !expanded && current < last, onStep = { step(1) },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = (thickness - side) / 2)
-                .graphicsLayer {
-                    alpha = sideAlpha
-                    translationX = 14.dp.toPx() * o
-                    scaleX = 1f - 0.25f * o; scaleY = 1f - 0.25f * o
-                },
-        )
-
-        // the capsule / card
+    BoxWithConstraints(modifier.height(PickerHeight)) {
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .width(w).height(h)
-                .clip(CardShape)
-                .background(Color.White.copy(alpha = 0.075f))
-                .border(1.dp, Color.White.copy(alpha = 0.07f), CardShape),
+                .fillMaxWidth()
+                .height(thickness + (CardH - thickness) * o)
+                .glass(shape),
+            contentAlignment = Alignment.BottomCenter,
         ) {
             if (open > 0.02f) {
                 Ruler(
                     pos = pos, goal = goal,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height((CardH - thickness).coerceAtLeast(1.dp))
                         .graphicsLayer { alpha = ((o - 0.35f) / 0.65f).coerceIn(0f, 1f) },
                 )
             }
-            Box(
+            Row(
                 Modifier
-                    .fillMaxWidth().height(thickness)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        expanded = !expanded
-                    },
-                contentAlignment = Alignment.Center,
-            ) { TimeText(current) }
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(thickness)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { expanded = !expanded }
+                    .padding(horizontal = thickness * 0.15f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                StepButton(
+                    plus = false, diameter = stepSize,
+                    enabled = !expanded && current > 0, onStep = { step(-1) },
+                    modifier = Modifier.graphicsLayer { alpha = sideAlpha },
+                )
+                TimeText(current)
+                StepButton(
+                    plus = true, diameter = stepSize,
+                    enabled = !expanded && current < last, onStep = { step(1) },
+                    modifier = Modifier.graphicsLayer { alpha = sideAlpha },
+                )
+            }
         }
 
         // preset chips, only while expanded
@@ -235,6 +226,7 @@ fun TimerPicker(
                         translationY = 14.dp.toPx() * (1f - o)
                     },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((label, minutes) in Presets) {
                     Chip(label, selected = TimerSteps[current] == minutes) {
@@ -245,6 +237,29 @@ fun TimerPicker(
         }
     }
 }
+
+/**
+ * Frosted surface: the same recipe Lutea uses for its glass (white tint over the
+ * backdrop, brighter along the top) plus a hairline rim that catches the light.
+ */
+private fun Modifier.glass(shape: Shape, top: Float = 0.20f, bottom: Float = 0.05f): Modifier = this
+    .clip(shape)
+    .background(
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = top),
+            0.45f to Color.White.copy(alpha = top * 0.42f),
+            1f to Color.White.copy(alpha = bottom),
+        ),
+    )
+    .border(
+        1.dp,
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.55f),
+            0.45f to Color.White.copy(alpha = 0.14f),
+            1f to Color.White.copy(alpha = 0.12f),
+        ),
+        shape,
+    )
 
 // ───────────────────────── pieces ─────────────────────────
 
@@ -277,8 +292,7 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .height(ChipH)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (selected) 0.22f else 0.10f))
+            .glass(CircleShape, top = if (selected) 0.26f else 0.14f)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
@@ -310,8 +324,8 @@ private fun StepButton(
     Box(
         modifier
             .size(diameter)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = fill))
+            .background(Color.White.copy(alpha = fill), CircleShape)
+            .glass(CircleShape, top = 0.16f)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -378,7 +392,7 @@ private fun Ruler(
     ) {
         val p = pos.value
         val cx = size.width / 2f
-        val baseY = 36.dp.toPx()
+        val baseY = 34.dp.toPx()
         val tickW = 1.6f.dp.toPx()
         val half = (cx / spacing).toInt() + 2
         val from = (p.roundToInt() - half).coerceAtLeast(0)
@@ -398,7 +412,7 @@ private fun Ruler(
             )
             RulerLabels[v]?.let { tag ->
                 paint.color = android.graphics.Color.argb((edge * 0.5f * 255f).toInt(), 255, 255, 255)
-                nativeCanvas.drawText(tag, x, baseY + 20.dp.toPx(), paint)
+                nativeCanvas.drawText(tag, x, baseY + 18.dp.toPx(), paint)
             }
         }
         // the marker you read the value from
@@ -434,14 +448,14 @@ fun StartButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(14.dp)) {
+        Canvas(Modifier.size(height * 0.25f)) {
             val play = Path().apply {
                 moveTo(0f, 0f); lineTo(size.width, size.height / 2f); lineTo(0f, size.height); close()
             }
             drawPath(play, ink)
             drawPath(play, ink, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round))
         }
-        Spacer(Modifier.width(10.dp))
-        BasicText("Start", style = TextStyle(color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+        Spacer(Modifier.width(height * 0.18f))
+        BasicText("Start", style = TextStyle(color = ink, fontSize = (height.value * 0.29f).sp, fontWeight = FontWeight.SemiBold))
     }
 }
