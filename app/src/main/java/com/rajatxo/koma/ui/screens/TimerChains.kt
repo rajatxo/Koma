@@ -144,7 +144,7 @@ fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float) {
     drawRect(
         Brush.verticalGradient(
             0f to Color.Transparent, 0.5f to Color(0xA6000000), 1f to Color.Black,
-            startY = size.height * 0.52f, endY = size.height * 0.68f,
+            startY = size.height * 0.55f, endY = size.height * 0.75f,
         ),
     )
 }
@@ -176,7 +176,7 @@ private fun buildScene(k: Float): ChainScene {
         k * 1.4f,
     )
     val front = render(
-        listOf(Spec(listOf(p(-170, 1175), p(260, 1095), p(640, 1215), p(1240, 1310)), 0.95f, 2.5f, 0.86f, bezier = true)),
+        listOf(Spec(listOf(p(-150, 1030), p(330, 960), p(560, 1270), p(1240, 1630)), 0.72f, 4.3f, 0.86f, bezier = true)),
         k * 1.25f,
     )
     return ChainScene(
@@ -411,7 +411,7 @@ private fun finish(
             // only the links closest to the eye drift out of focus
             // 1 near the page title, 0 from a few links further down
             val title = if (underTitle) ((350f - (i / w / s + sheet.top)) / 150f).coerceIn(0f, 1f) else 0f
-            val mix = if (underTitle) title else if (nearBlur) ((230f - (i % w / s + sheet.left)) / 300f).coerceIn(0f, 1f) else 1f
+            val mix = if (underTitle) title else if (nearBlur) ((i % w / s + sheet.left - 690f) / 330f).coerceIn(0f, 1f) else 1f
             fun value(c: Int) = channels[c][i] + (soft[c][i] - channels[c][i]) * mix
             val a = value(3)
             val dim = 1f - 0.55f * title
