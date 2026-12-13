@@ -68,6 +68,25 @@ fun HomeScreen() {
         // Wordmark and profile only belong on Home; other tabs own their own top.
         if (activeTab == KomaTab.Home) Header(width = width, height = height)
 
+        // Timer has no header, just its page title top-left.
+        if (activeTab == KomaTab.Timer) {
+            Text(
+                text = "Timer",
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(
+                        start = width * 0.065f,
+                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                            height * 0.012f,
+                    ),
+            )
+        }
+
         Crossfade(
             targetState = activeTab,
             animationSpec = tween(durationMillis = 220),
