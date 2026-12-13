@@ -5,41 +5,25 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,36 +31,40 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rajatxo.koma.R
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.vector.PathParser
+import com.rajatxo.koma.ui.foundation.telegramNavMetrics
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.*
-
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -84,8 +72,27 @@ import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.rajatxo.koma.R
+import kotlin.math.*
+import kotlinx.coroutines.delay
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 internal const val WidthF = 0.72f      // case diameter, fraction of screen width
@@ -232,19 +239,17 @@ fun TimerScreen() {
         // Block apps, the presets, the timer and Start — top to bottom, placed from the design.
         // Every size is a fraction of the screen, so it sits in the same spot on any phone.
         // The stack grows upward from Start, so opening the time card never moves Start.
+        // Same width as the bottom nav bar, so every left and right edge lines up with it.
         // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
+        val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
         val blockH = maxHeight * 0.0481f
         val gapChip = maxHeight * 0.0187f
-        val presetW = maxWidth * 0.926f
         val presetH = maxHeight * 0.041f
         val gapCapsule = maxHeight * 0.0149f
-        val capsuleW = maxWidth * 0.866f
         val pillH = maxHeight * 0.0742f
         val openH = maxHeight * 0.138f
         val gapStart = maxHeight * 0.024f
-        val startW = maxWidth * 0.81f
         val startH = maxHeight * 0.0655f
-
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -255,7 +260,7 @@ fun TimerScreen() {
             BlockAppsRow(height = blockH)
             Spacer(Modifier.height(gapChip))
             PresetRow(
-                width = presetW,
+                width = contentW,
                 height = presetH,
                 active = minutes,
                 onPick = { m ->
@@ -272,13 +277,13 @@ fun TimerScreen() {
                 pos = pos,
                 expanded = expanded,
                 onToggle = { expanded = !expanded },
-                width = capsuleW,
+                width = contentW,
                 pillH = pillH,
                 openH = openH,
             )
             Spacer(Modifier.height(gapStart))
             StartPill(
-                width = startW,
+                width = contentW,
                 height = startH,
                 running = running,
                 enabled = total > 0f,
@@ -293,8 +298,14 @@ fun TimerScreen() {
 
 // ───────────────────────── controls ─────────────────────────
 
-private val PanelFill = Color(0xFF141414)      // dark capsules and circles
-private val PanelRim = Color(0xFF262626)
+// Premium black, copied from the nav bar's selected tab: dark on top, a soft light rising from
+// the bottom, a faint rim all round and a brighter hairline along the bottom edge.
+private val PremiumTop = Color(0xFF080808)
+private val PremiumMid = Color(0xFF0C0C0C)
+private val PremiumBottom = Color(0xFF1A1A1A)
+private const val PremiumGlowAlpha = 0.15f
+private const val PremiumRimTop = 0.12f
+private const val PremiumRimBottom = 0.28f
 private val ChipGrey = Color(0xFFAEAEAE)       // same grey as the Subscribe button
 private val ChipGreySelected = Color(0xFFE6E6E6)
 private val ChipInk = Color(0xFF1D1D1D)        // near-black text on the chips
@@ -306,6 +317,72 @@ private val TimerStops: List<Int> = buildList {
     addAll(270..480 step 30)    // 4h30 … 8h
     addAll(540..1440 step 60)   // 9h … 24h
     add(-1)                     // ∞
+}
+
+
+/** The nav tab's black face. [glowHeight] is the height of one capsule, so a tall card keeps a slim glow. */
+private fun Modifier.premiumFace(corner: Dp, glowHeight: Dp): Modifier =
+    this
+        .clip(RoundedCornerShape(corner))
+        .drawBehind {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@drawBehind
+            drawRect(
+                Brush.verticalGradient(
+                    0f to PremiumTop, 0.55f to PremiumMid, 1f to PremiumBottom,
+                    startY = 0f, endY = h,
+                ),
+            )
+            // soft light rising from the bottom centre
+            val rx = w * 0.5f
+            val ry = glowHeight.toPx() * 0.6f
+            val r = 100f
+            withTransform({ scale(scaleX = rx / r, scaleY = ry / r, pivot = Offset(w / 2f, h)) }) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color.White.copy(alpha = PremiumGlowAlpha), 1f to Color.Transparent,
+                        center = Offset(w / 2f, h), radius = r,
+                    ),
+                    radius = r, center = Offset(w / 2f, h),
+                )
+            }
+            // hairline rim, brightest along the bottom
+            val stroke = 0.85.dp.toPx()
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = PremiumRimTop),
+                    0.45f to Color.White.copy(alpha = PremiumRimTop * 0.35f),
+                    0.75f to Color.White.copy(alpha = PremiumRimTop * 0.5f),
+                    1f to Color.White.copy(alpha = PremiumRimBottom),
+                    startY = 0f, endY = h,
+                ),
+                topLeft = Offset(stroke / 2f, stroke / 2f),
+                size = Size(w - stroke, h - stroke),
+                cornerRadius = CornerRadius(corner.toPx() - stroke / 2f),
+                style = Stroke(width = stroke),
+            )
+        }
+
+private const val PlusIcon =
+    "M6 2a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 6 2"
+private const val MinusIcon = "M2 6a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 0 1 2 6"
+private const val ShieldIcon =
+    "M8.005 15h-.01L8 14.999zm-.29-13.91c.17-.12.4-.12.57 0c2.366 1.655 5.24 2.058 5.284 2.06" +
+        "c.25.03.431.25.431.5V8c0 5.058-5.61 6.9-5.854 6.98C8.097 15 8.048 15 8 15s-.097 0-.146-.019" +
+        "C7.611 14.9 2 13.058 2 8V3.65c0-.25.19-.46.43-.5c.045-.002 2.929-.414 5.285-2.06" +
+        "M8 5.75a1.25 1.25 0 0 0-.5 2.395V10a.5.5 0 0 0 1 0V8.145A1.25 1.25 0 0 0 8 5.75"
+
+/** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
+@Composable
+private fun SvgIcon(data: String, viewBox: Float, box: Dp, color: Color = Color.White, modifier: Modifier = Modifier) {
+    val path = remember(data) { PathParser().parsePathString(data).toPath() }
+    Canvas(modifier.size(box)) {
+        val k = size.minDimension / viewBox
+        withTransform({ scale(scaleX = k, scaleY = k, pivot = Offset.Zero) }) {
+            drawPath(path, color)
+        }
+    }
 }
 
 private val RulerLabels = mapOf(60 to "1h", 120 to "2h", 240 to "4h", 480 to "8h", 720 to "12h", 1440 to "24h", -1 to "∞")
@@ -324,19 +401,12 @@ private fun BlockAppsRow(height: Dp) {
     Row(
         Modifier
             .height(height)
-            .clip(CircleShape)
-            .background(PanelFill)
-            .border(1.dp, PanelRim, CircleShape)
+            .premiumFace(height / 2f, height)
             .padding(horizontal = height * 0.42f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_block_apps),
-            contentDescription = null,
-            tint = KomaColors.Cream,
-            modifier = Modifier.size(height * 0.42f),
-        )
-        Spacer(Modifier.width(height * 0.26f))
+        SvgIcon(ShieldIcon, 16f, height * 0.52f)
+        Spacer(Modifier.width(height * 0.22f))
         Text(
             text = "Block apps",
             color = KomaColors.Cream,
@@ -428,7 +498,6 @@ private fun TimerCapsule(
     val w = pillW + (width - pillW) * open.coerceAtLeast(0f)
     val h = pillH + (openH - pillH) * open.coerceAtLeast(0f)
     val sideAlpha = (1f - o * 1.6f).coerceIn(0f, 1f)
-    val shape = RoundedCornerShape(pillH / 2f)
 
     Box(Modifier.width(width).height(h)) {
         // − and + (fade and slide away while the card opens)
@@ -463,9 +532,7 @@ private fun TimerCapsule(
                 .align(Alignment.BottomCenter)
                 .width(w)
                 .fillMaxHeight()
-                .clip(shape)
-                .background(PanelFill)
-                .border(1.dp, PanelRim, shape),
+                .premiumFace(pillH / 2f, pillH),
         ) {
             if (open > 0.02f) {
                 RulerStrip(
@@ -530,8 +597,8 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
     Box(
         modifier
             .size(diameter)
-            .clip(CircleShape)
-            .background(lerp(PanelFill, Color(0xFF3A3A3A), fill))
+            .premiumFace(diameter / 2f, diameter)
+            .background(Color.White.copy(alpha = 0.12f * fill))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -550,12 +617,12 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(diameter * 0.40f)) {
-            val c = Color.White.copy(alpha = if (enabled) 0.95f else 0.30f)
-            val stroke = size.width * 0.075f
-            drawLine(c, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), stroke, StrokeCap.Round)
-            if (plus) drawLine(c, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), stroke, StrokeCap.Round)
-        }
+        SvgIcon(
+            data = if (plus) PlusIcon else MinusIcon,
+            viewBox = 12f,
+            box = diameter * 0.60f,
+            color = Color.White.copy(alpha = if (enabled) 1f else 0.30f),
+        )
     }
 }
 
