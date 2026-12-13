@@ -8,9 +8,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -18,11 +18,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.Alignment
 import com.rajatxo.koma.R
+import com.rajatxo.koma.ui.components.SlideToDetonate
 import kotlin.math.*
 import kotlinx.coroutines.delay
 
@@ -90,23 +91,7 @@ fun TimerScreen() {
                 val chains by rememberChainScene(r)
                 val chainTime = rememberChainTime(chains != null)
 
-                Canvas(
-                    Modifier.fillMaxSize()
-                        // Temporary start/stop until the buttons exist.
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onLongPress = {
-                                    if (startedAt > 0L) {
-                                        startedAt = 0L
-                                    } else if (minutes > 0) {
-                                        done = false
-                                        now = SystemClock.elapsedRealtime()
-                                        startedAt = now
-                                    }
-                                },
-                            )
-                        },
-                ) {
+                Canvas(Modifier.fillMaxSize()) {
                     val t = chainTime.floatValue
                     chainsBehind(chains, t, c, r)
                     watchMotion(t, c) {
@@ -159,6 +144,21 @@ fun TimerScreen() {
                     chainsFront(chains, t, c, r)
                 }
             }
+        },
+        floor = {
+            SlideToDetonate(
+                modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
+                label = if (running) "Slide to stop" else "Slide to start",
+                onConfirm = {
+                    if (startedAt > 0L) {
+                        startedAt = 0L
+                    } else if (minutes > 0) {
+                        done = false
+                        now = SystemClock.elapsedRealtime()
+                        startedAt = now
+                    }
+                },
+            )
         },
     )
 }
