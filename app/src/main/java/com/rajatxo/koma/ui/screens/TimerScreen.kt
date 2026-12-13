@@ -5,25 +5,41 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,16 +47,36 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.*
+
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -48,27 +84,8 @@ import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.rajatxo.koma.R
-import kotlin.math.*
-import kotlinx.coroutines.delay
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 internal const val WidthF = 0.72f      // case diameter, fraction of screen width
@@ -97,6 +114,7 @@ fun TimerScreen() {
 
     // The wheel's position is the only source of truth; a float so it can glide.
     val scope = rememberCoroutineScope()
+    var expanded by rememberSaveable { mutableStateOf(false) }   // time card open / closed
     val lastStop = TimerStops.lastIndex
     val pos = remember {
         Animatable(TimerStops.indexOf(30).toFloat()).apply { updateBounds(0f, lastStop.toFloat()) }
@@ -211,25 +229,33 @@ fun TimerScreen() {
                 ),
         )
 
-        // Block apps, the presets, the wheel and Start — top to bottom, as drawn.
-        val gap = maxHeight * 0.018f
-        val blockH = maxHeight * 0.058f
-        val presetH = maxHeight * 0.045f
-        val wheelH = maxHeight * 0.13f
+        // Block apps, the presets, the timer and Start — top to bottom, placed from the design.
+        // Every size is a fraction of the screen, so it sits in the same spot on any phone.
+        // The stack grows upward from Start, so opening the time card never moves Start.
+        // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
+        val blockH = maxHeight * 0.0481f
+        val gapChip = maxHeight * 0.0187f
+        val presetW = maxWidth * 0.926f
+        val presetH = maxHeight * 0.041f
+        val gapCapsule = maxHeight * 0.0149f
+        val capsuleW = maxWidth * 0.866f
+        val pillH = maxHeight * 0.0742f
+        val openH = maxHeight * 0.138f
+        val gapStart = maxHeight * 0.024f
+        val startW = maxWidth * 0.81f
+        val startH = maxHeight * 0.0655f
+
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(
-                    start = maxWidth * 0.065f,
-                    end = maxWidth * 0.065f,
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                        maxHeight * 0.125f,
-                ),
+                .padding(bottom = maxHeight * 0.1551f),   // Start's bottom edge sits at 84.5% down
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BlockAppsRow(height = blockH)
-            Spacer(Modifier.height(gap))
+            Spacer(Modifier.height(gapChip))
             PresetRow(
+                width = presetW,
                 height = presetH,
                 active = minutes,
                 onPick = { m ->
@@ -241,14 +267,25 @@ fun TimerScreen() {
                     }
                 },
             )
-            Spacer(Modifier.height(gap))
-            TimerWheel(pos = pos, height = wheelH)
-            Spacer(Modifier.height(gap))
+            Spacer(Modifier.height(gapCapsule))
+            TimerCapsule(
+                pos = pos,
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+                width = capsuleW,
+                pillH = pillH,
+                openH = openH,
+            )
+            Spacer(Modifier.height(gapStart))
             StartPill(
-                height = blockH,
+                width = startW,
+                height = startH,
                 running = running,
                 enabled = total > 0f,
-                onClick = startOrStop,
+                onClick = {
+                    expanded = false
+                    startOrStop()
+                },
             )
         }
     }
@@ -256,13 +293,22 @@ fun TimerScreen() {
 
 // ───────────────────────── controls ─────────────────────────
 
-/** Every stop the wheel can land on, in minutes. -1 is ∞. */
+private val PanelFill = Color(0xFF141414)      // dark capsules and circles
+private val PanelRim = Color(0xFF262626)
+private val ChipGrey = Color(0xFFAEAEAE)       // same grey as the Subscribe button
+private val ChipGreySelected = Color(0xFFE6E6E6)
+private val ChipInk = Color(0xFF1D1D1D)        // near-black text on the chips
+
+/** Every stop the timer can land on, in minutes. -1 is ∞. Steps get coarser the longer it gets. */
 private val TimerStops: List<Int> = buildList {
-    add(0)
-    addAll(listOf(5, 15, 30, 45))
-    addAll(60..720 step 30)
-    add(-1)
+    addAll(5..120 step 5)       // 5m … 2h
+    addAll(135..240 step 15)    // 2h15 … 4h
+    addAll(270..480 step 30)    // 4h30 … 8h
+    addAll(540..1440 step 60)   // 9h … 24h
+    add(-1)                     // ∞
 }
+
+private val RulerLabels = mapOf(60 to "1h", 120 to "2h", 240 to "4h", 480 to "8h", 720 to "12h", 1440 to "24h", -1 to "∞")
 
 private fun stopLabel(minutes: Int): String = when {
     minutes < 0 -> "∞"
@@ -272,51 +318,59 @@ private fun stopLabel(minutes: Int): String = when {
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
 
-/** The shield row. Not a control yet. */
+/** The shield capsule. Not a control yet. */
 @Composable
 private fun BlockAppsRow(height: Dp) {
     Row(
         Modifier
-            .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(height * 0.30f))
-            .background(Color(0xFF1B1E22))
-            .padding(horizontal = height * 0.32f),
+            .clip(CircleShape)
+            .background(PanelFill)
+            .border(1.dp, PanelRim, CircleShape)
+            .padding(horizontal = height * 0.42f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_block_apps),
             contentDescription = null,
             tint = KomaColors.Cream,
-            modifier = Modifier.size(height * 0.40f),
+            modifier = Modifier.size(height * 0.42f),
         )
         Spacer(Modifier.width(height * 0.26f))
         Text(
             text = "Block apps",
             color = KomaColors.Cream,
             fontFamily = CalSansFamily,
-            fontSize = (height.value * 0.32f).sp,
+            fontSize = (height.value * 0.40f).sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(height * 0.14f))
+        Text(
+            text = "No",
+            color = Color(0xFF8E8E8E),
+            fontFamily = CalSansFamily,
+            fontSize = (height.value * 0.40f).sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
     }
 }
 
-/** Flat dark grey chips with black text — no glass. */
+/** 15m · 30m · 1h · 2h — grey capsules (Subscribe-button grey) with black text. */
 @Composable
-private fun PresetRow(height: Dp, active: Int, onPick: (Int) -> Unit) {
+private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(height),
-        horizontalArrangement = Arrangement.spacedBy(height * 0.30f),
+        Modifier.width(width).height(height),
+        horizontalArrangement = Arrangement.spacedBy(width * 0.033f),
     ) {
         for (m in listOf(15, 30, 60, 120)) {
-            val selected = active == m
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(height / 2f))
-                    .background(if (selected) Color(0xFFCFD3D8) else Color(0xFF5A5D63))
+                    .clip(CircleShape)
+                    .background(if (active == m) ChipGreySelected else ChipGrey)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -325,9 +379,9 @@ private fun PresetRow(height: Dp, active: Int, onPick: (Int) -> Unit) {
             ) {
                 Text(
                     text = stopLabel(m),
-                    color = Color.Black,
+                    color = ChipInk,
                     fontFamily = CalSansFamily,
-                    fontSize = (height.value * 0.40f).sp,
+                    fontSize = (height.value * 0.42f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
@@ -336,76 +390,260 @@ private fun PresetRow(height: Dp, active: Int, onPick: (Int) -> Unit) {
     }
 }
 
-/** Vertical wheel: drag it, it snaps to a stop and ticks. */
+/**
+ * [−] [ 30m ] [+]. Tap the time: the capsule grows upward into a card, the − and + fade away,
+ * and a ruler appears inside it. Drag the ruler sideways and it keeps gliding, then settles.
+ */
 @Composable
-private fun TimerWheel(pos: Animatable<Float, AnimationVector1D>, height: Dp) {
+private fun TimerCapsule(
+    pos: Animatable<Float, AnimationVector1D>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    width: Dp,
+    pillH: Dp,
+    openH: Dp,
+) {
     val scope = rememberCoroutineScope()
     val last = TimerStops.lastIndex
-    val rowH = height / 3
-    val rowPx = with(LocalDensity.current) { rowH.toPx() }
-    val drag = rememberDraggableState { dy ->
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            pos.snapTo((pos.value - dy / rowPx).coerceIn(0f, last.toFloat()))
-        }
-    }
-    val p = pos.value
+    val circle = pillH * 0.81f
+    val gap = width * 0.04f
+    val goal = remember { mutableIntStateOf(pos.value.roundToInt()) }
+    val current by remember { derivedStateOf { pos.value.roundToInt().coerceIn(0, last) } }
 
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(height)
-            .draggable(
-                state = drag,
-                orientation = Orientation.Vertical,
-                onDragStarted = { pos.stop() },
-                onDragStopped = { v ->
-                    pos.animateDecay(-v / rowPx, exponentialDecay(frictionMultiplier = 1.6f))
-                    pos.animateTo(
-                        pos.value.roundToInt().coerceIn(0, last).toFloat(),
-                        spring(dampingRatio = 0.9f, stiffness = 400f),
-                    )
+    fun glide(i: Int) {
+        val target = i.coerceIn(0, last)
+        goal.intValue = target
+        scope.launch { pos.animateTo(target.toFloat(), spring(dampingRatio = 0.9f, stiffness = 380f)) }
+    }
+    fun step(d: Int) = glide((if (pos.isRunning) goal.intValue else pos.value.roundToInt()) + d)
+
+    val transition = updateTransition(expanded, label = "capsule")
+    val open by transition.animateFloat(
+        transitionSpec = { spring(dampingRatio = 0.86f, stiffness = 360f) },
+        label = "open",
+    ) { if (it) 1f else 0f }
+    val o = open.coerceIn(0f, 1f)
+
+    val pillW = width - (circle + gap) * 2
+    val w = pillW + (width - pillW) * open.coerceAtLeast(0f)
+    val h = pillH + (openH - pillH) * open.coerceAtLeast(0f)
+    val sideAlpha = (1f - o * 1.6f).coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(pillH / 2f)
+
+    Box(Modifier.width(width).height(h)) {
+        // − and + (fade and slide away while the card opens)
+        RoundStep(
+            plus = false, diameter = circle, enabled = !expanded && current > 0, onStep = { step(-1) },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = (pillH - circle) / 2f)
+                .graphicsLayer {
+                    alpha = sideAlpha
+                    translationX = -(circle.toPx() * 0.25f) * o
+                    scaleX = 1f - 0.25f * o
+                    scaleY = 1f - 0.25f * o
                 },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        // the band the chosen value sits in
+        )
+        RoundStep(
+            plus = true, diameter = circle, enabled = !expanded && current < last, onStep = { step(1) },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = (pillH - circle) / 2f)
+                .graphicsLayer {
+                    alpha = sideAlpha
+                    translationX = (circle.toPx() * 0.25f) * o
+                    scaleX = 1f - 0.25f * o
+                    scaleY = 1f - 0.25f * o
+                },
+        )
+
+        // the capsule, growing into the card
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(rowH)
-                .background(Color(0xFF101215), RoundedCornerShape(rowH * 0.34f)),
-        )
-        for (i in 0..last) {
-            val d = i - p
-            if (abs(d) > 2.2f) continue
-            val f = 1f - abs(d) / 2.4f
-            Text(
-                text = stopLabel(TimerStops[i]),
-                color = KomaColors.Cream.copy(alpha = 0.22f + 0.78f * f),
-                fontFamily = CalSansFamily,
-                fontSize = (rowH.value * 0.60f).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                modifier = Modifier
-                    .offset { IntOffset(0, (d * rowPx).roundToInt()) }
-                    .graphicsLayer {
-                        val s = 0.82f + 0.18f * f
-                        scaleX = s
-                        scaleY = s
-                    },
-            )
+                .align(Alignment.BottomCenter)
+                .width(w)
+                .fillMaxHeight()
+                .clip(shape)
+                .background(PanelFill)
+                .border(1.dp, PanelRim, shape),
+        ) {
+            if (open > 0.02f) {
+                RulerStrip(
+                    pos = pos,
+                    goal = goal,
+                    height = openH - pillH,
+                    spacing = width * 0.037f,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(openH - pillH)
+                        .graphicsLayer { alpha = ((o - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(pillH)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onToggle() },
+                contentAlignment = Alignment.Center,
+            ) { TimeSwap(current, pillH) }
         }
     }
 }
 
+/** The time. The old text blurs out and slides away; the new text blurs in from the other side. */
 @Composable
-private fun StartPill(height: Dp, running: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun TimeSwap(index: Int, pillH: Dp) {
+    AnimatedContent(
+        targetState = index,
+        transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (fadeIn(tween(200, delayMillis = 70)) + slideInVertically(tween(260)) { dir * it / 2 }) togetherWith
+                (fadeOut(tween(120)) + slideOutVertically(tween(220)) { -dir * it / 2 }) using
+                SizeTransform(clip = false)
+        },
+        label = "time",
+    ) { i ->
+        val blur by transition.animateDp(transitionSpec = { tween(220) }, label = "blur") {
+            if (it == EnterExitState.Visible) 0.dp else 7.dp
+        }
+        Text(
+            text = stopLabel(TimerStops[i]),
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = (pillH.value * 0.42f).sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
+        )
+    }
+}
+
+/** Round − / + button. Press and hold to keep stepping. */
+@Composable
+private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () -> Unit, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val stepNow by rememberUpdatedState(onStep)
+    var pressed by remember { mutableStateOf(false) }
+    val fill by animateFloatAsState(if (pressed) 1f else 0f, tween(120), label = "fill")
+
+    Box(
+        modifier
+            .size(diameter)
+            .clip(CircleShape)
+            .background(lerp(PanelFill, Color(0xFF3A3A3A), fill))
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        stepNow()
+                        val repeat = scope.launch {
+                            delay(380)
+                            while (true) { stepNow(); delay(110) }
+                        }
+                        tryAwaitRelease()
+                        repeat.cancel()
+                        pressed = false
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(diameter * 0.40f)) {
+            val c = Color.White.copy(alpha = if (enabled) 0.95f else 0.30f)
+            val stroke = size.width * 0.075f
+            drawLine(c, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), stroke, StrokeCap.Round)
+            if (plus) drawLine(c, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), stroke, StrokeCap.Round)
+        }
+    }
+}
+
+/**
+ * The scroll animation inside the card: ticks slide under a white marker as you drag, keep
+ * gliding after you let go, then settle on a stop. Ends fade out.
+ */
+@Composable
+private fun RulerStrip(
+    pos: Animatable<Float, AnimationVector1D>,
+    goal: MutableIntState,
+    height: Dp,
+    spacing: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val last = TimerStops.lastIndex
+    val spacingPx = with(LocalDensity.current) { spacing.toPx() }
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        fontFamily = CalSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (height.value * 0.17f).sp,
+    )
+    val labels = remember(labelStyle) { RulerLabels.mapValues { measurer.measure(it.value, labelStyle) } }
+    val drag = rememberDraggableState { dx ->
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            pos.snapTo((pos.value - dx / spacingPx).coerceIn(0f, last.toFloat()))
+        }
+    }
+
+    Canvas(
+        modifier.draggable(
+            state = drag,
+            orientation = Orientation.Horizontal,
+            onDragStarted = { pos.stop() },
+            onDragStopped = { v ->
+                pos.animateDecay(-v / spacingPx, exponentialDecay(frictionMultiplier = 1.8f))
+                val settle = pos.value.roundToInt().coerceIn(0, last)
+                goal.intValue = settle
+                pos.animateTo(settle.toFloat(), spring(dampingRatio = 0.9f, stiffness = 400f))
+            },
+        ),
+    ) {
+        val p = pos.value
+        val cx = size.width / 2f
+        val baseY = size.height * 0.56f
+        val half = (cx / spacingPx).toInt() + 2
+        val from = (p.roundToInt() - half).coerceAtLeast(0)
+        val to = (p.roundToInt() + half).coerceAtMost(last)
+
+        for (i in from..to) {
+            val x = cx + (i - p) * spacingPx
+            val edge = (1f - (abs(x - cx) / cx).pow(2f)).coerceIn(0f, 1f)   // fades toward the sides
+            val v = TimerStops[i]
+            val big = v < 0 || v % 60 == 0
+            val len = size.height * if (big) 0.30f else if (v % 30 == 0) 0.21f else 0.14f
+            drawLine(
+                Color.White.copy(alpha = edge * if (big) 0.6f else 0.3f),
+                Offset(x, baseY - len), Offset(x, baseY),
+                size.height * 0.028f, StrokeCap.Round,
+            )
+            labels[v]?.let { text ->
+                drawText(
+                    text,
+                    color = Color.White,
+                    alpha = edge * 0.5f,
+                    topLeft = Offset(x - text.size.width / 2f, baseY + size.height * 0.14f),
+                )
+            }
+        }
+        // the marker you read the value from
+        drawLine(
+            Color.White,
+            Offset(cx, baseY - size.height * 0.40f), Offset(cx, baseY + size.height * 0.04f),
+            size.height * 0.045f, StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun StartPill(width: Dp, height: Dp, running: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(stiffness = 600f), label = "press")
-    Box(
+    Row(
         Modifier
-            .fillMaxWidth()
+            .width(width)
             .height(height)
             .graphicsLayer {
                 scaleX = scale
@@ -415,8 +653,24 @@ private fun StartPill(height: Dp, running: Boolean, enabled: Boolean, onClick: (
             .clip(CircleShape)
             .background(Color.White)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Canvas(Modifier.size(height * 0.28f)) {
+            val shape = Path().apply {
+                if (running) {
+                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+                } else {
+                    moveTo(0f, 0f)
+                    lineTo(size.width, size.height / 2f)
+                    lineTo(0f, size.height)
+                    close()
+                }
+            }
+            drawPath(shape, Ink)
+            drawPath(shape, Ink, style = Stroke(width = size.width * 0.16f, join = StrokeJoin.Round))
+        }
+        Spacer(Modifier.width(height * 0.20f))
         Text(
             text = if (running) "Stop" else "Start",
             color = Ink,
