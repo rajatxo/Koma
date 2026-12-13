@@ -176,7 +176,7 @@ private fun buildScene(k: Float): ChainScene {
         k * 1.4f,
     )
     val front = render(
-        listOf(Spec(listOf(p(-150, 1030), p(330, 960), p(560, 1270), p(1240, 1630)), 0.72f, 4.3f, 0.86f, bezier = true)),
+        listOf(Spec(listOf(p(-150, 1062), p(330, 992), p(560, 1262), p(1240, 1535)), 0.95f, 4.3f, 0.86f, bezier = true)),
         k * 1.25f,
     )
     return ChainScene(
