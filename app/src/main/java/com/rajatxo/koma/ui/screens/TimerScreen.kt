@@ -213,6 +213,9 @@ fun TimerScreen() {
 
         // Block apps, the presets, the wheel and Start — top to bottom, as drawn.
         val gap = maxHeight * 0.018f
+        val blockH = maxHeight * 0.058f
+        val presetH = maxHeight * 0.045f
+        val wheelH = maxHeight * 0.13f
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -224,10 +227,10 @@ fun TimerScreen() {
                         maxHeight * 0.125f,
                 ),
         ) {
-            BlockAppsRow(height = maxHeight * 0.058f)
+            BlockAppsRow(height = blockH)
             Spacer(Modifier.height(gap))
             PresetRow(
-                height = maxHeight * 0.045f,
+                height = presetH,
                 active = minutes,
                 onPick = { m ->
                     scope.launch {
@@ -239,10 +242,10 @@ fun TimerScreen() {
                 },
             )
             Spacer(Modifier.height(gap))
-            TimerWheel(pos = pos, height = maxHeight * 0.13f)
+            TimerWheel(pos = pos, height = wheelH)
             Spacer(Modifier.height(gap))
             StartPill(
-                height = maxHeight * 0.058f,
+                height = blockH,
                 running = running,
                 enabled = total > 0f,
                 onClick = startOrStop,
