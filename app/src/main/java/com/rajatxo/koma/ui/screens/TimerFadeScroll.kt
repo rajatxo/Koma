@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Opal-style page:
- *  - [scene]  the watch, fog and chains (moves slower than the floor)
+ *  - [scene]  the watch, fog and chains (they stay still while you scroll)
  *  - black floor that fades in from the bottom and scrolls up OVER the scene
  *  - a black fade pinned to the top that gets stronger as you scroll, so
  *    everything slides away behind it
@@ -39,10 +39,11 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun FadeScrollPage(
     modifier: Modifier = Modifier,
-    floorStart: Float = 0.55f,     // where the bottom fade begins (fraction of screen height)
-    floorFade: Float = 0.20f,      // how tall the fade is before it turns solid black
-    parallax: Float = 0.5f,        // scene speed vs floor speed (1f = move together)
+    floorStart: Float = 0.48f,     // where the bottom fade begins (fraction of screen height)
+    floorFade: Float = 0.17f,      // how tall the fade is before it turns solid black
+    parallax: Float = 0f,          // 0f = watch and chains stay still, only the floor moves
     topFadeExtra: Dp = 130.dp,     // top fade height below the status bar
+    topFadeRamp: Dp = 200.dp,      // scroll distance over which the top fade comes in
     bottomSpace: Dp = 120.dp,      // room under the floor content for the bottom nav bar
     title: @Composable BoxScope.() -> Unit = {},
     scene: @Composable BoxScope.() -> Unit,
@@ -53,8 +54,6 @@ fun FadeScrollPage(
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
         val screen = maxHeight
         val topFade = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + topFadeExtra
-        // the fade reaches full strength exactly when the floor reaches the clock
-        val topFadeRamp = screen * floorStart
 
         // 1. watch + chains + fog
         Box(
@@ -67,8 +66,13 @@ fun FadeScrollPage(
             Spacer(Modifier.height(screen * floorStart))
             Box(
                 Modifier.fillMaxWidth().height(screen * floorFade).background(
+                    // slow start, then it closes in: first two links clear, third dim, rest black
                     Brush.verticalGradient(
-                        0f to Color.Transparent, 0.5f to Color(0xA6000000), 1f to Color.Black,
+                        0f to Color.Transparent,
+                        0.30f to Color(0x4D000000),
+                        0.55f to Color(0xA6000000),
+                        0.80f to Color(0xEB000000),
+                        1f to Color.Black,
                     ),
                 ),
             )
