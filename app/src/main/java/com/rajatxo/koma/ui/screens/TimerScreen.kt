@@ -1,9 +1,7 @@
 package com.rajatxo.koma.ui.screens
 
 import android.graphics.BitmapFactory
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,15 +32,15 @@ private const val WidthF = 0.72f       // case diameter, fraction of screen widt
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
-private const val Dim = 0.85f          // the wedges sit back from full brightness
-private const val Stops = 24           // samples in one turn's fade
 
-private val Green = listOf(Color(0xFFE3EF26), Color(0xFFE2FBCE))
-private val Red = listOf(Color(0xFFDC0000), Color(0xFFBD0000))
-private val Yellow = listOf(Color(0xFFF9D65C), Color(0xFFE0A80B))
-private val Orange = listOf(Color(0xFFF59B45), Color(0xFFD2681B))
+private val Green = Color(0xFFE3EF26)
+private val Red = Color(0xFFDC0000)
+private val Yellow = Color(0xFFF9D65C)
+private val Orange = Color(0xFFF59B45)
 private val Layers = listOf(Red, Yellow, Orange) // 1st, 2nd, 3rd hour
-private val Tick = Color(0xFFD9DCE0)
+
+private val Tick = Color(0xFF2E3136)
+private val Ink = Color(0xFF0B0C0E)
 
 @Composable
 fun TimerScreen() {
@@ -114,12 +112,13 @@ fun TimerScreen() {
             )
             val d = r * Dial
 
-            // The hand is the boundary the colour ends at, and everything fades away from it.
+            // The hand is the boundary the colour ends at.
             val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
             val mark = if (shown > 0f) shown - layer * 3600f else 0f
             val used = min(total - layer * 3600f, 3600f)
             val under = { p: Float ->
                 when {
+                    done -> Green
                     shown <= 0f -> null
                     p <= mark + 15f -> Layers[layer % Layers.size]
                     running && p <= used -> Green
@@ -130,13 +129,13 @@ fun TimerScreen() {
 
             dial(c, d)
             if (done) {
-                sector(c, d, 0f, min(total, 3600f), Green, 0f)
+                sector(c, d, 0f, min(total, 3600f), Green)
             } else if (shown > 0f) {
-                if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size], mark)
-                if (running) sector(c, d, mark, used, Green, mark)
-                sector(c, d, 0f, mark, Layers[layer % Layers.size], mark)
+                if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
+                if (running) sector(c, d, mark, used, Green)
+                sector(c, d, 0f, mark, Layers[layer % Layers.size])
             }
-            ticks(c, d, mark) { p -> under(p) }
+            ticks(c, d) { p -> under(p) }
             numbers(c, d)
 
             hand(c, d, hourAngle, 0.52f, HourShape)
@@ -144,40 +143,32 @@ fun TimerScreen() {
             rotate(if (running) -shown * 6f else 0f, c) {
                 drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
             }
-            drawCircle(Color(0xFF8C9096), d * 0.045f, c)
-            drawCircle(Color(0xFF111214), d * 0.018f, c)
+            drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
+            drawCircle(Ink, d * 0.018f, c)
             glass(c, r * Dial)
-            flare(c + Offset(r * 0.70f, -r * 0.68f), r * 0.16f, 0.85f)
-            flare(c + Offset(-r * 0.69f, r * 0.66f), r * 0.10f, 0.55f)
+            flare(c + Offset(r * 0.70f, -r * 0.68f), r * 0.16f, 0.55f)
+            flare(c + Offset(-r * 0.69f, r * 0.66f), r * 0.10f, 0.35f)
         }
     }
 }
 
-/** Dark dial, over the PNG dial. */
+/** Grey dial, over the PNG dial, so the watch stands off the dark page. */
 private fun DrawScope.dial(c: Offset, d: Float) {
     drawCircle(
         Brush.radialGradient(
-            listOf(Color(0xFF1C1D20), Color(0xFF070708)),
+            listOf(Color(0xFF9DA1A7), Color(0xFF6E7278)),
             center = c - Offset(0f, d * 0.25f), radius = d * 1.3f,
         ),
         d, c,
     )
 }
 
-/**
- * Sector from `from` to `to` seconds, anticlockwise from ∞. One turn is one hour.
- * Brightest at `anchor` (the hand) and fading out with distance from it.
- */
-private fun DrawScope.sector(c: Offset, d: Float, from: Float, to: Float, colors: List<Color>, anchor: Float) {
+/** Sector from `from` to `to` seconds, anticlockwise from ∞. One turn is one hour. */
+private fun DrawScope.sector(c: Offset, d: Float, from: Float, to: Float, color: Color) {
     if (to <= from) return
-    val at = ((-90f - anchor / 10f) / 360f).mod(1f)
-    val stops = Array(Stops + 1) { i ->
-        val x = i / Stops.toFloat()
-        x to shade(colors, 1f - ((at - x).mod(1f)))
-    }
     val radius = d * ColorRadius
     drawArc(
-        brush = Brush.sweepGradient(*stops, center = c),
+        color = color,
         startAngle = -90f - from / 10f,
         sweepAngle = -(to - from) / 10f,
         useCenter = true,
@@ -186,29 +177,20 @@ private fun DrawScope.sector(c: Offset, d: Float, from: Float, to: Float, colors
     )
 }
 
-/** t = 1 at the hand, 0 one full turn behind it. */
-private fun shade(colors: List<Color>, t: Float): Color {
-    val base = lerp(colors[1], colors[0], t)
-    return Color(base.red * Dim, base.green * Dim, base.blue * Dim, 0.06f + 0.86f * t)
-}
-
-/** Minute marks, inked black where the colour under them is bright. */
-private fun DrawScope.ticks(c: Offset, d: Float, anchor: Float, under: (Float) -> List<Color>?) {
+/** Minute marks, inked dark on a light colour and light on a dark one. */
+private fun DrawScope.ticks(c: Offset, d: Float, under: (Float) -> Color?) {
     for (m in 0 until 60) {
         val major = m % 5 == 0
-        val p = m * 60f
         val a = Math.toRadians(m * 6.0)
         fun at(radius: Float) = c - Offset(sin(a).toFloat(), cos(a).toFloat()) * (d * radius)
 
-        val colors = under(p)
-        val color = if (colors == null) {
-            Tick.copy(alpha = if (major) 1f else 0.45f)
-        } else {
-            val t = 1f - ((p - anchor) / 3600f).mod(1f)
-            val lit = shade(colors, t)
-            val luma = (0.3f * lit.red + 0.59f * lit.green + 0.11f * lit.blue) * lit.alpha
-            if (luma > 0.30f) Color.Black.copy(alpha = if (major) 0.75f else 0.4f)
-            else Tick.copy(alpha = if (major) 1f else 0.45f)
+        val color = when (val under = under(m * 60f)) {
+            null -> Tick.copy(alpha = if (major) 1f else 0.5f)
+            else -> {
+                val luma = 0.3f * under.red + 0.59f * under.green + 0.11f * under.blue
+                val ink = if (luma > 0.55f) Ink else Color(0xFFF4F6F8)
+                ink.copy(alpha = if (major) 0.9f else 0.55f)
+            }
         }
         drawLine(
             color,
@@ -218,36 +200,27 @@ private fun DrawScope.ticks(c: Offset, d: Float, anchor: Float, under: (Float) -
     }
 }
 
-/** Silver labels: ∞ at the top, then 5…55 running anticlockwise. */
+/** Dark labels: ∞ at the top, then 5…55 running anticlockwise. */
 private fun DrawScope.numbers(c: Offset, d: Float) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         textAlign = Paint.Align.CENTER
         letterSpacing = -0.03f
+        color = 0xFF121417.toInt()
     }
     val bounds = android.graphics.Rect()
     val canvas = drawContext.canvas.nativeCanvas
     for (m in 0 until 60 step 5) {
         val label = if (m == 0) "∞" else m.toString()
-        val size = d * if (m == 0) 0.23f else 0.135f
-        paint.textSize = size
+        paint.textSize = d * if (m == 0) 0.23f else 0.135f
         paint.getTextBounds(label, 0, label.length, bounds)
         val a = Math.toRadians(m * 6.0)
-        val x = c.x - sin(a).toFloat() * d * 0.845f
-        val y = c.y - cos(a).toFloat() * d * 0.845f - bounds.exactCenterY()
-
-        // drop shadow, top highlight, then the silver gradient
-        paint.shader = null
-        paint.color = android.graphics.Color.BLACK
-        canvas.drawText(label, x, y + size * 0.07f, paint)
-        paint.color = android.graphics.Color.WHITE
-        canvas.drawText(label, x, y - size * 0.015f, paint)
-        paint.shader = LinearGradient(
-            0f, y + bounds.top, 0f, y + bounds.bottom,
-            intArrayOf(0xFFF7F7F7.toInt(), 0xFFD2D2D2.toInt(), 0xFF777777.toInt()),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
+        canvas.drawText(
+            label,
+            c.x - sin(a).toFloat() * d * 0.845f,
+            c.y - cos(a).toFloat() * d * 0.845f - bounds.exactCenterY(),
+            paint,
         )
-        canvas.drawText(label, x, y, paint)
     }
 }
 
@@ -290,17 +263,9 @@ private fun DrawScope.hand(c: Offset, d: Float, angle: Float, len: Float, shape:
         close()
     }
     translate(-d * 0.018f, d * 0.03f) {
-        rotate(angle, c) { drawPath(path, Color.Black.copy(alpha = 0.55f)) }
+        rotate(angle, c) { drawPath(path, Color.Black.copy(alpha = 0.22f)) }
     }
-    rotate(angle, c) {
-        drawPath(
-            path,
-            Brush.horizontalGradient(
-                listOf(Color.White, Color(0xFFD5D8DD), Color(0xFF8D929A)),
-                startX = c.x - l * 0.08f, endX = c.x + l * 0.08f,
-            ),
-        )
-    }
+    rotate(angle, c) { drawPath(path, Ink) }
 }
 
 private fun DrawScope.glass(c: Offset, d: Float) {
@@ -317,7 +282,7 @@ private fun DrawScope.glass(c: Offset, d: Float) {
     )
     val box = Rect(c, d * 0.91f)
     drawArc(
-        Color.White.copy(alpha = 0.55f), 198f, 62f, false, box.topLeft, box.size,
+        Color.White.copy(alpha = 0.45f), 198f, 62f, false, box.topLeft, box.size,
         style = Stroke(d * 0.018f, cap = StrokeCap.Round),
     )
     drawCircle(Color.Black.copy(alpha = 0.18f), d * 0.975f, c, style = Stroke(d * 0.05f))

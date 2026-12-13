@@ -68,6 +68,17 @@ fun HomeScreen() {
         // Wordmark and profile only belong on Home; other tabs own their own top.
         if (activeTab == KomaTab.Home) Header(width = width, height = height)
 
+        Crossfade(
+            targetState = activeTab,
+            animationSpec = tween(durationMillis = 220),
+            label = "tabPage",
+        ) { tab ->
+            when (tab) {
+                KomaTab.Timer -> TimerScreen()
+                else -> TabPage(tab = tab, width = width)
+            }
+        }
+
         // Timer has no header, just its page title top-left.
         if (activeTab == KomaTab.Timer) {
             Text(
@@ -85,17 +96,6 @@ fun HomeScreen() {
                             height * 0.012f,
                     ),
             )
-        }
-
-        Crossfade(
-            targetState = activeTab,
-            animationSpec = tween(durationMillis = 220),
-            label = "tabPage",
-        ) { tab ->
-            when (tab) {
-                KomaTab.Timer -> TimerScreen()
-                else -> TabPage(tab = tab, width = width)
-            }
         }
 
         // White nav capsule, centred at the bottom, nav inset owned here.
