@@ -84,7 +84,6 @@ fun TimerScreen() {
 
     // Screen height, so the fuse can sit just above the tab capsule.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenHeight = maxHeight   // the floor lambda has no scope of its own
         FadeScrollPage(
             scene = {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -151,7 +150,7 @@ fun TimerScreen() {
                 }
             },
             floor = {
-                Spacer(Modifier.height(screenHeight * 0.17f))
+                Spacer(Modifier.height(maxHeight * 0.17f))
                 SlideToDetonate(
                     modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
                     label = if (running) "Slide to stop" else "Slide to start",
