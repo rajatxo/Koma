@@ -201,7 +201,7 @@ fun TimerControls(
             Spacer(Modifier.height(gap))
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StepButton(false, stepSize, backdrop, enabled = current > 0) { step(-1) }
+                StepButton(false, stepSize, backdrop, enabled = current > 0, onStep = { step(-1) })
                 Spacer(Modifier.width(thickness * 0.16f))
                 Box(
                     Modifier
@@ -228,7 +228,7 @@ fun TimerControls(
                     }
                 }
                 Spacer(Modifier.width(thickness * 0.16f))
-                StepButton(true, stepSize, backdrop, enabled = current < last) { step(1) }
+                StepButton(true, stepSize, backdrop, enabled = current < last, onStep = { step(1) })
             }
 
             Spacer(Modifier.height(gap))
