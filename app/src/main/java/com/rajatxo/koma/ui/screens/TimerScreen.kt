@@ -41,7 +41,8 @@ private const val FadeEnd = 0.225f     // page edge fully open
 private const val FadeRamp = 0.14f     // see-through top edge of the page
 private const val CardMargin = 0.052f  // side margin, fraction of width
 private const val CardRadius = 0.055f  // top corners, fraction of width
-private const val Dim = 0.45f          // how far the art sinks away behind the page
+private const val VeilRamp = 0.45f     // reach of the top fade
+private const val Dim = 0.25f          // how far the art sinks away behind the page
 
 private val Green = Color(0xFFE3EF26)
 private val Red = Color(0xFFDC0000)
@@ -204,6 +205,7 @@ fun TimerScreen() {
             page(
                 edge = size.height * FadeStart - d,
                 ramp = size.height * FadeRamp,
+                veil = open,
                 dim = Dim * open,
                 margin = size.width * CardMargin,
                 radius = size.width * CardRadius,
@@ -212,8 +214,14 @@ fun TimerScreen() {
     }
 }
 
-/** The page card, plus the scrim that sinks the art behind it. */
-private fun DrawScope.page(edge: Float, ramp: Float, dim: Float, margin: Float, radius: Float) {
+/** The page card, the top fade it merges into, and the scrim behind both. */
+private fun DrawScope.page(edge: Float, ramp: Float, veil: Float, dim: Float, margin: Float, radius: Float) {
+    // Not a sheet sliding in: a fade that is always at the top, at no opacity
+    // until the scroll raises it.
+    if (veil > 0f) drawRect(
+        Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = size.height * VeilRamp),
+        alpha = veil,
+    )
     if (dim > 0f) drawRect(Color.Black, alpha = dim)
     if (edge >= size.height) return
     val card = Path().apply {
