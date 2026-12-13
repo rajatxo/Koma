@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.components.SlideToDetonate
@@ -52,7 +53,8 @@ fun TimerScreen() {
         BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
     }
 
-    var minutes by rememberSaveable { mutableIntStateOf(0) }   // your time picker will set this
+    var step by rememberSaveable { mutableIntStateOf(TimerSteps.indexOf(25)) }  // picker position
+    val minutes = TimerSteps[step]
     var startedAt by rememberSaveable { mutableLongStateOf(0L) }
     var done by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -79,6 +81,16 @@ fun TimerScreen() {
         label = "remaining",
     )
     val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
+
+    val startOrStop = {
+        if (startedAt > 0L) {
+            startedAt = 0L
+        } else if (minutes > 0) {
+            done = false
+            now = SystemClock.elapsedRealtime()
+            startedAt = now
+        }
+    }
 
     FadeScrollPage(
         scene = {
@@ -146,18 +158,22 @@ fun TimerScreen() {
             }
         },
         floor = {
+            Spacer(Modifier.height(20.dp))
+            TimerPicker(
+                index = step,
+                onIndex = { step = it },
+                modifier = Modifier.fillMaxWidth(0.92f).align(Alignment.CenterHorizontally),
+            )
+            Spacer(Modifier.height(20.dp))
+            StartButton(
+                modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
+                onClick = startOrStop,
+            )
+            Spacer(Modifier.height(24.dp))
             SlideToDetonate(
                 modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
                 label = if (running) "Slide to stop" else "Slide to start",
-                onConfirm = {
-                    if (startedAt > 0L) {
-                        startedAt = 0L
-                    } else if (minutes > 0) {
-                        done = false
-                        now = SystemClock.elapsedRealtime()
-                        startedAt = now
-                    }
-                },
+                onConfirm = startOrStop,
             )
         },
     )
