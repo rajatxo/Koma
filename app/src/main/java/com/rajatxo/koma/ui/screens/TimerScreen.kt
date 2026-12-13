@@ -9,12 +9,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -97,9 +92,8 @@ fun TimerScreen() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val unit = minOf(maxWidth, maxHeight * 0.46f)
 
-        // The floor turns solid at 65% of the height; the capsule has to sit a little
-        // higher, at 45.5% up from the bottom (0.545 from the top).
-        val capsuleLift = maxHeight * 0.105f + unit * 0.03f + PickerHeight - unit * 0.14f
+        // Chips sit where the capsule used to: 45.5% up from the bottom.
+        val anchor = maxHeight * 0.545f
 
         FadeScrollPage(
             scene = {
@@ -166,21 +160,16 @@ fun TimerScreen() {
                     }
                 }
             },
-            floor = {
-                Spacer(Modifier.height(unit * 0.03f))
-                TimerPicker(
+            overlay = { scroll, backdrop ->
+                TimerControls(
                     index = step,
                     onIndex = { step = it },
                     thickness = unit * 0.14f,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f)
-                        .offset(y = -capsuleLift),
-                )
-                Spacer(Modifier.height(unit * 0.045f))
-                StartButton(
-                    height = unit * 0.14f,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f)
-                        .offset(y = -capsuleLift),
-                    onClick = startOrStop,
+                    inset = unit * 0.065f,
+                    anchor = anchor,
+                    scrollPx = scroll,
+                    backdrop = backdrop,
+                    onStart = startOrStop,
                 )
             },
         )

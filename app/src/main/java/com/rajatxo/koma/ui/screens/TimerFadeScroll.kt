@@ -18,13 +18,18 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 /**
  * Opal-style page:
@@ -32,9 +37,11 @@ import androidx.compose.ui.unit.dp
  *  - black floor that fades in from the bottom and scrolls up OVER the scene
  *  - a black fade pinned to the top that gets stronger as you scroll, so
  *    everything slides away behind it
+ *  - [overlay] sits above all of that with the kyant backdrop of the page, so
+ *    glass controls can blur what is behind them
  *  - [title] stays on top of everything
  *
- * Put buttons / cards inside [floor]; they sit on the black fade and scroll with it.
+ * Put buttons / cards inside [floor] or, for glass, in [overlay].
  */
 @Composable
 fun FadeScrollPage(
@@ -46,56 +53,67 @@ fun FadeScrollPage(
     topFadeRamp: Dp = 200.dp,      // scroll distance over which the top fade comes in
     bottomSpace: Dp = 120.dp,      // room under the floor content for the bottom nav bar
     title: @Composable BoxScope.() -> Unit = {},
+    overlay: @Composable BoxScope.(scroll: Float, backdrop: LayerBackdrop) -> Unit = { _, _ -> },
     scene: @Composable BoxScope.() -> Unit,
     floor: @Composable ColumnScope.() -> Unit = {},
 ) {
     val scroll = rememberScrollState()
 
+    // The page is captured once, so glass on top can blur the real pixels behind it.
+    val graphics = rememberGraphicsLayer()
+    val backdrop = rememberLayerBackdrop(graphicsLayer = graphics) { drawContent() }
+
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
         val screen = maxHeight
         val topFade = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + topFadeExtra
 
-        // 1. watch + chains + fog
-        Box(
-            Modifier.fillMaxSize().graphicsLayer { translationY = -scroll.value * parallax },
-            content = scene,
-        )
-
-        // 2. scrolling black floor
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-            Spacer(Modifier.height(screen * floorStart))
+        // ── everything behind the glass ─────────────────────────────────────
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            // 1. watch + chains + fog
             Box(
-                Modifier.fillMaxWidth().height(screen * floorFade).background(
-                    // slow start, then it closes in: first two links clear, third dim, rest black
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.30f to Color(0x4D000000),
-                        0.55f to Color(0xA6000000),
-                        0.80f to Color(0xEB000000),
-                        1f to Color.Black,
-                    ),
-                ),
+                Modifier.fillMaxSize().graphicsLayer { translationY = -scroll.value * parallax },
+                content = scene,
             )
-            Column(
-                Modifier.fillMaxWidth().background(Color.Black)
-                    .heightIn(min = screen - topFade)   // enough room to scroll the fade under the top
-                    .padding(bottom = bottomSpace),
-                content = floor,
+
+            // 2. scrolling black floor
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                Spacer(Modifier.height(screen * floorStart))
+                Box(
+                    Modifier.fillMaxWidth().height(screen * floorFade).background(
+                        // slow start, then it closes in: first two links clear, third dim, rest black
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.30f to Color(0x4D000000),
+                            0.55f to Color(0xA6000000),
+                            0.80f to Color(0xEB000000),
+                            1f to Color.Black,
+                        ),
+                    ),
+                )
+                Column(
+                    Modifier.fillMaxWidth().background(Color.Black)
+                        .heightIn(min = screen - topFade)   // enough room to scroll the fade under the top
+                        .padding(bottom = bottomSpace),
+                    content = floor,
+                )
+            }
+
+            // 3. top black fade, stronger the further you scroll
+            Box(
+                Modifier.align(Alignment.TopStart).fillMaxWidth().height(topFade)
+                    .graphicsLayer { alpha = (scroll.value / topFadeRamp.toPx()).coerceIn(0f, 1f) }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black, 0.6f to Color(0xE6000000), 1f to Color.Transparent,
+                        ),
+                    ),
             )
         }
 
-        // 3. top black fade, stronger the further you scroll
-        Box(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().height(topFade)
-                .graphicsLayer { alpha = (scroll.value / topFadeRamp.toPx()).coerceIn(0f, 1f) }
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black, 0.6f to Color(0xE6000000), 1f to Color.Transparent,
-                    ),
-                ),
-        )
+        // ── glass layer: above the page, scrolls with it, blurs it ──────────
+        Box(Modifier.fillMaxSize()) { overlay(scroll.value.toFloat(), backdrop) }
 
-        // 4. title above the fade
+        // ── title above everything ──────────────────────────────────────────
         Box(Modifier.fillMaxSize(), content = title)
     }
 }
