@@ -4,20 +4,17 @@ import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -27,22 +24,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.rajatxo.koma.R
 import kotlin.math.*
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 internal const val WidthF = 0.72f      // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
-private const val FadeStart = 0.575f   // page edge at rest, as a fraction of height
-private const val FadeEnd = 0.225f     // page edge fully open
-private const val FadeRamp = 0.14f     // see-through top edge of the page
-private const val CardMargin = 0.052f  // side margin, fraction of width
-private const val CardRadius = 0.055f  // top corners, fraction of width
-private const val VeilRamp = 0.45f     // reach of the top fade
-private const val Dim = 0.25f          // how far the art sinks away behind the page
 
 private val Green = Color(0xFFE3EF26)
 private val Red = Color(0xFFDC0000)
@@ -91,151 +79,90 @@ fun TimerScreen() {
     )
     val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
 
-    // Page reveal. The sheet follows the finger; released short of the halfway
-    // mark it settles back, released past it, the page stays open.
-    var reveal by remember { mutableFloatStateOf(0f) }
-    var settling by remember { mutableStateOf<Job?>(null) }
-    val scope = rememberCoroutineScope()
+    FadeScrollPage(
+        scene = {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val r = constraints.maxWidth * WidthF / 2f
+                val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val r = constraints.maxWidth * WidthF / 2f
-        val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
+                TimerBackground()
 
-        TimerBackground()
+                val chains by rememberChainScene(r)
+                val chainTime = rememberChainTime(chains != null)
 
-        val chains by rememberChainScene(r)
-        val chainTime = rememberChainTime(chains != null)
-
-        val maxReveal = constraints.maxHeight * (FadeStart - FadeEnd)
-        val settle = {
-            settling?.cancel()
-            settling = scope.launch {
-                animate(
-                    reveal, if (reveal > maxReveal / 2f) maxReveal else 0f,
-                    animationSpec = tween(320),
-                ) { v, _ ->
-                    reveal = v
-                }
-            }
-            Unit
-        }
-
-        Canvas(
-            Modifier.fillMaxSize()
-                // Temporary start/stop until the buttons exist.
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onLongPress = {
-                            if (startedAt > 0L) {
-                                startedAt = 0L
-                            } else if (minutes > 0) {
-                                done = false
-                                now = SystemClock.elapsedRealtime()
-                                startedAt = now
-                            }
+                Canvas(
+                    Modifier.fillMaxSize()
+                        // Temporary start/stop until the buttons exist.
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onLongPress = {
+                                    if (startedAt > 0L) {
+                                        startedAt = 0L
+                                    } else if (minutes > 0) {
+                                        done = false
+                                        now = SystemClock.elapsedRealtime()
+                                        startedAt = now
+                                    }
+                                },
+                            )
                         },
-                    )
-                }
-                .pointerInput(maxReveal) {
-                    detectVerticalDragGestures(
-                        onDragStart = { settling?.cancel() },
-                        onDragEnd = { settle() },
-                        onDragCancel = { settle() },
-                    ) { change, drag ->
-                        change.consume()
-                        reveal = (reveal - drag).coerceIn(0f, maxReveal)
+                ) {
+                    val t = chainTime.floatValue
+                    chainsBehind(chains, t, c, r)
+                    watchMotion(t, c) {
+                        drawImage(
+                            image = watch,
+                            dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
+                            dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
+                        )
+                        val d = r * Dial
+
+                        // The hand is the boundary the colour ends at.
+                        val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
+                        val mark = if (shown > 0f) shown - layer * 3600f else 0f
+                        val used = min(total - layer * 3600f, 3600f)
+                        val under = { p: Float ->
+                            when {
+                                done -> Green
+                                shown <= 0f -> null
+                                p <= mark + 15f -> Layers[layer % Layers.size]
+                                running && p <= used -> Green
+                                layer > 0 -> Layers[(layer - 1) % Layers.size]
+                                else -> null
+                            }
+                        }
+
+                        dial(c, d)
+                        if (done) {
+                            sector(c, d, 0f, min(total, 3600f), Green)
+                        } else if (shown > 0f) {
+                            if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
+                            if (running) sector(c, d, mark, used, Green)
+                            sector(c, d, 0f, mark, Layers[layer % Layers.size])
+                        }
+                        ticks(c, d) { p -> under(p) }
+                        numbers(c, d)
+
+                        hand(c, d, hourAngle, 0.52f, HourShape)
+                        hand(c, d, -shown / 10f, 0.73f, MinuteShape)
+                        rotate(if (running) -shown * 6f else 0f, c) {
+                            drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                        }
+                        drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
+                        drawCircle(Ink, d * 0.018f, c)
+                        glass(c, r * Dial)
+                        // polished edge of the case catching the light
+                        crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
+                        crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
+                        crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
                     }
-                },
-        ) {
-            val t = chainTime.floatValue
-            chainsBehind(chains, t, c, r)
-            watchMotion(t, c) {
-                drawImage(
-                    image = watch,
-                    dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
-                    dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
-                )
-                val d = r * Dial
-
-                // The hand is the boundary the colour ends at.
-                val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
-                val mark = if (shown > 0f) shown - layer * 3600f else 0f
-                val used = min(total - layer * 3600f, 3600f)
-                val under = { p: Float ->
-                    when {
-                        done -> Green
-                        shown <= 0f -> null
-                        p <= mark + 15f -> Layers[layer % Layers.size]
-                        running && p <= used -> Green
-                        layer > 0 -> Layers[(layer - 1) % Layers.size]
-                        else -> null
-                    }
+                    chainsFront(chains, t, c, r)
                 }
-
-                dial(c, d)
-                if (done) {
-                    sector(c, d, 0f, min(total, 3600f), Green)
-                } else if (shown > 0f) {
-                    if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
-                    if (running) sector(c, d, mark, used, Green)
-                    sector(c, d, 0f, mark, Layers[layer % Layers.size])
-                }
-                ticks(c, d) { p -> under(p) }
-                numbers(c, d)
-
-                hand(c, d, hourAngle, 0.52f, HourShape)
-                hand(c, d, -shown / 10f, 0.73f, MinuteShape)
-                rotate(if (running) -shown * 6f else 0f, c) {
-                    drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
-                }
-                drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
-                drawCircle(Ink, d * 0.018f, c)
-                glass(c, r * Dial)
-                // polished edge of the case catching the light
-                crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
-                crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
-                crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             }
-            chainsFront(chains, t, c, r)
-
-            // The page is a card: see-through at its top edge, opaque below, so
-            // the clock and chains sink into it instead of being cut off.
-            val d = reveal.coerceIn(0f, maxReveal)
-            val open = if (maxReveal > 0f) d / maxReveal else 0f
-            page(
-                edge = size.height * FadeStart - d,
-                ramp = size.height * FadeRamp,
-                veil = open,
-                dim = Dim * open,
-                margin = size.width * CardMargin,
-                radius = size.width * CardRadius,
-            )
-        }
-    }
-}
-
-/** The page card, the top fade it merges into, and the scrim behind both. */
-private fun DrawScope.page(edge: Float, ramp: Float, veil: Float, dim: Float, margin: Float, radius: Float) {
-    // Not a sheet sliding in: a fade that is always at the top, at no opacity
-    // until the scroll raises it.
-    if (veil > 0f) drawRect(
-        Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = size.height * VeilRamp),
-        alpha = veil,
-    )
-    if (dim > 0f) drawRect(Color.Black, alpha = dim)
-    if (edge >= size.height) return
-    val card = Path().apply {
-        addRoundRect(RoundRect(margin, edge, size.width - margin, size.height + radius, radius, radius))
-    }
-    drawPath(
-        card,
-        Brush.verticalGradient(
-            listOf(Color.Black.copy(alpha = 0.55f), Color.Black),
-            startY = edge,
-            endY = edge + ramp,
-        ),
+        },
     )
 }
+
 
 /** Grey dial, over the PNG dial, so the watch stands off the dark page. */
 private fun DrawScope.dial(c: Offset, d: Float) {

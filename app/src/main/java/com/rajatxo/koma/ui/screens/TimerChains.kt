@@ -140,13 +140,7 @@ fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float) {
         withTransform({ translate(-14f * k, 30f * k) }) { layer(scene.shadow, c, k, FrontShadow) }
         layer(scene.front, c, k)
     }
-    // calm black floor, ready for buttons
-    drawRect(
-        Brush.verticalGradient(
-            0f to Color.Transparent, 0.5f to Color(0xA6000000), 1f to Color.Black,
-            startY = size.height * 0.55f, endY = size.height * 0.75f,
-        ),
-    )
+    // the black floor lives in FadeScrollPage now, so it can scroll with the page
 }
 
 // ---------- building the chains ----------
