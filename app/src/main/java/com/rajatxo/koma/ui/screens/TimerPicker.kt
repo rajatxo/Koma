@@ -172,7 +172,7 @@ fun TimerPicker(
 
         // − and + (fade out and slide away while the card opens)
         StepButton(
-            plus = false, size = side, enabled = !expanded && current > 0, onStep = { step(-1) },
+            plus = false, diameter = side, enabled = !expanded && current > 0, onStep = { step(-1) },
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = (thickness - side) / 2)
@@ -183,7 +183,7 @@ fun TimerPicker(
                 },
         )
         StepButton(
-            plus = true, size = side, enabled = !expanded && current < last, onStep = { step(1) },
+            plus = true, diameter = side, enabled = !expanded && current < last, onStep = { step(1) },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(bottom = (thickness - side) / 2)
@@ -297,7 +297,7 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun StepButton(
     plus: Boolean,
-    size: Dp,
+    diameter: Dp,   // not `size`: the Canvas draw scope owns that name
     enabled: Boolean,
     onStep: () -> Unit,
     modifier: Modifier = Modifier,
@@ -309,7 +309,7 @@ private fun StepButton(
 
     Box(
         modifier
-            .size(size)
+            .size(diameter)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = fill))
             .pointerInput(enabled) {
@@ -330,7 +330,7 @@ private fun StepButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size * 0.34f)) {
+        Canvas(Modifier.size(diameter * 0.34f)) {
             val c = Color.White.copy(alpha = if (enabled) 0.95f else 0.30f)
             val s = 2.dp.toPx()
             drawLine(c, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), s, StrokeCap.Round)
