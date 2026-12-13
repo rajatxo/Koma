@@ -145,17 +145,18 @@ fun TimerScreen() {
         }
 
         // Fixed black fade at the bottom: by the red-line height (55% down) the
-        // last chain is already 95% gone, and it is solid black from 60%.
+        // chain is still 15% visible, and it is solid black from 65%.
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(maxHeight * 0.50f)
+                .height(maxHeight * 0.55f)
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Transparent,      // 50% down
-                        0.10f to Color(0xF2000000),  // 55% down — 5% chain left
-                        0.20f to Color.Black,        // 60% down
+                        0f to Color.Transparent,      // 45% down
+                        0.09f to Color(0x33000000),  // 50% down
+                        0.18f to Color(0xD9000000),  // 55% down — 15% chain left
+                        0.36f to Color.Black,        // 65% down
                         1f to Color.Black,
                     ),
                 ),
