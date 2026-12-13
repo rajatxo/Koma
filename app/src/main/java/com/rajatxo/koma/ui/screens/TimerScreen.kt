@@ -5,48 +5,37 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.rajatxo.koma.R
-import java.time.LocalTime
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
+import kotlin.math.*
 import kotlinx.coroutines.delay
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 private const val WidthF = 0.72f       // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
+private const val Speed = 1f           // testing: 60f makes one minute pass each second
 
-/**
- * Timer page. The case, bezel and dial are a pre-rendered PNG
- * (res/drawable-nodpi/watch_silver.png), so the page draws instantly and the
- * metal stays crisp at any density. The number face and hands are drawn in code, over the PNG dial.
- *
- * The backdrop is TimerBackground (its own file). `CenterY` / `WidthF` place the
- * watch; `WidthF` zooms the whole clock.
- */
+private val Green = Color(0xFF2E9D57)
+private val Layers = listOf(Color(0xFFDA3B36), Color(0xFFF2B90C), Color(0xFFEE7B22)) // 1st, 2nd, 3rd hour
+
 @Composable
 fun TimerScreen() {
     val resources = LocalContext.current.resources
@@ -54,104 +43,130 @@ fun TimerScreen() {
         BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
     }
 
+    var minutes by rememberSaveable { mutableIntStateOf(0) }   // your time picker will set this
+    var startedAt by rememberSaveable { mutableLongStateOf(0L) }
+    var done by rememberSaveable { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+
+    val running = startedAt > 0L
+    val total = minutes * 60f
+    val elapsed = if (running) ((now - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
+
+    LaunchedEffect(startedAt) {
+        while (startedAt > 0L) {
+            now = SystemClock.elapsedRealtime()
+            if ((now - startedAt) * Speed >= minutes * 60_000f) {
+                done = true
+                startedAt = 0L
+            }
+            delay(50)
+        }
+    }
+
+    // Seconds left, as shown on the dial. It glides when a time is picked.
+    val shown by animateFloatAsState(
+        targetValue = if (done) 0f else total - elapsed,
+        animationSpec = if (running) snap<Float>() else tween<Float>(700),
+        label = "remaining",
+    )
+    val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val w = constraints.maxWidth
-        val h = constraints.maxHeight
-        val r = w * WidthF / 2f
-        val c = Offset(w / 2f, h * CenterY)
+        val r = constraints.maxWidth * WidthF / 2f
+        val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
 
         TimerBackground()
 
-        // The real time, re-read once a second. Hands follow it.
-        val now by produceState(LocalTime.now()) {
-            while (true) {
-                value = LocalTime.now()
-                delay(1000)
-            }
-        }
-        val second = now.second
-        val minute = now.minute + second / 60f
-        val hour = (now.hour % 12) + minute / 60f
-
-        Canvas(Modifier.fillMaxSize()) {
-            // Bitmap geometry: case diameter is 2r, ring adds 0.75r above the centre.
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                // Temporary test controls until the time picker exists.
+                detectTapGestures(
+                    onTap = {
+                        if (startedAt == 0L) {
+                            done = false
+                            minutes = when (minutes) { 0 -> 30; 30 -> 40; 40 -> 80; else -> 0 }
+                        }
+                    },
+                    onLongPress = {
+                        if (startedAt > 0L) {
+                            startedAt = 0L
+                        } else if (minutes > 0) {
+                            done = false
+                            now = SystemClock.elapsedRealtime()
+                            startedAt = now
+                        }
+                    },
+                )
+            },
+        ) {
             drawImage(
                 image = watch,
-                dstOffset = IntOffset(
-                    (c.x - r * 1.05f).roundToInt(),
-                    (c.y - r * 1.75f).roundToInt(),
-                ),
+                dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
                 dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
             )
-
             val d = r * Dial
-            face(c, d)
-            hand(c, d, hour * 30f, 0.52f, HourShape)
-            hand(c, d, minute * 6f, 0.73f, MinuteShape)
-            rotate(second * 6f, c) {
-                val blue = Color(0xFF7D9BE8)
-                drawLine(blue, c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+
+            if (done) {
+                wedge(c, d, 0f, min(total, 3600f), Green)
+            } else if (shown > 0f) {
+                val layer = ceil(shown / 3600f).toInt() - 1
+                val left = shown - layer * 3600f
+                if (layer > 0) wedge(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
+                if (running) wedge(c, d, left, min(total - layer * 3600f, 3600f), Green)
+                wedge(c, d, 0f, left, Layers[layer % Layers.size])
             }
-            drawCircle(Color(0xFF8C9096), d * 0.045f, c)
-            drawCircle(Color(0xFF111214), d * 0.018f, c)
-            glass(c, r * Dial)
+
+            numbers(c, d)
+            hand(c, d, hourAngle, 0.50f, HourShape)
+            hand(c, d, -shown / 10f, 0.72f, MinuteShape)
+            rotate(if (running) -shown * 6f else 0f, c) {
+                drawLine(Color.Black, c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.82f), d * 0.009f, StrokeCap.Round)
+            }
+            drawCircle(Color(0xFF0B0C0E), d * 0.05f, c)
+            drawCircle(Color(0xFFB9975B), d * 0.018f, c)
             flare(c + Offset(r * 0.70f, -r * 0.68f), r * 0.16f, 0.85f)
             flare(c + Offset(-r * 0.69f, r * 0.66f), r * 0.10f, 0.55f)
         }
     }
 }
 
-/** Timer face: ∞ at the top, then 5…55 running anticlockwise. */
-private fun DrawScope.face(c: Offset, d: Float) {
-    drawCircle(
-        Brush.radialGradient(
-            listOf(Color(0xFF1C1D20), Color(0xFF070708)),
-            center = c - Offset(0f, d * 0.25f), radius = d * 1.3f,
-        ),
-        d, c,
+/** Sector from `from` to `to` seconds, running anticlockwise from ∞. One turn is one hour. */
+private fun DrawScope.wedge(c: Offset, d: Float, from: Float, to: Float, color: Color) {
+    if (to <= from) return
+    val radius = d * 0.89f
+    drawArc(
+        color.copy(alpha = 0.92f), -90f - from / 10f, -(to - from) / 10f, true,
+        c - Offset(radius, radius), Size(radius * 2, radius * 2),
     )
+}
 
-    fun at(minute: Int, radius: Float): Offset {
-        val a = Math.toRadians(minute * 6.0)
-        return c - Offset(sin(a).toFloat(), cos(a).toFloat()) * (d * radius)
-    }
-
-    for (m in 0 until 60) {
-        val major = m % 5 == 0
-        drawLine(
-            if (major) Color(0xFFD9DCE0) else Color(0xFF5E6167),
-            at(m, if (major) 0.64f else 0.67f), at(m, 0.71f),
-            d * if (major) 0.014f else 0.006f, StrokeCap.Round,
-        )
-    }
-
+private fun DrawScope.numbers(c: Offset, d: Float) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         textAlign = Paint.Align.CENTER
         letterSpacing = -0.03f
     }
     val bounds = android.graphics.Rect()
+    val canvas = drawContext.canvas.nativeCanvas
     for (m in 0 until 60 step 5) {
         val label = if (m == 0) "∞" else m.toString()
-        val size = d * if (m == 0) 0.23f else 0.135f
+        val size = d * if (m == 0) 0.23f else 0.14f
         paint.textSize = size
         paint.getTextBounds(label, 0, label.length, bounds)
-        val p = at(m, 0.845f)
-        val y = p.y - bounds.exactCenterY()
-        val canvas = drawContext.canvas.nativeCanvas
+        val a = Math.toRadians(m * 6.0)
+        val x = c.x - sin(a).toFloat() * d * 0.74f
+        val y = c.y - cos(a).toFloat() * d * 0.74f - bounds.exactCenterY()
 
-        // drop shadow, top highlight, then the silver gradient
         paint.shader = null
+        paint.color = 0xB3FFFFFF.toInt()
+        canvas.drawText(label, x, y + size * 0.035f, paint)
         paint.color = android.graphics.Color.BLACK
-        canvas.drawText(label, p.x, y + size * 0.07f, paint)
-        paint.color = android.graphics.Color.WHITE
-        canvas.drawText(label, p.x, y - size * 0.015f, paint)
         paint.shader = LinearGradient(
             0f, y + bounds.top, 0f, y + bounds.bottom,
-            intArrayOf(0xFFF7F7F7.toInt(), 0xFFD2D2D2.toInt(), 0xFF777777.toInt()),
+            intArrayOf(0xFF4B4F57.toInt(), 0xFF15171B.toInt(), 0xFF000000.toInt()),
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
         )
-        canvas.drawText(label, p.x, y, paint)
+        canvas.drawText(label, x, y, paint)
     }
 }
 
@@ -194,37 +209,18 @@ private fun DrawScope.hand(c: Offset, d: Float, angle: Float, len: Float, shape:
         close()
     }
     translate(-d * 0.018f, d * 0.03f) {
-        rotate(angle, c) { drawPath(path, Color.Black.copy(alpha = 0.55f)) }
+        rotate(angle, c) { drawPath(path, Color.Black.copy(alpha = 0.30f)) }
     }
     rotate(angle, c) {
         drawPath(
             path,
             Brush.horizontalGradient(
-                listOf(Color.White, Color(0xFFD5D8DD), Color(0xFF8D929A)),
+                listOf(Color(0xFF555961), Color(0xFF14161A), Color.Black),
                 startX = c.x - l * 0.08f, endX = c.x + l * 0.08f,
             ),
         )
+        drawPath(path, Color.White.copy(alpha = 0.45f), style = Stroke(d * 0.004f))
     }
-}
-
-private fun DrawScope.glass(c: Offset, d: Float) {
-    drawCircle(
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.10f),
-            0.32f to Color.White.copy(alpha = 0.02f),
-            0.75f to Color.Transparent,
-            1f to Color.White.copy(alpha = 0.04f),
-            start = c + Offset(-d * 0.7f, -d * 0.7f),
-            end = c + Offset(d * 0.7f, d * 0.7f),
-        ),
-        d, c,
-    )
-    val box = androidx.compose.ui.geometry.Rect(c, d * 0.91f)
-    drawArc(
-        Color.White.copy(alpha = 0.55f), 198f, 62f, false, box.topLeft, box.size,
-        style = Stroke(d * 0.018f, cap = StrokeCap.Round),
-    )
-    drawCircle(Color.Black.copy(alpha = 0.18f), d * 0.975f, c, style = Stroke(d * 0.05f))
 }
 
 private fun DrawScope.flare(at: Offset, size: Float, strength: Float) {
