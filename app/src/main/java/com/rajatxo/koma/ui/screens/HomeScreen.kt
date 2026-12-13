@@ -40,6 +40,7 @@ import com.rajatxo.koma.ui.foundation.KomaTab
 import com.rajatxo.koma.ui.foundation.KomaTabCapsule
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,8 +60,13 @@ fun HomeScreen() {
         val height = maxHeight
         var activeTab by rememberSaveable { mutableStateOf(KomaTab.Home) }
 
-        // Build the fog's noise tables while Home is on screen, so Timer opens ready.
-        LaunchedEffect(Unit) { withContext(Dispatchers.Default) { warmTimerBackground() } }
+        // Build the fog's noise tables and the chains while Home is on screen,
+        // so Timer opens with everything ready.
+        val watchR = with(LocalDensity.current) { watchRadius(width.toPx().roundToInt().toFloat()) }
+        LaunchedEffect(watchR) {
+            withContext(Dispatchers.Default) { warmTimerBackground() }
+            warmChains(watchR)
+        }
 
         // Top glow on every page except Timer, which lights its own clock instead.
         if (activeTab != KomaTab.Timer) Box(Modifier.fillMaxSize().glowBackground())

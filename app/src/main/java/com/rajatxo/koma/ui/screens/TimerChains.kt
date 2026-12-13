@@ -8,8 +8,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlin.math.*
 
 /*
@@ -18,7 +22,7 @@ import kotlin.math.*
  * real watch, so the chains always line up with it.
  */
 
-private const val IntroSeconds = 2.6f     // opening animation length
+private const val IntroSeconds = 1.2f     // opening animation length
 private const val IntroZoom = 0.5f        // how close the camera starts
 private const val FrontShadow = 0.28f     // shadow of the nearest chain
 private const val SwayAmount = 1f         // slow idle movement of the chains
@@ -35,16 +39,31 @@ class ChainScene internal constructor(
     internal val shadow: Any, internal val front: Any,
 )
 
-private var cached: Pair<Float, ChainScene>? = null
+private val builder = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+@Volatile private var cached: Pair<Float, ChainScene>? = null
+private var pending: Pair<Float, Deferred<ChainScene>>? = null
+
+/** One build per size; the warm-up and the page wait on the same job. */
+private fun request(radius: Float): Deferred<ChainScene> = synchronized(builder) {
+    val ready = cached
+    if (ready != null && ready.first == radius) return@synchronized CompletableDeferred(ready.second)
+    val running = pending
+    if (running != null && running.first == radius) return@synchronized running.second
+    builder.async { buildScene(radius / 388f).also { cached = radius to it } }
+        .also { pending = radius to it }
+}
+
+/** Call early (e.g. from Home) so the intro starts the moment the tab opens. */
+fun warmChains(radius: Float) {
+    if (radius > 0f) request(radius)
+}
 
 /** Builds the chain images once, off the main thread. */
 @Composable
 fun rememberChainScene(watchRadius: Float): State<ChainScene?> =
     produceState(cached?.takeIf { it.first == watchRadius }?.second, watchRadius) {
-        if (value == null && watchRadius > 0f) {
-            value = withContext(Dispatchers.Default) { buildScene(watchRadius / 388f) }
-                .also { cached = watchRadius to it }
-        }
+        if (value == null && watchRadius > 0f) value = request(watchRadius).await()
     }
 
 /** Seconds since the page opened; starts once the chains are ready. */
@@ -124,8 +143,8 @@ fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float) {
     // calm black floor, ready for buttons
     drawRect(
         Brush.verticalGradient(
-            0f to Color.Transparent, 0.5f to Color(0x80000000), 1f to Color.Black,
-            startY = size.height * 0.60f, endY = size.height * 0.86f,
+            0f to Color.Transparent, 0.5f to Color(0xA6000000), 1f to Color.Black,
+            startY = size.height * 0.52f, endY = size.height * 0.68f,
         ),
     )
 }
@@ -157,13 +176,13 @@ private fun buildScene(k: Float): ChainScene {
         k * 1.4f,
     )
     val front = render(
-        listOf(Spec(listOf(p(-150, 1030), p(330, 960), p(560, 1270), p(1240, 1630)), 0.72f, 4.3f, 0.86f, bezier = true)),
+        listOf(Spec(listOf(p(-170, 1175), p(260, 1095), p(640, 1215), p(1240, 1310)), 2.5f, 0.95f, 0.86f, bezier = true)),
         k * 1.25f,
     )
     return ChainScene(
         far = finish(far, k, blurRadius = 12f),
         back = finish(back, k),
-        hook = finish(hook, k),
+        hook = finish(hook, k, underTitle = true),
         shadow = finish(front, k, blurRadius = 24f, shadow = true),
         front = finish(front, k, nearBlur = true),
     )
@@ -203,6 +222,7 @@ private fun render(specs: List<Spec>, s: Float): Sheet {
             minY = min(minY, q.y - m); maxY = max(maxY, q.y + m)
         }
     }
+    if (specs.any { it.hook }) maxX = max(maxX, 490f)
     minX = max(minX, -220f); minY = max(minY, -260f); maxX = min(maxX, 1300f); maxY = min(maxY, 1900f)
     val sheet = Sheet(minX, minY, s, ((maxX - minX) * s).toInt(), ((maxY - minY) * s).toInt())
     val depth = FloatArray(sheet.w * sheet.h) { -1e9f }
@@ -366,6 +386,7 @@ private fun colour(sheet: Sheet, depth: FloatArray, light: FloatArray, radius: I
 /** Turns a sheet into an image at screen size, with the optional blur effects. */
 private fun finish(
     sheet: Sheet, k: Float, blurRadius: Float = 0f, shadow: Boolean = false, nearBlur: Boolean = false,
+    underTitle: Boolean = false,
 ): Any {
     val widthUnits = sheet.w / sheet.s
     val heightUnits = sheet.h / sheet.s
@@ -377,21 +398,24 @@ private fun finish(
     val pixels = IntArray(w * h)
     Bitmap.createScaledBitmap(source, w, h, true).getPixels(pixels, 0, w, 0, 0, w, h)
 
-    if (blurRadius > 0f || nearBlur) {
+    if (blurRadius > 0f || nearBlur || underTitle) {
         val channels = Array(4) { c ->
             FloatArray(w * h) { i ->
                 val a = (pixels[i] ushr 24) / 255f
                 if (c == 3) a else ((pixels[i] shr (16 - 8 * c)) and 255) / 255f * a
             }
         }
-        val radius = max(1, ((if (nearBlur) 6f else blurRadius * 0.7f) * s).toInt())
+        val radius = max(1, ((if (nearBlur || underTitle) 6f else blurRadius * 0.7f) * s).toInt())
         val soft = channels.map { it.copyOf().also { copy -> repeat(2) { _ -> blur(copy, w, h, radius) } } }
         for (i in 0 until w * h) {
             // only the links closest to the eye drift out of focus
-            val mix = if (nearBlur) ((i % w / s + sheet.left - 690f) / 330f).coerceIn(0f, 1f) else 1f
+            // 1 near the page title, 0 from a few links further down
+            val title = if (underTitle) ((350f - (i / w / s + sheet.top)) / 150f).coerceIn(0f, 1f) else 0f
+            val mix = if (underTitle) title else if (nearBlur) ((230f - (i % w / s + sheet.left)) / 300f).coerceIn(0f, 1f) else 1f
             fun value(c: Int) = channels[c][i] + (soft[c][i] - channels[c][i]) * mix
             val a = value(3)
-            fun part(c: Int) = if (shadow || a <= 0f) 0 else (value(c) / a * 255).toInt().coerceIn(0, 255)
+            val dim = 1f - 0.55f * title
+            fun part(c: Int) = if (shadow || a <= 0f) 0 else (value(c) / a * dim * 255).toInt().coerceIn(0, 255)
             pixels[i] = android.graphics.Color.argb((a * 255).toInt().coerceIn(0, 255), part(0), part(1), part(2))
         }
     }

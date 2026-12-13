@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -28,7 +27,7 @@ import kotlin.math.*
 import kotlinx.coroutines.delay
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
-private const val WidthF = 0.72f       // case diameter, fraction of screen width
+internal const val WidthF = 0.72f      // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
@@ -41,6 +40,9 @@ private val Layers = listOf(Red, Yellow, Orange) // 1st, 2nd, 3rd hour
 
 private val Tick = Color(0xFF2E3136)
 private val Ink = Color(0xFF0B0C0E)
+
+/** Watch radius for a screen width, shared with the chain warm-up. */
+fun watchRadius(screenWidth: Float): Float = screenWidth * WidthF / 2f
 
 @Composable
 fun TimerScreen() {
@@ -152,8 +154,10 @@ fun TimerScreen() {
                 drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
                 drawCircle(Ink, d * 0.018f, c)
                 glass(c, r * Dial)
-                flare(c + Offset(r * 0.70f, -r * 0.68f), r * 0.16f, 0.55f)
-                flare(c + Offset(-r * 0.69f, r * 0.66f), r * 0.10f, 0.35f)
+                // polished edge of the case catching the light
+                crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
+                crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
+                crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             }
             chainsFront(chains, t, c, r)
         }
@@ -288,12 +292,30 @@ private fun DrawScope.glass(c: Offset, d: Float) {
         ),
         d, c,
     )
-    val box = Rect(c, d * 0.91f)
-    drawArc(
-        Color.White.copy(alpha = 0.45f), 198f, 62f, false, box.topLeft, box.size,
-        style = Stroke(d * 0.018f, cap = StrokeCap.Round),
-    )
+    // reflections on the domed crystal: thin at both ends, like real glass
+    crescent(c, d * 0.90f, 196f, 78f, d * 0.070f, 0.08f)
+    crescent(c, d * 0.915f, 200f, 70f, d * 0.026f, 0.42f)
+    crescent(c, d * 0.915f, 28f, 46f, d * 0.014f, 0.18f)
     drawCircle(Color.Black.copy(alpha = 0.18f), d * 0.975f, c, style = Stroke(d * 0.05f))
+}
+
+/** A curved streak of light that tapers to a point at both ends. Angles are in degrees. */
+private fun DrawScope.crescent(c: Offset, radius: Float, from: Float, sweep: Float, width: Float, alpha: Float) {
+    val steps = 40
+    fun point(i: Int, side: Float): Offset {
+        val k = i / steps.toFloat()
+        val a = (from + sweep * k) * PI.toFloat() / 180f
+        val rr = radius + side * width / 2f * sin(PI.toFloat() * k).coerceAtLeast(0f)
+        return Offset(c.x + rr * cos(a), c.y + rr * sin(a))
+    }
+    val shape = Path().apply {
+        val first = point(0, 1f)
+        moveTo(first.x, first.y)
+        for (i in 1..steps) point(i, 1f).let { lineTo(it.x, it.y) }
+        for (i in steps downTo 0) point(i, -1f).let { lineTo(it.x, it.y) }
+        close()
+    }
+    drawPath(shape, Color.White.copy(alpha = alpha))
 }
 
 private fun DrawScope.flare(at: Offset, size: Float, strength: Float) {
