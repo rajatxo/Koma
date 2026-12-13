@@ -86,6 +86,20 @@ data class HoldColors(
             finishBg = Color.White,
             finishText = Color(0xFF5A5A5F),
         )
+
+        /** Bluish grey and black, for the timer's hold to focus. */
+        val Focus = HoldColors(
+            glow = Color(0xFFD6E2EE),
+            bodyA = Color(0xFF93A7BC),
+            bodyB = Color(0xFF0A0E13),
+            baseMix = 0.22f,
+            vignette = Color(0xFF080B0F),
+            onFill = Color(0xFF0A1017),
+            surface = Color(0xFF14181E),
+            onSurface = Color.White,
+            finishBg = Color.White,
+            finishText = Color(0xFF3A4550),
+        )
     }
 }
 

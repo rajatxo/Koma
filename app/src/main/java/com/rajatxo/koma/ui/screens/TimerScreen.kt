@@ -60,6 +60,8 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.vector.PathParser
+import com.rajatxo.koma.ui.components.HoldButton
+import com.rajatxo.koma.ui.components.HoldColors
 import com.rajatxo.koma.ui.foundation.telegramNavMetrics
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
@@ -282,12 +284,16 @@ fun TimerScreen() {
                 openH = openH,
             )
             Spacer(Modifier.height(gapStart))
-            StartPill(
-                width = contentW,
-                height = startH,
-                running = running,
-                enabled = total > 0f,
-                onClick = {
+            // Same hold-to-commit as onboarding: press and hold, it fills left to right,
+            // the phone buzzes the whole way and only then does it fire.
+            HoldButton(
+                modifier = Modifier.width(contentW).height(startH),
+                fontSize = (startH.value * 0.38f).sp,
+                idleLabel = if (running) "Hold to stop" else "Hold to focus",
+                holdLabel = "Keep holding…",
+                doneLabel = if (running) "Stopped" else "Let's focus",
+                colors = HoldColors.Focus,
+                onComplete = {
                     expanded = false
                     startOrStop()
                 },
@@ -699,52 +705,6 @@ private fun RulerStrip(
             Color.White,
             Offset(cx, baseY - size.height * 0.40f), Offset(cx, baseY + size.height * 0.04f),
             size.height * 0.045f, StrokeCap.Round,
-        )
-    }
-}
-
-@Composable
-private fun StartPill(width: Dp, height: Dp, running: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(stiffness = 600f), label = "press")
-    Row(
-        Modifier
-            .width(width)
-            .height(height)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.35f
-            }
-            .clip(CircleShape)
-            .background(Color.White)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(height * 0.28f)) {
-            val shape = Path().apply {
-                if (running) {
-                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
-                } else {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, size.height / 2f)
-                    lineTo(0f, size.height)
-                    close()
-                }
-            }
-            drawPath(shape, Ink)
-            drawPath(shape, Ink, style = Stroke(width = size.width * 0.16f, join = StrokeJoin.Round))
-        }
-        Spacer(Modifier.width(height * 0.20f))
-        Text(
-            text = if (running) "Stop" else "Start",
-            color = Ink,
-            fontFamily = CalSansFamily,
-            fontSize = (height.value * 0.38f).sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
         )
     }
 }
