@@ -32,13 +32,17 @@ import kotlinx.coroutines.delay
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 private const val WidthF = 0.72f       // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
+private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
+private const val Dim = 0.85f          // the wedges sit back from full brightness
+private const val Stops = 24           // samples in one turn's fade
 
 private val Green = listOf(Color(0xFFE3EF26), Color(0xFFE2FBCE))
 private val Red = listOf(Color(0xFFDC0000), Color(0xFFBD0000))
 private val Yellow = listOf(Color(0xFFF9D65C), Color(0xFFE0A80B))
 private val Orange = listOf(Color(0xFFF59B45), Color(0xFFD2681B))
 private val Layers = listOf(Red, Yellow, Orange) // 1st, 2nd, 3rd hour
+private val Tick = Color(0xFFD9DCE0)
 
 @Composable
 fun TimerScreen() {
@@ -110,16 +114,29 @@ fun TimerScreen() {
             )
             val d = r * Dial
 
+            // The hand is the boundary the colour ends at, and everything fades away from it.
+            val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
+            val mark = if (shown > 0f) shown - layer * 3600f else 0f
+            val used = min(total - layer * 3600f, 3600f)
+            val under = { p: Float ->
+                when {
+                    shown <= 0f -> null
+                    p <= mark + 15f -> Layers[layer % Layers.size]
+                    running && p <= used -> Green
+                    layer > 0 -> Layers[(layer - 1) % Layers.size]
+                    else -> null
+                }
+            }
+
             dial(c, d)
             if (done) {
-                wedge(c, d, 0f, min(total, 3600f), Green)
+                sector(c, d, 0f, min(total, 3600f), Green, 0f)
             } else if (shown > 0f) {
-                val layer = ceil(shown / 3600f).toInt() - 1
-                val left = shown - layer * 3600f
-                if (layer > 0) wedge(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
-                if (running) wedge(c, d, left, min(total - layer * 3600f, 3600f), Green)
-                wedge(c, d, 0f, left, Layers[layer % Layers.size])
+                if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size], mark)
+                if (running) sector(c, d, mark, used, Green, mark)
+                sector(c, d, 0f, mark, Layers[layer % Layers.size], mark)
             }
+            ticks(c, d, mark) { p -> under(p) }
             numbers(c, d)
 
             hand(c, d, hourAngle, 0.52f, HourShape)
@@ -136,7 +153,7 @@ fun TimerScreen() {
     }
 }
 
-/** Dark dial with its minute scale, drawn over the PNG dial. */
+/** Dark dial, over the PNG dial. */
 private fun DrawScope.dial(c: Offset, d: Float) {
     drawCircle(
         Brush.radialGradient(
@@ -145,38 +162,60 @@ private fun DrawScope.dial(c: Offset, d: Float) {
         ),
         d, c,
     )
-
-    fun at(minute: Int, radius: Float): Offset {
-        val a = Math.toRadians(minute * 6.0)
-        return c - Offset(sin(a).toFloat(), cos(a).toFloat()) * (d * radius)
-    }
-
-    for (m in 0 until 60) {
-        val major = m % 5 == 0
-        drawLine(
-            if (major) Color(0xFFD9DCE0) else Color(0xFF5E6167),
-            at(m, if (major) 0.64f else 0.67f), at(m, 0.71f),
-            d * if (major) 0.014f else 0.006f, StrokeCap.Round,
-        )
-    }
 }
 
-/** Sector from `from` to `to` seconds, running anticlockwise from ∞. One turn is one hour. */
-private fun DrawScope.wedge(c: Offset, d: Float, from: Float, to: Float, colors: List<Color>) {
+/**
+ * Sector from `from` to `to` seconds, anticlockwise from ∞. One turn is one hour.
+ * Brightest at `anchor` (the hand) and fading out with distance from it.
+ */
+private fun DrawScope.sector(c: Offset, d: Float, from: Float, to: Float, colors: List<Color>, anchor: Float) {
     if (to <= from) return
-    val radius = d * 0.89f
-    val topLeft = c - Offset(radius, radius)
+    val at = ((-90f - anchor / 10f) / 360f).mod(1f)
+    val stops = Array(Stops + 1) { i ->
+        val x = i / Stops.toFloat()
+        x to shade(colors, 1f - ((at - x).mod(1f)))
+    }
+    val radius = d * ColorRadius
     drawArc(
-        brush = Brush.linearGradient(
-            colors, start = topLeft, end = c + Offset(radius, radius),
-        ),
+        brush = Brush.sweepGradient(*stops, center = c),
         startAngle = -90f - from / 10f,
         sweepAngle = -(to - from) / 10f,
         useCenter = true,
-        topLeft = topLeft,
+        topLeft = c - Offset(radius, radius),
         size = Size(radius * 2, radius * 2),
-        alpha = 0.92f,
     )
+}
+
+/** t = 1 at the hand, 0 one full turn behind it. */
+private fun shade(colors: List<Color>, t: Float): Color {
+    val base = lerp(colors[1], colors[0], t)
+    return Color(base.red * Dim, base.green * Dim, base.blue * Dim, 0.06f + 0.86f * t)
+}
+
+/** Minute marks, inked black where the colour under them is bright. */
+private fun DrawScope.ticks(c: Offset, d: Float, anchor: Float, under: (Float) -> List<Color>?) {
+    for (m in 0 until 60) {
+        val major = m % 5 == 0
+        val p = m * 60f
+        val a = Math.toRadians(m * 6.0)
+        fun at(radius: Float) = c - Offset(sin(a).toFloat(), cos(a).toFloat()) * (d * radius)
+
+        val colors = under(p)
+        val color = if (colors == null) {
+            Tick.copy(alpha = if (major) 1f else 0.45f)
+        } else {
+            val t = 1f - ((p - anchor) / 3600f).mod(1f)
+            val lit = shade(colors, t)
+            val luma = (0.3f * lit.red + 0.59f * lit.green + 0.11f * lit.blue) * lit.alpha
+            if (luma > 0.30f) Color.Black.copy(alpha = if (major) 0.75f else 0.4f)
+            else Tick.copy(alpha = if (major) 1f else 0.45f)
+        }
+        drawLine(
+            color,
+            at(if (major) 0.64f else 0.67f), at(0.71f),
+            d * if (major) 0.014f else 0.006f, StrokeCap.Round,
+        )
+    }
 }
 
 /** Silver labels: ∞ at the top, then 5…55 running anticlockwise. */
