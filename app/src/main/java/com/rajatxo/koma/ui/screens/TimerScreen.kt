@@ -10,7 +10,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -80,87 +82,91 @@ fun TimerScreen() {
     )
     val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
 
-    FadeScrollPage(
-        scene = {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val r = constraints.maxWidth * WidthF / 2f
-                val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
+    // Screen height, so the fuse can sit just above the tab capsule.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        FadeScrollPage(
+            scene = {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val r = constraints.maxWidth * WidthF / 2f
+                    val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
 
-                TimerBackground()
+                    TimerBackground()
 
-                val chains by rememberChainScene(r)
-                val chainTime = rememberChainTime(chains != null)
+                    val chains by rememberChainScene(r)
+                    val chainTime = rememberChainTime(chains != null)
 
-                Canvas(Modifier.fillMaxSize()) {
-                    val t = chainTime.floatValue
-                    chainsBehind(chains, t, c, r)
-                    watchMotion(t, c) {
-                        drawImage(
-                            image = watch,
-                            dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
-                            dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
-                        )
-                        val d = r * Dial
+                    Canvas(Modifier.fillMaxSize()) {
+                        val t = chainTime.floatValue
+                        chainsBehind(chains, t, c, r)
+                        watchMotion(t, c) {
+                            drawImage(
+                                image = watch,
+                                dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
+                                dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
+                            )
+                            val d = r * Dial
 
-                        // The hand is the boundary the colour ends at.
-                        val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
-                        val mark = if (shown > 0f) shown - layer * 3600f else 0f
-                        val used = min(total - layer * 3600f, 3600f)
-                        val under = { p: Float ->
-                            when {
-                                done -> Green
-                                shown <= 0f -> null
-                                p <= mark + 15f -> Layers[layer % Layers.size]
-                                running && p <= used -> Green
-                                layer > 0 -> Layers[(layer - 1) % Layers.size]
-                                else -> null
+                            // The hand is the boundary the colour ends at.
+                            val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
+                            val mark = if (shown > 0f) shown - layer * 3600f else 0f
+                            val used = min(total - layer * 3600f, 3600f)
+                            val under = { p: Float ->
+                                when {
+                                    done -> Green
+                                    shown <= 0f -> null
+                                    p <= mark + 15f -> Layers[layer % Layers.size]
+                                    running && p <= used -> Green
+                                    layer > 0 -> Layers[(layer - 1) % Layers.size]
+                                    else -> null
+                                }
                             }
-                        }
 
-                        dial(c, d)
-                        if (done) {
-                            sector(c, d, 0f, min(total, 3600f), Green)
-                        } else if (shown > 0f) {
-                            if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
-                            if (running) sector(c, d, mark, used, Green)
-                            sector(c, d, 0f, mark, Layers[layer % Layers.size])
-                        }
-                        ticks(c, d) { p -> under(p) }
-                        numbers(c, d)
+                            dial(c, d)
+                            if (done) {
+                                sector(c, d, 0f, min(total, 3600f), Green)
+                            } else if (shown > 0f) {
+                                if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
+                                if (running) sector(c, d, mark, used, Green)
+                                sector(c, d, 0f, mark, Layers[layer % Layers.size])
+                            }
+                            ticks(c, d) { p -> under(p) }
+                            numbers(c, d)
 
-                        hand(c, d, hourAngle, 0.52f, HourShape)
-                        hand(c, d, -shown / 10f, 0.73f, MinuteShape)
-                        rotate(if (running) -shown * 6f else 0f, c) {
-                            drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                            hand(c, d, hourAngle, 0.52f, HourShape)
+                            hand(c, d, -shown / 10f, 0.73f, MinuteShape)
+                            rotate(if (running) -shown * 6f else 0f, c) {
+                                drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                            }
+                            drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
+                            drawCircle(Ink, d * 0.018f, c)
+                            glass(c, r * Dial)
+                            // polished edge of the case catching the light
+                            crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
+                            crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
+                            crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
                         }
-                        drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
-                        drawCircle(Ink, d * 0.018f, c)
-                        glass(c, r * Dial)
-                        // polished edge of the case catching the light
-                        crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
-                        crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
-                        crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
+                        chainsFront(chains, t, c, r)
                     }
-                    chainsFront(chains, t, c, r)
                 }
-            }
-        },
-        floor = {
-            SlideToDetonate(
-                modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
-                label = if (running) "Slide to stop" else "Slide to start",
-                onConfirm = {
-                    if (startedAt > 0L) {
-                        startedAt = 0L
-                    } else if (minutes > 0) {
-                        done = false
-                        now = SystemClock.elapsedRealtime()
-                        startedAt = now
-                    }
-                },
-            )
-        },
-    )
+            },
+            floor = {
+                Spacer(Modifier.height(maxHeight * 0.17f))
+                SlideToDetonate(
+                    modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
+                    label = if (running) "Slide to stop" else "Slide to start",
+                    onConfirm = {
+                        if (startedAt > 0L) {
+                            startedAt = 0L
+                        } else if (minutes > 0) {
+                            done = false
+                            now = SystemClock.elapsedRealtime()
+                            startedAt = now
+                        }
+                    },
+                )
+            },
+        )
+    }
 }
 
 

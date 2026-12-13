@@ -2003,10 +2003,10 @@ private fun AnswerChip(
 // blurs away, a big time and a ruler blur in. Drag the ruler (it coasts, then one spring
 // settles it on the nearest 15 minutes), tap Done to answer.
 
-private const val CUSTOM_STEP = 15              // minutes per notch
+private const val CUSTOM_STEP = 5               // minutes per notch
 private const val CUSTOM_MIN = 15
 private const val CUSTOM_MAX = 20 * 60
-private const val CUSTOM_START = 4 * 60
+private const val CUSTOM_START = 25
 private const val CUSTOM_DP_PER_MIN = 0.001433f // × unit: one notch is about 2.2% of the width
 private const val CUSTOM_CARRY = 0.26f          // seconds of coasting added before it settles
 
@@ -2081,6 +2081,13 @@ private fun CustomCapsule(
         }
     }
 
+    /** + / − on the closed capsule: a quick answer, no need to open the panel. */
+    fun step(direction: Int) {
+        val next = (shown + direction * CUSTOM_STEP).coerceIn(CUSTOM_MIN, CUSTOM_MAX)
+        move(next.toFloat())
+        onDone(next)
+    }
+
     // On opening, the ruler glides in from a little to the side.
     LaunchedEffect(open) {
         if (open) {
@@ -2126,19 +2133,25 @@ private fun CustomCapsule(
         ) { if (it == EnterExitState.Visible) 0f else 1f }
 
         if (!isOpen) {
-            Box(
+            // Same thickness as the Timer's fuse: a step either side of the minutes.
+            Row(
                 Modifier
+                    .width(unit * 0.46f)
+                    .height(unit * 0.155f)
                     .softBlur(10.dp) { blur }
-                    .padding(horizontal = unit * 0.05f, vertical = unit * 0.03f),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = unit * 0.022f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                StepChip("−", unit) { step(-1) }
                 Text(
-                    text = "Custom",
+                    text = customText(shown),
                     color = Color.White,
                     fontFamily = CalSansFamily,
-                    fontSize = (unit.value * 0.044f).sp,
+                    fontSize = (unit.value * 0.046f).sp,
                     fontWeight = FontWeight.Medium,
                 )
+                StepChip("+", unit) { step(+1) }
             }
         } else {
             Column(
@@ -2196,6 +2209,32 @@ private fun CustomCapsule(
                 }
             }
         }
+    }
+}
+
+/** The round − / + on the closed capsule. */
+@Composable
+private fun StepChip(symbol: String, unit: Dp, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(unit * 0.105f)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = symbol,
+            color = Color.White,
+            fontFamily = CalSansFamily,
+            fontSize = (unit.value * 0.05f).sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
