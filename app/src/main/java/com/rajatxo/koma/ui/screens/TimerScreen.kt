@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,10 +24,7 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.Alignment
 import com.rajatxo.koma.R
-import com.rajatxo.koma.ui.components.SlideToDetonate
 import kotlin.math.*
 import kotlinx.coroutines.delay
 
@@ -94,91 +92,92 @@ fun TimerScreen() {
         }
     }
 
-    FadeScrollPage(
-        scene = {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val r = constraints.maxWidth * WidthF / 2f
-                val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
+    // Same unit as onboarding, so the time capsule and Start match its continue button.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val unit = minOf(maxWidth, maxHeight * 0.46f)
 
-                TimerBackground()
+            FadeScrollPage(
+                scene = {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val r = constraints.maxWidth * WidthF / 2f
+                    val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
 
-                val chains by rememberChainScene(r)
-                val chainTime = rememberChainTime(chains != null)
+                    TimerBackground()
 
-                Canvas(Modifier.fillMaxSize()) {
-                    val t = chainTime.floatValue
-                    chainsBehind(chains, t, c, r)
-                    watchMotion(t, c) {
-                        drawImage(
-                            image = watch,
-                            dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
-                            dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
-                        )
-                        val d = r * Dial
+                    val chains by rememberChainScene(r)
+                    val chainTime = rememberChainTime(chains != null)
 
-                        // The hand is the boundary the colour ends at.
-                        val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
-                        val mark = if (shown > 0f) shown - layer * 3600f else 0f
-                        val used = min(total - layer * 3600f, 3600f)
-                        val under = { p: Float ->
-                            when {
-                                done -> Green
-                                shown <= 0f -> null
-                                p <= mark + 15f -> Layers[layer % Layers.size]
-                                running && p <= used -> Green
-                                layer > 0 -> Layers[(layer - 1) % Layers.size]
-                                else -> null
+                    Canvas(Modifier.fillMaxSize()) {
+                        val t = chainTime.floatValue
+                        chainsBehind(chains, t, c, r)
+                        watchMotion(t, c) {
+                            drawImage(
+                                image = watch,
+                                dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
+                                dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
+                            )
+                            val d = r * Dial
+
+                            // The hand is the boundary the colour ends at.
+                            val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
+                            val mark = if (shown > 0f) shown - layer * 3600f else 0f
+                            val used = min(total - layer * 3600f, 3600f)
+                            val under = { p: Float ->
+                                when {
+                                    done -> Green
+                                    shown <= 0f -> null
+                                    p <= mark + 15f -> Layers[layer % Layers.size]
+                                    running && p <= used -> Green
+                                    layer > 0 -> Layers[(layer - 1) % Layers.size]
+                                    else -> null
+                                }
                             }
-                        }
 
-                        dial(c, d)
-                        if (done) {
-                            sector(c, d, 0f, min(total, 3600f), Green)
-                        } else if (shown > 0f) {
-                            if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
-                            if (running) sector(c, d, mark, used, Green)
-                            sector(c, d, 0f, mark, Layers[layer % Layers.size])
-                        }
-                        ticks(c, d) { p -> under(p) }
-                        numbers(c, d)
+                            dial(c, d)
+                            if (done) {
+                                sector(c, d, 0f, min(total, 3600f), Green)
+                            } else if (shown > 0f) {
+                                if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
+                                if (running) sector(c, d, mark, used, Green)
+                                sector(c, d, 0f, mark, Layers[layer % Layers.size])
+                            }
+                            ticks(c, d) { p -> under(p) }
+                            numbers(c, d)
 
-                        hand(c, d, hourAngle, 0.52f, HourShape)
-                        hand(c, d, -shown / 10f, 0.73f, MinuteShape)
-                        rotate(if (running) -shown * 6f else 0f, c) {
-                            drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                            hand(c, d, hourAngle, 0.52f, HourShape)
+                            hand(c, d, -shown / 10f, 0.73f, MinuteShape)
+                            rotate(if (running) -shown * 6f else 0f, c) {
+                                drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                            }
+                            drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
+                            drawCircle(Ink, d * 0.018f, c)
+                            glass(c, r * Dial)
+                            // polished edge of the case catching the light
+                            crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
+                            crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
+                            crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
                         }
-                        drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
-                        drawCircle(Ink, d * 0.018f, c)
-                        glass(c, r * Dial)
-                        // polished edge of the case catching the light
-                        crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
-                        crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
-                        crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
+                        chainsFront(chains, t, c, r)
                     }
-                    chainsFront(chains, t, c, r)
                 }
-            }
-        },
-        floor = {
-            Spacer(Modifier.height(20.dp))
-            TimerPicker(
-                index = step,
-                onIndex = { step = it },
-                modifier = Modifier.fillMaxWidth(0.92f).align(Alignment.CenterHorizontally),
-            )
-            Spacer(Modifier.height(20.dp))
-            StartButton(
-                modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
-                onClick = startOrStop,
-            )
-            Spacer(Modifier.height(24.dp))
-            SlideToDetonate(
-                modifier = Modifier.fillMaxWidth(0.86f).align(Alignment.CenterHorizontally),
-                label = if (running) "Slide to stop" else "Slide to start",
-                onConfirm = startOrStop,
-            )
-        },
-    )
+            },
+            floor = {
+                Spacer(Modifier.height(unit * 0.03f))
+                TimerPicker(
+                    index = step,
+                    onIndex = { step = it },
+                    thickness = unit * 0.14f,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f),
+                )
+                Spacer(Modifier.height(unit * 0.045f))
+                StartButton(
+                    height = unit * 0.14f,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = unit * 0.065f),
+                    onClick = startOrStop,
+                )
+            },
+        )
+    }
 }
 
 

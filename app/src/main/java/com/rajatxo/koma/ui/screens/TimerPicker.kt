@@ -72,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineStart
@@ -92,7 +93,10 @@ private val SideGap = 12.dp
 private val TickSpacing = 13.dp
 private val CardShape = RoundedCornerShape(32.dp)   // half of PillH, so it is a capsule when collapsed
 
-/** Total height of the picker block. The card grows upward, so the Start button never moves. */
+/**
+ * Total height of the picker block while open. Closed, the block shrinks to the capsule,
+ * so the Start button sits just below the time instead of under an empty card.
+ */
 internal val PickerHeight = ChipH + ChipGap + CardH
 
 // ───────────────────────── values ─────────────────────────
@@ -125,7 +129,12 @@ private val RulerLabels = mapOf(60 to "1h", 120 to "2h", 240 to "4h", 480 to "8h
  * [index] is a position in [TimerSteps]; [onIndex] is called whenever it changes.
  */
 @Composable
-fun TimerPicker(index: Int, onIndex: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun TimerPicker(
+    index: Int,
+    onIndex: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    thickness: Dp = PillH,   // matches the onboarding continue capsule
+) {
     val last = TimerSteps.lastIndex
     val scope = rememberCoroutineScope()
     val start = index.coerceIn(0, last)
@@ -153,19 +162,20 @@ fun TimerPicker(index: Int, onIndex: (Int) -> Unit, modifier: Modifier = Modifie
     ) { if (it) 1f else 0f }
     val o = open.coerceIn(0f, 1f)
 
-    BoxWithConstraints(modifier.height(PickerHeight)) {
+    BoxWithConstraints(modifier.height(thickness + (PickerHeight - thickness) * o)) {
         val full = maxWidth
-        val pillW = full - (SideBtn + SideGap) * 2
+        val side = thickness * 0.82f
+        val pillW = full - (side + SideGap) * 2
         val w = pillW + (full - pillW) * open.coerceAtLeast(0f)
-        val h = PillH + (CardH - PillH) * open.coerceAtLeast(0f)
+        val h = thickness + (CardH - thickness) * open.coerceAtLeast(0f)
         val sideAlpha = (1f - o * 1.6f).coerceIn(0f, 1f)
 
         // − and + (fade out and slide away while the card opens)
         StepButton(
-            plus = false, enabled = !expanded && current > 0, onStep = { step(-1) },
+            plus = false, size = side, enabled = !expanded && current > 0, onStep = { step(-1) },
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(bottom = (PillH - SideBtn) / 2)
+                .padding(bottom = (thickness - side) / 2)
                 .graphicsLayer {
                     alpha = sideAlpha
                     translationX = -14.dp.toPx() * o
@@ -173,10 +183,10 @@ fun TimerPicker(index: Int, onIndex: (Int) -> Unit, modifier: Modifier = Modifie
                 },
         )
         StepButton(
-            plus = true, enabled = !expanded && current < last, onStep = { step(1) },
+            plus = true, size = side, enabled = !expanded && current < last, onStep = { step(1) },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = (PillH - SideBtn) / 2)
+                .padding(bottom = (thickness - side) / 2)
                 .graphicsLayer {
                     alpha = sideAlpha
                     translationX = 14.dp.toPx() * o
@@ -199,13 +209,13 @@ fun TimerPicker(index: Int, onIndex: (Int) -> Unit, modifier: Modifier = Modifie
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(CardH - PillH)
+                        .height((CardH - thickness).coerceAtLeast(1.dp))
                         .graphicsLayer { alpha = ((o - 0.35f) / 0.65f).coerceIn(0f, 1f) },
                 )
             }
             Box(
                 Modifier
-                    .fillMaxWidth().height(PillH)
+                    .fillMaxWidth().height(thickness)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         expanded = !expanded
                     },
@@ -285,7 +295,13 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 /** Round − / + button. Press and hold to keep stepping. */
 @Composable
-private fun StepButton(plus: Boolean, enabled: Boolean, onStep: () -> Unit, modifier: Modifier = Modifier) {
+private fun StepButton(
+    plus: Boolean,
+    size: Dp,
+    enabled: Boolean,
+    onStep: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val scope = rememberCoroutineScope()
     val stepNow by rememberUpdatedState(onStep)
     var pressed by remember { mutableStateOf(false) }
@@ -293,7 +309,7 @@ private fun StepButton(plus: Boolean, enabled: Boolean, onStep: () -> Unit, modi
 
     Box(
         modifier
-            .size(SideBtn)
+            .size(size)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = fill))
             .pointerInput(enabled) {
@@ -314,7 +330,7 @@ private fun StepButton(plus: Boolean, enabled: Boolean, onStep: () -> Unit, modi
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(18.dp)) {
+        Canvas(Modifier.size(size * 0.34f)) {
             val c = Color.White.copy(alpha = if (enabled) 0.95f else 0.30f)
             val s = 2.dp.toPx()
             drawLine(c, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), s, StrokeCap.Round)
@@ -398,7 +414,11 @@ private fun Ruler(
 
 /** Plain white capsule. Does nothing yet. */
 @Composable
-fun StartButton(modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+fun StartButton(
+    modifier: Modifier = Modifier,
+    height: Dp = 56.dp,
+    onClick: () -> Unit = {},
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(stiffness = 600f), label = "press")
@@ -406,7 +426,7 @@ fun StartButton(modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
 
     Row(
         modifier
-            .height(56.dp)
+            .height(height)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(Color.White)
