@@ -1,5 +1,46 @@
 package com.rajatxo.koma.ui.screens
 
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import com.rajatxo.koma.ui.theme.CalSansFamily
+import com.rajatxo.koma.ui.theme.KomaColors
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -54,23 +95,52 @@ fun TimerScreen() {
         BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
     }
 
-    val minutes = 25   // fixed until the one button exists
+    // The wheel's position is the only source of truth; a float so it can glide.
+    val scope = rememberCoroutineScope()
+    val lastStop = TimerStops.lastIndex
+    val pos = remember {
+        Animatable(TimerStops.indexOf(30).toFloat()).apply { updateBounds(0f, lastStop.toFloat()) }
+    }
+    val stop by remember { derivedStateOf { pos.value.roundToInt().coerceIn(0, lastStop) } }
+    val minutes = TimerStops[stop]
+    val total = if (minutes < 0) 1440 * 60f else minutes * 60f   // ∞ runs the full dial
+
     var startedAt by rememberSaveable { mutableLongStateOf(0L) }
     var done by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     val running = startedAt > 0L
-    val total = minutes * 60f
     val elapsed = if (running) ((now - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
 
     LaunchedEffect(startedAt) {
         while (startedAt > 0L) {
             now = SystemClock.elapsedRealtime()
-            if ((now - startedAt) * Speed >= minutes * 60_000f) {
+            if ((now - startedAt) * Speed >= total * 1000f) {
                 done = true
                 startedAt = 0L
             }
             delay(50)
+        }
+    }
+
+    // One haptic per notch, and a new duration always resets the run.
+    var tickedAt by remember { mutableIntStateOf(stop) }
+    val tick = rememberTicker()
+    LaunchedEffect(stop) {
+        if (stop == tickedAt) return@LaunchedEffect
+        tickedAt = stop
+        startedAt = 0L
+        done = false
+        tick()
+    }
+
+    val startOrStop = {
+        if (startedAt > 0L) {
+            startedAt = 0L
+        } else if (total > 0f) {
+            done = false
+            now = SystemClock.elapsedRealtime()
+            startedAt = now
         }
     }
 
@@ -140,6 +210,243 @@ fun TimerScreen() {
                     ),
                 ),
         )
+
+        // Block apps, the presets, the wheel and Start — top to bottom, as drawn.
+        val gap = maxHeight * 0.018f
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(
+                    start = maxWidth * 0.065f,
+                    end = maxWidth * 0.065f,
+                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                        maxHeight * 0.125f,
+                ),
+        ) {
+            BlockAppsRow(height = maxHeight * 0.058f)
+            Spacer(Modifier.height(gap))
+            PresetRow(
+                height = maxHeight * 0.045f,
+                active = minutes,
+                onPick = { m ->
+                    scope.launch {
+                        pos.animateTo(
+                            TimerStops.indexOf(m).toFloat(),
+                            spring(dampingRatio = 0.9f, stiffness = 380f),
+                        )
+                    }
+                },
+            )
+            Spacer(Modifier.height(gap))
+            TimerWheel(pos = pos, height = maxHeight * 0.13f)
+            Spacer(Modifier.height(gap))
+            StartPill(
+                height = maxHeight * 0.058f,
+                running = running,
+                enabled = total > 0f,
+                onClick = startOrStop,
+            )
+        }
+    }
+}
+
+// ───────────────────────── controls ─────────────────────────
+
+/** Every stop the wheel can land on, in minutes. -1 is ∞. */
+private val TimerStops: List<Int> = buildList {
+    add(0)
+    addAll(listOf(5, 15, 30, 45))
+    addAll(60..720 step 30)
+    add(-1)
+}
+
+private fun stopLabel(minutes: Int): String = when {
+    minutes < 0 -> "∞"
+    minutes == 0 -> "0"
+    minutes < 60 -> "${minutes}m"
+    minutes % 60 == 0 -> "${minutes / 60}h"
+    else -> "${minutes / 60}h ${minutes % 60}m"
+}
+
+/** The shield row. Not a control yet. */
+@Composable
+private fun BlockAppsRow(height: Dp) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(height * 0.30f))
+            .background(Color(0xFF1B1E22))
+            .padding(horizontal = height * 0.32f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_block_apps),
+            contentDescription = null,
+            tint = KomaColors.Cream,
+            modifier = Modifier.size(height * 0.40f),
+        )
+        Spacer(Modifier.width(height * 0.26f))
+        Text(
+            text = "Block apps",
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = (height.value * 0.32f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Flat dark grey chips with black text — no glass. */
+@Composable
+private fun PresetRow(height: Dp, active: Int, onPick: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(height),
+        horizontalArrangement = Arrangement.spacedBy(height * 0.30f),
+    ) {
+        for (m in listOf(15, 30, 60, 120)) {
+            val selected = active == m
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(height / 2f))
+                    .background(if (selected) Color(0xFFCFD3D8) else Color(0xFF5A5D63))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onPick(m) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stopLabel(m),
+                    color = Color.Black,
+                    fontFamily = CalSansFamily,
+                    fontSize = (height.value * 0.40f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Vertical wheel: drag it, it snaps to a stop and ticks. */
+@Composable
+private fun TimerWheel(pos: Animatable<Float, AnimationVector1D>, height: Dp) {
+    val scope = rememberCoroutineScope()
+    val last = TimerStops.lastIndex
+    val rowH = height / 3
+    val rowPx = with(LocalDensity.current) { rowH.toPx() }
+    val drag = rememberDraggableState { dy ->
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            pos.snapTo((pos.value - dy / rowPx).coerceIn(0f, last.toFloat()))
+        }
+    }
+    val p = pos.value
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .draggable(
+                state = drag,
+                orientation = Orientation.Vertical,
+                onDragStarted = { pos.stop() },
+                onDragStopped = { v ->
+                    pos.animateDecay(-v / rowPx, exponentialDecay(frictionMultiplier = 1.6f))
+                    pos.animateTo(
+                        pos.value.roundToInt().coerceIn(0, last).toFloat(),
+                        spring(dampingRatio = 0.9f, stiffness = 400f),
+                    )
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        // the band the chosen value sits in
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(rowH)
+                .background(Color(0xFF101215), RoundedCornerShape(rowH * 0.34f)),
+        )
+        for (i in 0..last) {
+            val d = i - p
+            if (abs(d) > 2.2f) continue
+            val f = 1f - abs(d) / 2.4f
+            Text(
+                text = stopLabel(TimerStops[i]),
+                color = KomaColors.Cream.copy(alpha = 0.22f + 0.78f * f),
+                fontFamily = CalSansFamily,
+                fontSize = (rowH.value * 0.60f).sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .offset { IntOffset(0, (d * rowPx).roundToInt()) }
+                    .graphicsLayer {
+                        val s = 0.82f + 0.18f * f
+                        scaleX = s
+                        scaleY = s
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StartPill(height: Dp, running: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(stiffness = 600f), label = "press")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.35f
+            }
+            .clip(CircleShape)
+            .background(Color.White)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (running) "Stop" else "Start",
+            color = Ink,
+            fontFamily = CalSansFamily,
+            fontSize = (height.value * 0.38f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+/** One short tick per notch, throttled so a fast drag does not queue vibrations. */
+@Composable
+private fun rememberTicker(): () -> Unit {
+    val context = LocalContext.current
+    val vibrator = remember(context) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+    return remember(vibrator) {
+        var last = 0L
+        {
+            val now = SystemClock.uptimeMillis()
+            if (now - last >= 30L) {
+                last = now
+                runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(8L, 160)) }
+            }
+            Unit
+        }
     }
 }
 
