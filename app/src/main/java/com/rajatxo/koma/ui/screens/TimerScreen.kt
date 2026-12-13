@@ -143,7 +143,6 @@ fun TimerScreen() {
             }
             chainsFront(chains, t, c, r)
         }
-        }
 
         // Fixed black fade at the bottom. No scroll, no top fade.
         Box(
