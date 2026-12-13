@@ -83,6 +83,9 @@ fun TimerScreen() {
 
         TimerBackground()
 
+        val chains by rememberChainScene(r)
+        val chainTime = rememberChainTime(chains != null)
+
         Canvas(
             Modifier.fillMaxSize().pointerInput(Unit) {
                 // Temporary test controls until the time picker exists.
@@ -105,49 +108,54 @@ fun TimerScreen() {
                 )
             },
         ) {
-            drawImage(
-                image = watch,
-                dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
-                dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
-            )
-            val d = r * Dial
+            val t = chainTime.floatValue
+            chainsBehind(chains, t, c, r)
+            watchMotion(t, c) {
+                drawImage(
+                    image = watch,
+                    dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
+                    dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
+                )
+                val d = r * Dial
 
-            // The hand is the boundary the colour ends at.
-            val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
-            val mark = if (shown > 0f) shown - layer * 3600f else 0f
-            val used = min(total - layer * 3600f, 3600f)
-            val under = { p: Float ->
-                when {
-                    done -> Green
-                    shown <= 0f -> null
-                    p <= mark + 15f -> Layers[layer % Layers.size]
-                    running && p <= used -> Green
-                    layer > 0 -> Layers[(layer - 1) % Layers.size]
-                    else -> null
+                // The hand is the boundary the colour ends at.
+                val layer = if (shown > 0f) ceil(shown / 3600f).toInt() - 1 else 0
+                val mark = if (shown > 0f) shown - layer * 3600f else 0f
+                val used = min(total - layer * 3600f, 3600f)
+                val under = { p: Float ->
+                    when {
+                        done -> Green
+                        shown <= 0f -> null
+                        p <= mark + 15f -> Layers[layer % Layers.size]
+                        running && p <= used -> Green
+                        layer > 0 -> Layers[(layer - 1) % Layers.size]
+                        else -> null
+                    }
                 }
-            }
 
-            dial(c, d)
-            if (done) {
-                sector(c, d, 0f, min(total, 3600f), Green)
-            } else if (shown > 0f) {
-                if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
-                if (running) sector(c, d, mark, used, Green)
-                sector(c, d, 0f, mark, Layers[layer % Layers.size])
-            }
-            ticks(c, d) { p -> under(p) }
-            numbers(c, d)
+                dial(c, d)
+                if (done) {
+                    sector(c, d, 0f, min(total, 3600f), Green)
+                } else if (shown > 0f) {
+                    if (layer > 0) sector(c, d, 0f, 3600f, Layers[(layer - 1) % Layers.size])
+                    if (running) sector(c, d, mark, used, Green)
+                    sector(c, d, 0f, mark, Layers[layer % Layers.size])
+                }
+                ticks(c, d) { p -> under(p) }
+                numbers(c, d)
 
-            hand(c, d, hourAngle, 0.52f, HourShape)
-            hand(c, d, -shown / 10f, 0.73f, MinuteShape)
-            rotate(if (running) -shown * 6f else 0f, c) {
-                drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                hand(c, d, hourAngle, 0.52f, HourShape)
+                hand(c, d, -shown / 10f, 0.73f, MinuteShape)
+                rotate(if (running) -shown * 6f else 0f, c) {
+                    drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                }
+                drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
+                drawCircle(Ink, d * 0.018f, c)
+                glass(c, r * Dial)
+                flare(c + Offset(r * 0.70f, -r * 0.68f), r * 0.16f, 0.55f)
+                flare(c + Offset(-r * 0.69f, r * 0.66f), r * 0.10f, 0.35f)
             }
-            drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
-            drawCircle(Ink, d * 0.018f, c)
-            glass(c, r * Dial)
-            flare(c + Offset(r * 0.70f, -r * 0.68f), r * 0.16f, 0.55f)
-            flare(c + Offset(-r * 0.69f, r * 0.66f), r * 0.10f, 0.35f)
+            chainsFront(chains, t, c, r)
         }
     }
 }
