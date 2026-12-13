@@ -140,7 +140,7 @@ fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float) {
         withTransform({ translate(-14f * k, 30f * k) }) { layer(scene.shadow, c, k, FrontShadow) }
         layer(scene.front, c, k)
     }
-    // the black floor lives in FadeScrollPage now, so it can scroll with the page
+    // the black floor is fixed in TimerScreen now
 }
 
 // ---------- building the chains ----------
