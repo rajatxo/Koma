@@ -27,6 +27,8 @@ private const val IntroSeconds = 1.2f     // opening animation length
 private const val IntroZoom = 0.5f        // how close the camera starts
 private const val FrontShadow = 0.28f     // shadow of the nearest chain
 private const val SwayAmount = 1f         // slow idle movement of the chains
+private const val LastLinksFrom = 820f    // design x where the last big links start to blur more
+private const val LastLinksBlur = 15f     // how soft they get (the rest of the front chain uses 6)
 
 private class Spec(
     val points: List<Offset>, val size0: Float, val size1: Float, val gain: Float,
@@ -448,12 +450,21 @@ private fun finish(
         }
         val radius = max(1, ((if (nearBlur || underTitle) 6f else blurRadius * 0.7f) * s).toInt())
         val soft = channels.map { it.copyOf().also { copy -> repeat(2) { _ -> blur(copy, w, h, radius) } } }
+        // the last two big links of the front chain drift a little further out of focus
+        val softer = if (nearBlur) {
+            val wide = max(1, (LastLinksBlur * s).toInt())
+            channels.map { it.copyOf().also { copy -> repeat(2) { _ -> blur(copy, w, h, wide) } } }
+        } else null
         for (i in 0 until w * h) {
             // only the links closest to the eye drift out of focus
             // 1 near the page title, 0 from a few links further down
             val title = if (underTitle) ((350f - (i / w / s + sheet.top)) / 150f).coerceIn(0f, 1f) else 0f
             val mix = if (underTitle) title else if (nearBlur) ((i % w / s + sheet.left - 690f) / 330f).coerceIn(0f, 1f) else 1f
-            fun value(c: Int) = channels[c][i] + (soft[c][i] - channels[c][i]) * mix
+            val last = if (softer != null) ((i % w / s + sheet.left - LastLinksFrom) / 180f).coerceIn(0f, 1f) else 0f
+            fun value(c: Int): Float {
+                val near = channels[c][i] + (soft[c][i] - channels[c][i]) * mix
+                return if (softer != null) near + (softer[c][i] - near) * last else near
+            }
             val a = value(3)
             val dim = 1f - 0.55f * title
             fun part(c: Int) = if (shadow || a <= 0f) 0 else (value(c) / a * dim * 255).toInt().coerceIn(0, 255)
@@ -469,15 +480,11 @@ private fun finish(
 
 // ---------- the silver wearing off to show gold ----------
 
+/** Progress at which the metal is pure gold. After it the case and chains start to shine. */
+const val PureGoldAt = 0.95f
+
 /** Share of the metal that is gold, for a session that is [progress] (0..1) complete. */
-fun goldAmount(progress: Float): Float {
-    val at = floatArrayOf(0f, 0.095f, 0.10f, 0.25f, 0.40f, 0.60f, 0.75f, 0.90f)
-    val gold = floatArrayOf(0f, 0f, 0.05f, 0.18f, 0.34f, 0.58f, 0.78f, 1f)
-    for (i in 1 until at.size) {
-        if (progress <= at[i]) return gold[i - 1] + (gold[i] - gold[i - 1]) * (progress - at[i - 1]) / (at[i] - at[i - 1])
-    }
-    return 1f
-}
+fun goldAmount(progress: Float): Float = (progress / PureGoldAt).coerceIn(0f, 1f)
 
 private fun toGold(px: Int): Int {
     val lum = (0.3f * (px shr 16 and 255) + 0.59f * (px shr 8 and 255) + 0.11f * (px and 255)) / 255f
@@ -595,17 +602,32 @@ private val dustSources: List<Offset> = buildList {
     line(0, 1620, 300, 1505, 700, 1490, 950, 1230)               // bottom
 }
 
-/** Flakes of old silver (and a few gold glints) drifting off while the gold appears. */
+private val DustSilver = Color(0xFFB4BAC0)
+private val DustSilverGlint = Color(0xFFEEF2F5)
+private val DustSilverHalo = Color(0xFFDDE3E8)
+private val DustGold = Color(0xFFE2B04A)
+private val DustGoldGlint = Color(0xFFFFD27A)
+private val DustGoldHalo = Color(0xFFFFC24D)
+
+/** The particles stay metallic silver for this long, then slowly turn to gold over [DustTurnSpan]. */
+private const val DustSilverUntil = 0.15f
+private const val DustTurnSpan = 0.30f
+
+/**
+ * Flakes drifting off the metal while it turns to gold. They start from the first second: silver for
+ * the first 15% of the session, then each one slowly turns to gold. They stop as the shine takes over.
+ */
 fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float) {
-    if (m <= 0f || progress < 0.095f || progress > 0.93f) return
+    if (m <= 0f || progress < 0.004f || progress > PureGoldAt + 0.005f) return
     val k = r / 388f
     val centre = Offset(size.width / 2f, size.height * 0.5f)
     // a small burst each time a new stage starts
     var burst = 0f
-    for (stage in floatArrayOf(0.10f, 0.25f, 0.40f, 0.60f, 0.75f, 0.90f)) {
+    for (stage in floatArrayOf(0.15f, 0.30f, 0.45f, 0.60f, 0.75f, 0.90f)) {
         val d = (progress - stage) / 0.02f
         burst = max(burst, exp(-d * d))
     }
+    val ending = ((PureGoldAt + 0.005f - progress) / 0.03f).coerceIn(0f, 1f)
     val count = (28 + 50 * progress + 90 * burst).toInt()
     for (i in 0 until count) {
         val life = 2.2f + 1.6f * hash(i, 1)
@@ -615,13 +637,84 @@ fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float) {
         val source = dustSources[(hash(i, round) * (dustSources.size - 1)).toInt()]
         val x = centre.x + (source.x - 540f + (hash(round, i + 7) - 0.5f) * 36f + 46f * p + 10f * sin(p * 9f + i)) * k
         val y = centre.y + (source.y - 796f + 16f * p + 120f * p * p) * k
-        val fade = sin(PI.toFloat() * p) * m
+        val fade = sin(PI.toFloat() * p) * m * ending
         val radius = (1.6f + 3.2f * hash(i, 3)) * (1f - 0.55f * p) * k
         val glint = hash(i, 4) > 0.55f
+        // each flake turns a little earlier or later than the next, so the change is gradual
+        val gold = ((progress - DustSilverUntil - 0.12f * hash(i, 5)) / DustTurnSpan).coerceIn(0f, 1f)
         drawCircle(
-            color = if (glint) Color(0xFFFFD27A) else Color(0xFFB4BAC0),
+            color = if (glint) lerp(DustSilverGlint, DustGoldGlint, gold) else lerp(DustSilver, DustGold, gold),
             radius = radius, center = Offset(x, y), alpha = fade * 0.85f,
         )
-        if (glint) drawCircle(Color(0xFFFFC24D), radius * 2.6f, Offset(x, y), alpha = fade * 0.16f)
+        if (glint) drawCircle(lerp(DustSilverHalo, DustGoldHalo, gold), radius * 2.6f, Offset(x, y), alpha = fade * 0.16f)
+    }
+}
+
+// ---------- the shine on pure gold ----------
+
+/** One short flash, different for each spot: it rises fast, falls slowly, then waits. */
+private fun twinkle(t: Float, i: Int): Float {
+    val period = 2.6f + 1.4f * hash(i, 9)
+    val p = ((t + period * hash(i, 10)) % period) / period
+    return if (p < 0.38f) sin(PI.toFloat() * p / 0.38f).pow(2) else 0f
+}
+
+/** A soft glow with a four-point star, the way light catches polished metal. */
+private fun DrawScope.sparkle(at: Offset, size: Float, strength: Float) {
+    if (strength <= 0.01f) return
+    drawCircle(
+        Brush.radialGradient(
+            0f to Color(0xFFFFF3C4).copy(alpha = 0.85f * strength),
+            0.25f to Color(0xFFFFD27A).copy(alpha = 0.32f * strength),
+            1f to Color.Transparent,
+            center = at, radius = size,
+        ),
+        size, at, blendMode = BlendMode.Screen,
+    )
+    fun spike(dx: Float, dy: Float, length: Float) {
+        val w = size * 0.05f
+        val shape = Path().apply {
+            moveTo(at.x + dx * length, at.y + dy * length)
+            lineTo(at.x - dy * w, at.y + dx * w)
+            lineTo(at.x - dx * length, at.y - dy * length)
+            lineTo(at.x + dy * w, at.y - dx * w)
+            close()
+        }
+        drawPath(shape, Color.White.copy(alpha = 0.9f * strength), blendMode = BlendMode.Screen)
+    }
+    spike(1f, 0f, size * 1.1f)
+    spike(0f, 1f, size * 1.1f)
+    spike(0.7071f, 0.7071f, size * 0.5f)
+    spike(0.7071f, -0.7071f, size * 0.5f)
+}
+
+// where the light catches, on the 1080 design board
+private val shineHook = Offset(271f, 204f)
+private val shineBack = listOf(Offset(780f, 470f), Offset(920f, 345f))
+private val shineFront = listOf(Offset(114f, 1058f), Offset(351f, 1120f))
+
+/**
+ * Once the metal is pure gold, a few places on the case and the chains catch the light in turn.
+ * Not everything shines at once. [amount] runs 0..1 as the shine fades in.
+ */
+fun DrawScope.goldShine(t: Float, amount: Float, c: Offset, r: Float, m: Float) {
+    if (amount <= 0f || m <= 0f) return
+    val k = r / 388f
+    val shift = fullShift(c, m)
+    fun board(p: Offset) = c + Offset((p.x - 540f) * k, (p.y - 796f) * k)
+    fullMotion(c, m) {
+        // the polished edge of the case
+        var n = 0
+        for (a in floatArrayOf(-46f, 136f, -78f)) {
+            val rad = a * PI.toFloat() / 180f
+            val at = Offset(c.x + r * 0.955f * cos(rad), c.y + r * 0.955f * sin(rad))
+            sparkle(at, r * 0.20f, twinkle(t, n) * amount)
+            n++
+        }
+        sparkle(board(shineHook), r * 0.15f, twinkle(t, n++) * amount)
+        for (p in shineBack) sparkle(board(p), r * 0.15f, twinkle(t, n++) * amount)
+    }
+    withTransform({ translate(0f, shift * 1.15f) }) {
+        shineFront.forEachIndexed { i, p -> sparkle(board(p), r * 0.17f, twinkle(t, 10 + i) * amount) }
     }
 }
