@@ -1705,25 +1705,24 @@ private fun BreakDock(
             if (!done && fill > 0f) {
                 Canvas(Modifier.matchParentSize()) {
                     val level = size.height * (1f - fill.coerceIn(0f, 1f))
-                    val feather = size.height * 0.28f
-                    val top = (level - feather).coerceAtLeast(0f)
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0f to Color(0x00FFC24D),
-                            1f to Color(0xFFFFC24D),
-                            startY = top, endY = level,
-                        ),
-                        topLeft = Offset(0f, top),
-                        size = Size(size.width, level - top),
+                    // the dust's own gold, left to right, so even a full capsule is still a gradient
+                    val gold = Brush.horizontalGradient(
+                        listOf(Color(0xFFE7B44C), Color(0xFFD09A38), Color(0xFFA9761F)),
                     )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            listOf(Color(0xFFFFC24D), Color(0xFFC08A2E)),
-                            startY = level, endY = size.height,
-                        ),
-                        topLeft = Offset(0f, level),
-                        size = Size(size.width, size.height - level),
-                    )
+                    drawRect(gold, topLeft = Offset(0f, level), size = Size(size.width, size.height - level))
+                    // the surface melts into the grey: thin slices of the same brush, fading upward
+                    val top = (level - size.height * 0.30f).coerceAtLeast(0f)
+                    val band = level - top
+                    val slices = 24
+                    if (band > 0f) for (i in 0 until slices) {
+                        val a = (i + 1f) / slices
+                        drawRect(
+                            brush = gold,
+                            topLeft = Offset(0f, top + band * i / slices),
+                            size = Size(size.width, band / slices + 1f),
+                            alpha = a * a,
+                        )
+                    }
                 }
             }
 
