@@ -113,7 +113,7 @@ import kotlinx.coroutines.launch
 enum class KomaTab(val label: String) {
     Home("Home"),
     Apps("Apps"),
-    Timer("Timer"),
+    Timer("Focus"),
     Blocker("Blocker"),
 }
 

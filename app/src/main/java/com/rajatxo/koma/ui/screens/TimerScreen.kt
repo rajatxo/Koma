@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -452,32 +454,27 @@ fun TimerScreen() {
                         ),
                     ),
             )
-            // the session name where the page title sits, the cross on the right, the line under it
+            // the cross with the session name beside it, the quote under the name, and Block apps
+            val crossSize = screenW * 0.11f
+            val textStart = screenW * 0.05f + crossSize + screenW * 0.03f
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = screenW * 0.065f, end = screenW * 0.065f, top = screenH * 0.012f)
+                    .padding(top = screenW * 0.04f)
                     .graphicsLayer { alpha = progress.value },
+                horizontalAlignment = Alignment.Start,
             ) {
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    Modifier.fillMaxWidth().height(crossSize),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = title,
-                        color = KomaColors.Cream,
-                        fontFamily = CalSansFamily,
-                        fontSize = (screenW.value * 0.085f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
                     // the cross ends the focus and goes back to the timer page
                     Canvas(
                         Modifier
-                            .size(screenW * 0.11f)
+                            .padding(start = screenW * 0.05f)
+                            .size(crossSize)
                             .clip(CircleShape)
                             .clickable { leave() },
                     ) {
@@ -487,39 +484,56 @@ fun TimerScreen() {
                         drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
                         drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
                     }
+                    Spacer(Modifier.width(screenW * 0.03f))
+                    Text(
+                        text = title,
+                        modifier = Modifier.weight(1f).padding(end = screenW * 0.05f),
+                        color = KomaColors.Cream,
+                        fontFamily = CalSansFamily,
+                        fontSize = (screenW.value * 0.075f).sp,   // big, like the page title
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
                 }
-                Spacer(Modifier.height(screenW * 0.03f))
-                FocusLine(focus.line, screenW)
+                Spacer(Modifier.height(screenW * 0.025f))
+                Column(Modifier.padding(start = textStart, end = screenW * 0.06f)) {
+                    FocusQuote(focus.line, screenW)
+                    Spacer(Modifier.height(screenW * 0.035f))
+                    BlockAppsChip(screenW)
+                }
             }
 
-            // how far in, and Take a break sitting where the nav bar sits
-            Column(
+            // Take a break / Done, down where the nav bar sits, with the focus % and time left above it
+            val breakH = startH * 0.78f
+            val navH = telegramNavMetrics(screenW, screenH).barHeight
+            val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val statAlpha by animateFloatAsState(
+                if (breakOpen && !done && !onBreak) 0f else 1f, tween(160), label = "statAlpha",
+            )
+            Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(
-                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                            screenH * 0.012f,
-                    )
+                    .padding(bottom = (systemBottom + NavBottomGap + (navH - breakH) / 2f).coerceAtLeast(0.dp))
                     .graphicsLayer { alpha = progress.value },
-                horizontalAlignment = Alignment.CenterHorizontally,
+                contentAlignment = Alignment.BottomCenter,
             ) {
                 Text(
                     text = focus.stat,
-                    modifier = Modifier.fillMaxWidth(0.8f),
-                    color = Color(0xFFCFCFCF),
+                    modifier = Modifier
+                        .padding(bottom = breakH + screenW * 0.03f)
+                        .graphicsLayer { alpha = statAlpha },
+                    color = KomaColors.Cream,
                     fontFamily = CalSansFamily,
-                    fontSize = (screenW.value * 0.038f).sp,
+                    fontSize = (screenW.value * 0.040f).sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                 )
-                Spacer(Modifier.height(screenH * 0.012f))
                 BreakDock(
                     width = contentW,
-                    capsuleH = screenH * 0.048f,
+                    capsuleH = breakH,
                     openH = screenH * 0.165f,
-                    progress = { session.value },
                     done = done,
                     onBreak = onBreak,
                     breakLeft = breakLeft,
@@ -527,6 +541,9 @@ fun TimerScreen() {
                     onToggle = { breakOpen = !breakOpen },
                     pos = breakPos,
                     goal = breakGoal,
+                    progress = { session.value },
+                    time = { chainTime.floatValue },
+                    shine = { ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f) },
                     onStart = { minutesChosen ->
                         val t0 = SystemClock.elapsedRealtime()
                         now = t0
@@ -541,7 +558,14 @@ fun TimerScreen() {
                         breakStart = 0L
                         breakEnd = 0L
                     },
-                    onDone = { leave() },
+                    onDone = {
+                        // a firm confirm tap, then back to the timer page
+                        view.performHapticFeedback(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                            else HapticFeedbackConstants.LONG_PRESS,
+                        )
+                        leave()
+                    },
                     tick = tick,
                 )
             }
@@ -1330,10 +1354,25 @@ private fun DrawScope.flare(at: Offset, size: Float, strength: Float) {
 // ───────────────────────── hold to focus ─────────────────────────
 
 private const val HoldMillis = 1400
-private val HoldGreenTop = Color(0xFF3BD671)
+private val HoldGreenTop = Color(0xFF3BD671)      // still used by Done
 private val HoldGreenBottom = Color(0xFF1FA755)
-private val HoldGreenFill = Color(0xFFF1FFF5)
-private val HoldGreenInk = Color(0xFF0B4A22)
+
+/** Gold and silver melted into each other: every stop is a blend of its neighbours, no hard edge. */
+private val GoldSilverStops = arrayOf(
+    0f to Color(0xFFC9CED4),      // silver
+    0.18f to Color(0xFFDAD5C6),   // silver warming up
+    0.38f to Color(0xFFE8CF8A),   // champagne
+    0.56f to Color(0xFFD9AE45),   // gold
+    0.76f to Color(0xFFDCCB98),   // gold cooling down
+    1f to Color(0xFFC4C9CF),      // silver
+)
+private val GoldSilverBrush: Brush get() = Brush.horizontalGradient(*GoldSilverStops)
+private val GoldGloss = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.34f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.14f),
+)
+private val GoldFill = Color(0xFFFFF7E0)         // the light that runs across the hold button
+private val GoldInk = Color(0xFF2A2108)          // dark warm brown for text on gold / silver
+private val NavBottomGap = 12.dp                 // how far the nav bar floats above the system bar; match your host
 
 /**
  * Press and hold: a light fill runs left to right while the phone buzzes, and it fires once at the
@@ -1367,8 +1406,9 @@ private fun FocusHoldButton(modifier: Modifier, fontSize: TextUnit, onComplete: 
     Box(
         modifier
             .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom)))
-            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+            .background(GoldSilverBrush)
+            .background(GoldGloss)
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
             .graphicsLayer {
                 scaleX = 1f - 0.05f * press
                 scaleY = 1f - 0.09f * press
@@ -1384,65 +1424,79 @@ private fun FocusHoldButton(modifier: Modifier, fontSize: TextUnit, onComplete: 
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = Color.White, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
-        // the light fill, with the same words in dark green on top of it
+        Text(label, color = GoldInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
+        // the light fill, with the same words on top of it
         Box(
             Modifier
                 .matchParentSize()
                 .drawWithContent { clipRect(right = size.width * fill.value) { this@drawWithContent.drawContent() } }
-                .background(HoldGreenFill),
+                .background(GoldFill),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, color = HoldGreenInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
+            Text(label, color = GoldInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 // ───────────────────────── full screen ─────────────────────────
 
-private val SilverBar = arrayOf(
-    0f to Color(0xFF7F848A), 0.22f to Color(0xFFE6E9EC), 0.45f to Color(0xFF9BA0A6),
-    0.70f to Color(0xFFF3F5F7), 1f to Color(0xFF858A90),
+// The capsule's base is silver with a hint of warmth; the gold that fills it is the same metal, warmer.
+private val CapsuleSilver = arrayOf(
+    0f to Color(0xFFBFC4CA), 0.35f to Color(0xFFDADDE1), 0.65f to Color(0xFFC6CBD0), 1f to Color(0xFFD3D6DA),
 )
-/** Dark ink for words on the metal capsule. */
-private val MetalInk = Color(0xFF14120C)
-private val GoldBar = arrayOf(
-    0f to Color(0xFFB57F0F), 0.25f to Color(0xFFF7D35E), 0.50f to Color(0xFFFFF0A6),
-    0.75f to Color(0xFFE2A82A), 1f to Color(0xFFFFD27A),
+private val CapsuleGold = listOf(
+    Color(0xFFD6A93E), Color(0xFFEBC862), Color(0xFFF6E3A0), Color(0xFFE5B84E),
 )
 
 /**
- * Brushed silver with the focus filled in gold from the left, and a bright leading edge.
- * [progress] is read while drawing, so a running session never recomposes.
+ * Paints the capsule: silver all over, and the focus melts in as gold from the left. The front of the
+ * gold fades out softly into the silver, so the two mix and there is never a hard line. A slow light
+ * glides across it, a little brighter once the metal is pure gold. [progress], [time] and [shine] are
+ * read while drawing, so nothing recomposes.
  */
-private fun Modifier.metalFace(progress: () -> Float): Modifier = drawBehind {
+private fun DrawScope.goldSilverCapsule(progress: Float, time: Float, shine: Float) {
     val w = size.width
     val h = size.height
-    if (w <= 0f || h <= 0f) return@drawBehind
-    val gloss = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.38f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.20f),
-    )
-    drawRect(Brush.horizontalGradient(*SilverBar, startX = 0f, endX = w))
-    drawRect(gloss)
+    drawRect(Brush.horizontalGradient(*CapsuleSilver, startX = 0f, endX = w))
 
-    val fillW = w * progress().coerceIn(0f, 1f)
-    if (fillW > 0.5f) {
-        drawRect(Brush.horizontalGradient(*GoldBar, startX = 0f, endX = fillW), size = Size(fillW, h))
-        drawRect(gloss, size = Size(fillW, h))
-        val edge = min(fillW, h * 2.5f)
-        drawRect(
-            Brush.horizontalGradient(
-                listOf(Color.Transparent, Color.White.copy(alpha = 0.55f)),
-                startX = fillW - edge, endX = fillW,
-            ),
-            topLeft = Offset(fillW - edge, 0f), size = Size(edge, h),
-        )
+    val fillX = w * progress.coerceIn(0f, 1f)
+    if (fillX > 0.5f) {
+        if (fillX >= w - 0.5f) {
+            drawRect(Brush.horizontalGradient(CapsuleGold, startX = 0f, endX = w))
+        } else {
+            val feather = minOf(maxOf(w * 0.24f, h * 2.5f), w - fillX)
+            val total = fillX + feather
+            val last = CapsuleGold.last()
+            drawRect(
+                Brush.horizontalGradient(
+                    0f to CapsuleGold[0],
+                    0.34f * fillX / total to CapsuleGold[1],
+                    0.68f * fillX / total to CapsuleGold[2],
+                    fillX / total to last,
+                    1f to last.copy(alpha = 0f),
+                    startX = 0f, endX = total,
+                ),
+                size = Size(total, h),
+            )
+        }
     }
+    drawRect(GoldGloss)
+
+    // a slow glide of light, never harsh
+    val band = h * 5f
+    val x = ((time * 0.22f) % 1.7f - 0.35f) * w
+    drawRect(
+        Brush.horizontalGradient(
+            0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.16f + 0.26f * shine), 1f to Color.Transparent,
+            startX = x, endX = x + band,
+        ),
+        topLeft = Offset(x, 0f), size = Size(band, h),
+    )
 }
 
-/** The line that keeps the person going, under the session name. Changes every half minute. */
+/** The quote under the session name. Always three lines tall, so what sits under it never jumps. */
 @Composable
-private fun FocusLine(line: String, size: Dp) {
+private fun FocusQuote(line: String, size: Dp) {
     AnimatedContent(
         targetState = line,
         transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
@@ -1450,12 +1504,60 @@ private fun FocusLine(line: String, size: Dp) {
     ) { text ->
         Text(
             text = text,
-            modifier = Modifier.fillMaxWidth(0.9f),
+            modifier = Modifier.fillMaxWidth(),
             color = Color(0xFFB9B9B9),
             fontFamily = CalSansFamily,
-            fontSize = (size.value * 0.040f).sp,
+            fontSize = (size.value * 0.038f).sp,
             fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Start,
+            minLines = 3,
             maxLines = 3,
+        )
+    }
+}
+
+/** A drawn shield, filled with the same gold and silver. */
+@Composable
+private fun ShieldIcon(box: Dp) {
+    Canvas(Modifier.size(box)) {
+        val w = size.width
+        val h = size.height
+        val shield = Path().apply {
+            moveTo(w * 0.50f, h * 0.05f)
+            cubicTo(w * 0.66f, h * 0.20f, w * 0.82f, h * 0.22f, w * 0.90f, h * 0.22f)
+            lineTo(w * 0.90f, h * 0.50f)
+            cubicTo(w * 0.90f, h * 0.74f, w * 0.70f, h * 0.90f, w * 0.50f, h * 0.97f)
+            cubicTo(w * 0.30f, h * 0.90f, w * 0.10f, h * 0.74f, w * 0.10f, h * 0.50f)
+            lineTo(w * 0.10f, h * 0.22f)
+            cubicTo(w * 0.18f, h * 0.22f, w * 0.34f, h * 0.20f, w * 0.50f, h * 0.05f)
+            close()
+        }
+        drawPath(shield, Brush.horizontalGradient(*GoldSilverStops, startX = 0f, endX = w))
+    }
+}
+
+/** Small thin capsule under the quote: a shield and "Block apps". Not clickable yet. */
+@Composable
+private fun BlockAppsChip(size: Dp) {
+    val h = size * 0.085f
+    Row(
+        Modifier
+            .height(h)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .padding(horizontal = h * 0.42f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ShieldIcon(h * 0.52f)
+        Spacer(Modifier.width(h * 0.26f))
+        Text(
+            text = "Block apps",
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = (h.value * 0.40f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
     }
 }
@@ -1556,7 +1658,7 @@ private fun focusText(
 
 // ───────────────────────── take a break ─────────────────────────
 
-private val BreakInk = Color(0xFF0E1A3D)
+private val BreakInk = GoldInk
 
 /** 1 … 60 minutes, one notch each. */
 private val BreakStops: List<Int> = (1..60).toList()
@@ -1576,8 +1678,7 @@ private fun CheckMark(color: Color, box: Dp) {
 }
 
 /**
- * Where Hold to Focus was. A slim silver capsule that fills with gold as the focus goes on: Take a
- * break. Tap it and it grows upward into a
+ * Where Hold to Focus was. A thin gold and silver capsule: Take a break; the focus progress melts in inside it. Tap it and it grows upward into a
  * card with a ruler from 1 minute to 1 hour and a Start button; the focus clock pauses for that long.
  * During a break the capsule counts it down and a tap resumes. When the time is up it becomes Done.
  */
@@ -1586,7 +1687,6 @@ private fun BreakDock(
     width: Dp,
     capsuleH: Dp,
     openH: Dp,
-    progress: () -> Float,
     done: Boolean,
     onBreak: Boolean,
     breakLeft: Int,
@@ -1594,6 +1694,9 @@ private fun BreakDock(
     onToggle: () -> Unit,
     pos: Animatable<Float, AnimationVector1D>,
     goal: MutableIntState,
+    progress: () -> Float,
+    time: () -> Float,
+    shine: () -> Float,
     onStart: (Int) -> Unit,
     onResume: () -> Unit,
     onDone: () -> Unit,
@@ -1613,19 +1716,22 @@ private fun BreakDock(
     val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
     val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
     val shape = RoundedCornerShape(capsuleH / 2f)
-    val ink = MetalInk
+    val ink = if (done) Color.White else BreakInk
     val labelSize = (capsuleH.value * 0.36f).sp
     val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
 
-    Box(Modifier.width(width).height(h)) {
+    Box(Modifier.width(width).height(openH)) {
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .width(w)
                 .height(h)
                 .clip(shape)
-                .metalFace(progress)
-                .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
+                .drawBehind {
+                    if (done) drawRect(Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom)))
+                    else goldSilverCapsule(progress(), time(), shine())
+                }
+                .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
                 .clickable(
                     enabled = !showCard,
                     interactionSource = remember { MutableInteractionSource() },
@@ -1740,4 +1846,3 @@ private fun BreakDock(
         }
     }
 }
-
