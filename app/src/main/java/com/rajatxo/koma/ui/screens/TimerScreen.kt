@@ -4,7 +4,11 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.LocalView
-import com.rajatxo.koma.ui.components.HoldButton
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
@@ -67,6 +71,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.geometry.CornerRadius
@@ -147,6 +152,13 @@ fun TimerScreen() {
     var tag by remember { mutableStateOf(prefs.getString(TagPref, null)?.takeIf { it in TimerTags } ?: TimerTags.first()) }
     var tagOpen by rememberSaveable { mutableStateOf(false) }    // tag card open / closed
     var mode by rememberSaveable { mutableIntStateOf(0) }        // 0 = Timer, 1 = Pomodoro
+
+    // A break pauses the focus clock. breakEnd is 0 when no break is running.
+    var breakStart by rememberSaveable { mutableLongStateOf(0L) }
+    var breakEnd by rememberSaveable { mutableLongStateOf(0L) }
+    var breakOpen by rememberSaveable { mutableStateOf(false) }  // break card open / closed
+    val breakPos = remember { Animatable(4f).apply { updateBounds(0f, BreakStops.lastIndex.toFloat()) } }  // starts on 5m
+    val breakGoal = remember { mutableIntStateOf(4) }
     val lastStop = TimerStops.lastIndex
     val pos = remember {
         Animatable(TimerStops.indexOf(30).toFloat()).apply { updateBounds(0f, lastStop.toFloat()) }
@@ -160,12 +172,22 @@ fun TimerScreen() {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     val running = startedAt > 0L
-    val elapsed = if (running) ((now - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
+    val onBreak = breakEnd > 0L
+    val clock = if (onBreak) breakStart else now      // the focus clock stands still during a break
+    val elapsed = if (running) ((clock - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
+    val breakLeft = if (onBreak) ceil((breakEnd - now) / 1000f).toInt().coerceAtLeast(0) else 0
 
     LaunchedEffect(startedAt) {
         while (startedAt > 0L) {
             now = SystemClock.elapsedRealtime()
-            if ((now - startedAt) * Speed >= total * 1000f) {
+            if (breakEnd > 0L) {
+                if (now >= breakEnd) {
+                    // the break is over: push the start forward by the time spent on it
+                    startedAt += breakEnd - breakStart
+                    breakStart = 0L
+                    breakEnd = 0L
+                }
+            } else if ((now - startedAt) * Speed >= total * 1000f) {
                 done = true
                 startedAt = 0L
             }
@@ -181,6 +203,8 @@ fun TimerScreen() {
         tickedAt = stop
         startedAt = 0L
         done = false
+        breakStart = 0L
+        breakEnd = 0L
         tick()
     }
 
@@ -197,7 +221,10 @@ fun TimerScreen() {
         timerIsFullScreen = full
         onDispose { timerIsFullScreen = false }
     }
-    BackHandler(enabled = full) { full = false; startedAt = 0L; done = false }
+    BackHandler(enabled = full) {
+        full = false; startedAt = 0L; done = false
+        breakStart = 0L; breakEnd = 0L; breakOpen = false
+    }
 
     // How far the session has got decides how much of the metal has turned to gold.
     val goldSpan = if (minutes < 0) 3600f else total   // ∞ turns fully gold over the first hour
@@ -215,6 +242,9 @@ fun TimerScreen() {
         full = false
         startedAt = 0L
         done = false
+        breakStart = 0L
+        breakEnd = 0L
+        breakOpen = false
     }
 
     val startOrStop = {
@@ -236,6 +266,10 @@ fun TimerScreen() {
         label = "remaining",
     )
     val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
+
+    // The words on the full screen page.
+    val title = if (tag == "Others") "Focus Session" else "$tag Session"
+    val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val r = constraints.maxWidth * WidthF / 2f
@@ -279,6 +313,8 @@ fun TimerScreen() {
             } }
             chainsFront(chains, t, c, r, m, gold)
             goldDust(t, session.value, r, m)
+            // after 95% the metal is pure gold and a few places catch the light
+            goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
         }
 
         // Fixed black fade at the bottom: by the red-line height (55% down) the
@@ -315,6 +351,8 @@ fun TimerScreen() {
         // The stack grows upward from Start, so opening the time card never moves Start.
         // Same width as the bottom nav bar, so every left and right edge lines up with it.
         // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
+        val screenW = maxWidth
+        val screenH = maxHeight
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
         val blockH = maxHeight * 0.0481f
         val gapChip = maxHeight * 0.0187f
@@ -380,15 +418,14 @@ fun TimerScreen() {
                     openH = openH,
                 )
                 Spacer(Modifier.height(gapStart))
-                // The same hold-to-commit button as onboarding: same fill, same haptics.
-                // When the hold completes it goes straight to full screen.
-                HoldButton(
+                // Press and hold: it fills left to right, the phone buzzes the whole way and only then
+                // does it fire. No label after it, it goes straight to full screen.
+                FocusHoldButton(
                     modifier = Modifier
                         .width(contentW)
                         .height(startH)
                         .graphicsLayer { alpha = startAlpha },
                     fontSize = (startH.value * 0.32f).sp,
-                    onHoldChange = {},
                     onComplete = {
                         view.performHapticFeedback(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
@@ -402,23 +439,104 @@ fun TimerScreen() {
             }
         }
 
-        // the cross: back to the timer page, the timer keeps running
         if (full) {
-            Canvas(
+            // a soft shade behind the words, so they read over the chains
+            Box(
                 Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(start = maxWidth * 0.05f, top = maxWidth * 0.04f)
-                    .size(maxWidth * 0.11f)
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(screenH * 0.36f)
                     .graphicsLayer { alpha = progress.value }
-                    .clip(CircleShape)
-                    .clickable { leave() },
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0xE6000000), 0.6f to Color(0x80000000), 1f to Color.Transparent,
+                        ),
+                    ),
+            )
+            // the cross, the session name, the bar and the words under it
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = screenW * 0.04f)
+                    .graphicsLayer { alpha = progress.value },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                drawCircle(Color.White.copy(alpha = 0.10f))
-                val a = size.width * 0.36f
-                val b = size.width * 0.64f
-                drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
-                drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
+                Box(Modifier.fillMaxWidth().height(screenW * 0.11f)) {
+                    // the cross ends the focus and goes back to the timer page
+                    Canvas(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = screenW * 0.05f)
+                            .size(screenW * 0.11f)
+                            .clip(CircleShape)
+                            .clickable { leave() },
+                    ) {
+                        drawCircle(Color.White.copy(alpha = 0.10f))
+                        val a = size.width * 0.36f
+                        val b = size.width * 0.64f
+                        drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
+                        drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
+                    }
+                    Text(
+                        text = title,
+                        modifier = Modifier.align(Alignment.Center),
+                        color = KomaColors.Cream,
+                        fontFamily = CalSansFamily,
+                        fontSize = (screenW.value * 0.050f).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(screenW * 0.05f))
+                MetalBar(
+                    progress = { session.value },
+                    time = { chainTime.floatValue },
+                    shine = { ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f) },
+                    modifier = Modifier.width(contentW).height(screenW * 0.026f),
+                )
+                Spacer(Modifier.height(screenW * 0.04f))
+                FocusReadout(focus.stat, focus.line, screenW)
+            }
+
+            // where Hold to Focus was: Take a break, and Done when the time is up
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = screenH * 0.1551f)
+                    .graphicsLayer { alpha = progress.value },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                BreakDock(
+                    width = contentW,
+                    capsuleH = startH,
+                    openH = screenH * 0.165f,
+                    done = done,
+                    onBreak = onBreak,
+                    breakLeft = breakLeft,
+                    open = breakOpen,
+                    onToggle = { breakOpen = !breakOpen },
+                    pos = breakPos,
+                    goal = breakGoal,
+                    onStart = { minutesChosen ->
+                        val t0 = SystemClock.elapsedRealtime()
+                        now = t0
+                        breakStart = t0
+                        breakEnd = t0 + minutesChosen * 60_000L
+                        breakOpen = false
+                    },
+                    onResume = {
+                        val t0 = SystemClock.elapsedRealtime()
+                        now = t0
+                        startedAt += t0 - breakStart
+                        breakStart = 0L
+                        breakEnd = 0L
+                    },
+                    onDone = { leave() },
+                    tick = tick,
+                )
             }
         }
     }
@@ -937,9 +1055,15 @@ private fun RulerStrip(
     height: Dp,
     spacing: Dp,
     modifier: Modifier = Modifier,
+    stops: List<Int> = TimerStops,
+    labelMap: Map<Int, String> = RulerLabels,
+    ink: Color = Color.White,
+    boost: Float = 1f,                                  // >1 makes the marks stronger on a light card
+    isBig: (Int) -> Boolean = { it < 0 || it % 60 == 0 },
+    isMid: (Int) -> Boolean = { it % 30 == 0 },
 ) {
     val scope = rememberCoroutineScope()
-    val last = TimerStops.lastIndex
+    val last = stops.lastIndex
     val spacingPx = with(LocalDensity.current) { spacing.toPx() }
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(
@@ -947,7 +1071,7 @@ private fun RulerStrip(
         fontWeight = FontWeight.Medium,
         fontSize = (height.value * 0.17f).sp,
     )
-    val labels = remember(labelStyle) { RulerLabels.mapValues { measurer.measure(it.value, labelStyle) } }
+    val labels = remember(labelStyle, labelMap) { labelMap.mapValues { measurer.measure(it.value, labelStyle) } }
     val drag = rememberDraggableState { dx ->
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             pos.snapTo((pos.value - dx / spacingPx).coerceIn(0f, last.toFloat()))
@@ -977,26 +1101,26 @@ private fun RulerStrip(
         for (i in from..to) {
             val x = cx + (i - p) * spacingPx
             val edge = (1f - (abs(x - cx) / cx).pow(2f)).coerceIn(0f, 1f)   // fades toward the sides
-            val v = TimerStops[i]
-            val big = v < 0 || v % 60 == 0
-            val len = size.height * if (big) 0.30f else if (v % 30 == 0) 0.21f else 0.14f
+            val v = stops[i]
+            val big = isBig(v)
+            val len = size.height * if (big) 0.30f else if (isMid(v)) 0.21f else 0.14f
             drawLine(
-                Color.White.copy(alpha = edge * if (big) 0.6f else 0.3f),
+                ink.copy(alpha = (edge * (if (big) 0.6f else 0.3f) * boost).coerceIn(0f, 1f)),
                 Offset(x, baseY - len), Offset(x, baseY),
                 size.height * 0.028f, StrokeCap.Round,
             )
             labels[v]?.let { text ->
                 drawText(
                     text,
-                    color = Color.White,
-                    alpha = edge * 0.5f,
+                    color = ink,
+                    alpha = (edge * 0.5f * boost).coerceIn(0f, 1f),
                     topLeft = Offset(x - text.size.width / 2f, baseY + size.height * 0.14f),
                 )
             }
         }
         // the marker you read the value from
         drawLine(
-            Color.White,
+            ink,
             Offset(cx, baseY - size.height * 0.40f), Offset(cx, baseY + size.height * 0.04f),
             size.height * 0.045f, StrokeCap.Round,
         )
@@ -1194,3 +1318,447 @@ private fun DrawScope.flare(at: Offset, size: Float, strength: Float) {
         size, at, blendMode = BlendMode.Screen,
     )
 }
+
+
+// ───────────────────────── hold to focus ─────────────────────────
+
+private const val HoldMillis = 1400
+private val HoldGreenTop = Color(0xFF3BD671)
+private val HoldGreenBottom = Color(0xFF1FA755)
+private val HoldGreenFill = Color(0xFFF1FFF5)
+private val HoldGreenInk = Color(0xFF0B4A22)
+
+/**
+ * Press and hold: a light fill runs left to right while the phone buzzes, and it fires once at the
+ * end. Letting go early rewinds it. There is no label after it fires.
+ */
+@Composable
+private fun FocusHoldButton(modifier: Modifier, fontSize: TextUnit, onComplete: () -> Unit) {
+    val fill = remember { Animatable(0f) }
+    var holding by remember { mutableStateOf(false) }
+    val complete by rememberUpdatedState(onComplete)
+    val haptic = LocalHapticFeedback.current
+
+    LaunchedEffect(holding) {
+        if (!holding) {
+            fill.animateTo(0f, tween(220))
+            return@LaunchedEffect
+        }
+        val buzz = launch {
+            while (true) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                delay(90)
+            }
+        }
+        fill.animateTo(1f, tween(((1f - fill.value) * HoldMillis).toInt(), easing = LinearEasing))
+        buzz.cancel()
+        complete()
+        holding = false
+    }
+
+    val label = if (holding) "Keep holding…" else "Hold to Focus"
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom)))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        holding = true
+                        tryAwaitRelease()
+                        holding = false
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
+        // the light fill, with the same words in dark green on top of it
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawWithContent { clipRect(right = size.width * fill.value) { this@drawWithContent.drawContent() } }
+                .background(HoldGreenFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, color = HoldGreenInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+// ───────────────────────── full screen ─────────────────────────
+
+private val SilverBar = arrayOf(
+    0f to Color(0xFF7F848A), 0.22f to Color(0xFFE6E9EC), 0.45f to Color(0xFF9BA0A6),
+    0.70f to Color(0xFFF3F5F7), 1f to Color(0xFF858A90),
+)
+private val GoldBar = arrayOf(
+    0f to Color(0xFFB57F0F), 0.25f to Color(0xFFF7D35E), 0.50f to Color(0xFFFFF0A6),
+    0.75f to Color(0xFFE2A82A), 1f to Color(0xFFFFD27A),
+)
+
+/**
+ * The progress bar. The whole track is brushed silver; the focus fills it from the left with gold.
+ * Once the metal is pure gold a bright sweep runs along it. [progress], [time] and [shine] are read
+ * while drawing, so the bar never recomposes.
+ */
+@Composable
+private fun MetalBar(progress: () -> Float, time: () -> Float, shine: () -> Float, modifier: Modifier = Modifier) {
+    Canvas(modifier.clip(RoundedCornerShape(50))) {
+        val w = size.width
+        val h = size.height
+        val gloss = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.38f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.20f),
+        )
+        drawRect(Brush.horizontalGradient(*SilverBar, startX = 0f, endX = w))
+        drawRect(gloss)
+
+        val fillW = w * progress().coerceIn(0f, 1f)
+        if (fillW > 0.5f) {
+            drawRect(Brush.horizontalGradient(*GoldBar, startX = 0f, endX = fillW), size = Size(fillW, h))
+            drawRect(gloss, size = Size(fillW, h))
+            // the bright leading edge of the gold
+            val edge = min(fillW, h * 2.5f)
+            drawRect(
+                Brush.horizontalGradient(
+                    listOf(Color.Transparent, Color.White.copy(alpha = 0.55f)),
+                    startX = fillW - edge, endX = fillW,
+                ),
+                topLeft = Offset(fillW - edge, 0f), size = Size(edge, h),
+            )
+        }
+        val s = shine()
+        if (s > 0f) {
+            val band = h * 6f
+            val x = ((time() * 0.45f) % 1.9f - 0.45f) * w
+            drawRect(
+                Brush.horizontalGradient(
+                    0f to Color.Transparent, 0.5f to Color.White.copy(alpha = 0.6f * s), 1f to Color.Transparent,
+                    startX = x, endX = x + band,
+                ),
+                topLeft = Offset(x, 0f), size = Size(band, h),
+            )
+        }
+    }
+}
+
+/** What the page says under the bar: how far along, and one line to keep the person going. */
+@Composable
+private fun FocusReadout(stat: String, line: String, size: Dp) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = stat,
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = (size.value * 0.040f).sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(size * 0.025f))
+        AnimatedContent(
+            targetState = line,
+            transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
+            label = "focusLine",
+        ) { text ->
+            Text(
+                text = text,
+                modifier = Modifier.fillMaxWidth(0.84f),
+                color = Color(0xFFB9B9B9),
+                fontFamily = CalSansFamily,
+                fontSize = (size.value * 0.038f).sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                minLines = 2,
+                maxLines = 3,
+            )
+        }
+    }
+}
+
+private class FocusText(val stat: String, val line: String)
+
+private fun humanTime(seconds: Float): String {
+    val s = ceil(seconds.coerceAtLeast(0f)).toInt()
+    return when {
+        s >= 3600 -> {
+            val m = (s % 3600) / 60
+            if (m == 0) "${s / 3600}h" else "${s / 3600}h ${m}m"
+        }
+        s >= 60 -> "${(s + 59) / 60} min"
+        else -> "$s sec"
+    }
+}
+
+private val BreakLines = listOf(
+    "Breathe. Stretch. Look far away for a moment.",
+    "Rest is part of the work. Your gold is waiting.",
+    "Drink some water. Come back sharper.",
+    "A short pause now makes a stronger finish.",
+)
+private val StartLines = listOf(
+    "The first minutes are the hardest. You have already started, and that is the win.",
+    "Silver turns to gold slowly, then all at once. Stay with it.",
+    "Phone down, mind here. You can do this.",
+    "Begin well and the rest will follow.",
+)
+private val EarlyLines = listOf(
+    "You can do it. Every minute you stay, the gold spreads.",
+    "“The sun's rays do not burn until brought to a focus.” Alexander Graham Bell",
+    "Look at that, the first gold is showing. Keep going.",
+    "Deep focus is a muscle, and you are building it right now.",
+)
+private val MidLines = listOf(
+    "You are doing great. This is where focus is made.",
+    "“It always seems impossible until it's done.” Nelson Mandela",
+    "Most people quit around here. You are not most people.",
+    "Stay with it. The hardest part is also the most worth it.",
+)
+private val LateLines = listOf(
+    "Just a little more. You are so close now.",
+    "“Fire tests gold, adversity tests brave men.” Seneca",
+    "Look how far you have come. Do not stop now.",
+    "The hard part is behind you. Keep your eyes on the dial.",
+)
+private val PushLines = listOf(
+    "Final stretch. Give it everything you have got.",
+    "Almost there. Finish what you started.",
+    "Do not quit now, the gold is yours.",
+    "These last minutes are the ones that count.",
+)
+private val FinalLines = listOf(
+    "Less than a minute. Hold on, finish strong!",
+    "Last seconds. You have earned this, stay with it.",
+    "So close. Do not let go now!",
+)
+private val GoldLines = listOf(
+    "Pure gold. Hold the shine until the very end.",
+    "It is all gold now. Stay in it.",
+    "Look at it shine. That is your focus.",
+)
+private val DoneLines = listOf(
+    "You did it. You turned the whole clock to gold.",
+    "Session complete. That was real focus.",
+)
+
+private fun focusText(
+    progress: Float, elapsed: Float, total: Float, endless: Boolean, done: Boolean, onBreak: Boolean,
+): FocusText {
+    val pct = (progress * 100f).toInt().coerceIn(0, 100)
+    val span = if (endless) 3600f else total
+    val toGold = span * PureGoldAt - elapsed
+    val left = total - elapsed
+    val stat = when {
+        done -> "100% focused · pure gold"
+        endless && toGold > 0f -> "${humanTime(elapsed)} focused · ${humanTime(toGold)} to pure gold"
+        endless -> "${humanTime(elapsed)} focused · pure gold"
+        toGold > 0f -> "$pct% focused · ${humanTime(toGold)} to pure gold"
+        else -> "$pct% focused · ${humanTime(left)} left"
+    }
+    val lines = when {
+        done -> DoneLines
+        onBreak -> BreakLines
+        !endless && progress >= 0.5f && left <= 60f -> FinalLines
+        !endless && progress >= 0.5f && (left <= 300f || progress >= 0.9f) && progress < PureGoldAt -> PushLines
+        progress >= PureGoldAt -> if (!endless && left <= 300f) PushLines else GoldLines
+        progress < 0.12f -> StartLines
+        progress < 0.40f -> EarlyLines
+        progress < 0.70f -> MidLines
+        else -> LateLines
+    }
+    // the line changes every half minute, so it stays long enough to read
+    return FocusText(stat, lines[(elapsed / 30f).toInt() % lines.size])
+}
+
+// ───────────────────────── take a break ─────────────────────────
+
+private val BreakBlue = Color(0xFF7D9BE8)
+private val BreakBlueTop = Color(0xFFA3BAF2)
+private val BreakBlueBottom = Color(0xFF6A88D6)
+private val BreakInk = Color(0xFF0E1A3D)
+
+/** 1 … 60 minutes, one notch each. */
+private val BreakStops: List<Int> = (1..60).toList()
+private val BreakLabels: Map<Int, String> = (5..60 step 5).associateWith { if (it == 60) "1h" else "${it}m" }
+
+@Composable
+private fun CheckMark(color: Color, box: Dp) {
+    Canvas(Modifier.size(box)) {
+        val w = size.width
+        val path = Path().apply {
+            moveTo(w * 0.16f, w * 0.54f)
+            lineTo(w * 0.40f, w * 0.78f)
+            lineTo(w * 0.84f, w * 0.26f)
+        }
+        drawPath(path, color, style = Stroke(width = w * 0.13f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/**
+ * Where Hold to Focus was. A small blue capsule: Take a break. Tap it and it grows upward into a
+ * card with a ruler from 1 minute to 1 hour and a Start button; the focus clock pauses for that long.
+ * During a break the capsule counts it down and a tap resumes. When the time is up it becomes Done.
+ */
+@Composable
+private fun BreakDock(
+    width: Dp,
+    capsuleH: Dp,
+    openH: Dp,
+    done: Boolean,
+    onBreak: Boolean,
+    breakLeft: Int,
+    open: Boolean,
+    onToggle: () -> Unit,
+    pos: Animatable<Float, AnimationVector1D>,
+    goal: MutableIntState,
+    onStart: (Int) -> Unit,
+    onResume: () -> Unit,
+    onDone: () -> Unit,
+    tick: () -> Unit,
+) {
+    val last = BreakStops.lastIndex
+    val minutes by remember { derivedStateOf { BreakStops[pos.value.roundToInt().coerceIn(0, last)] } }
+    LaunchedEffect(minutes) { if (open) tick() }
+
+    val showCard = open && !done && !onBreak
+    val grow by animateFloatAsState(
+        if (showCard) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
+    )
+    val g = grow.coerceIn(0f, 1f)
+    val closedFactor by animateFloatAsState(if (onBreak) 0.62f else 0.5f, tween(260), label = "breakWidth")
+    val closedW = width * closedFactor
+    val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
+    val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
+    val shape = RoundedCornerShape(capsuleH / 2f)
+    val ink = if (done) Color.White else BreakInk
+    val labelSize = (capsuleH.value * 0.36f).sp
+    val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
+
+    Box(Modifier.width(width).height(openH)) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .width(w)
+                .height(h)
+                .clip(shape)
+                .background(
+                    if (done) Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom))
+                    else Brush.verticalGradient(listOf(BreakBlueTop, BreakBlue, BreakBlueBottom)),
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
+                .clickable(
+                    enabled = !showCard,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    when {
+                        done -> onDone()
+                        onBreak -> onResume()
+                        else -> onToggle()
+                    }
+                },
+        ) {
+            // closed: Take a break, Resume with the time left, or Done
+            if (g < 0.4f) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(capsuleH)
+                        .graphicsLayer { alpha = (1f - g * 3f).coerceIn(0f, 1f) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (done) {
+                        CheckMark(ink, capsuleH * 0.40f)
+                        Spacer(Modifier.width(capsuleH * 0.12f))
+                    }
+                    Text(
+                        text = when {
+                            done -> "Done"
+                            onBreak -> "Resume · %d:%02d".format(breakLeft / 60, breakLeft % 60)
+                            else -> "Take a break"
+                        },
+                        color = ink,
+                        fontFamily = CalSansFamily,
+                        fontSize = labelSize,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // open: the ruler, and the button that starts the break
+            if (grow > 0.02f) {
+                val btnH = capsuleH * 0.8f
+                val pad = capsuleH * 0.14f
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .requiredSize(width, openH)
+                        .graphicsLayer { alpha = ((g - 0.4f) / 0.6f).coerceIn(0f, 1f) },
+                ) {
+                    Column(Modifier.fillMaxSize().padding(bottom = pad)) {
+                        RulerStrip(
+                            pos = pos,
+                            goal = goal,
+                            height = openH - btnH - pad * 2,
+                            spacing = width * 0.037f,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            stops = BreakStops,
+                            labelMap = BreakLabels,
+                            ink = BreakInk,
+                            boost = 1.5f,
+                            isBig = { it % 15 == 0 },
+                            isMid = { it % 5 == 0 },
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .fillMaxWidth(0.62f)
+                                .height(btnH)
+                                .clip(CircleShape)
+                                .background(BreakInk)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { onStart(minutes) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Start $minutesLabel break",
+                                color = Color.White,
+                                fontFamily = CalSansFamily,
+                                fontSize = (btnH.value * 0.38f).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    // a small cross to close the card without starting a break
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = pad, end = capsuleH * 0.3f)
+                            .size(capsuleH * 0.46f)
+                            .clip(CircleShape)
+                            .background(BreakInk.copy(alpha = 0.14f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onToggle() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.size(capsuleH * 0.2f)) {
+                            val a = size.width
+                            drawLine(BreakInk, Offset(0f, 0f), Offset(a, a), a * 0.16f, StrokeCap.Round)
+                            drawLine(BreakInk, Offset(a, 0f), Offset(0f, a), a * 0.16f, StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
