@@ -243,10 +243,12 @@ fun TimerScreen() {
         label = "fullScreen",
     )
     val showControls by remember { derivedStateOf { progress.value < 0.999f } }
+    // stays composed while the page fades back out, so the exit is the reverse of the entry
+    val fullUi by remember { derivedStateOf { full || progress.value > 0.001f } }
     // The hold button disappears the moment the hold completes: no label, straight into full screen.
     val startAlpha by animateFloatAsState(if (full) 0f else 1f, tween(140), label = "startAlpha")
-    DisposableEffect(full) {
-        timerIsFullScreen = full
+    DisposableEffect(fullUi) {
+        timerIsFullScreen = fullUi
         onDispose { timerIsFullScreen = false }
     }
     BackHandler(enabled = full) {
@@ -486,7 +488,7 @@ fun TimerScreen() {
             }
         }
 
-        if (full) {
+        if (fullUi) {
             // the break card closes on a tap anywhere, not on a cross: this sits under the card,
             // so its own buttons still get the tap
             if (breakOpen) {
@@ -1704,23 +1706,24 @@ private fun BreakDock(
             // the grey instead of drawing a hard line: a feathered band above the level.
             if (!done && fill > 0f) {
                 Canvas(Modifier.matchParentSize()) {
-                    val level = size.height * (1f - fill.coerceIn(0f, 1f))
-                    // the dust's own gold, left to right, so even a full capsule is still a gradient
-                    val gold = Brush.horizontalGradient(
-                        listOf(Color(0xFFE7B44C), Color(0xFFD09A38), Color(0xFFA9761F)),
+                    // the bar fills left to right; the gold itself runs top to bottom
+                    val edge = size.width * fill.coerceIn(0f, 1f)
+                    val gold = Brush.verticalGradient(
+                        listOf(Color(0xFFE7B44C), Color(0xFFC79032), Color(0xFFA9761F)),
                     )
-                    drawRect(gold, topLeft = Offset(0f, level), size = Size(size.width, size.height - level))
-                    // the surface melts into the grey: thin slices of the same brush, fading upward
-                    val top = (level - size.height * 0.30f).coerceAtLeast(0f)
-                    val band = level - top
-                    val slices = 24
+                    val feather = size.width * 0.14f
+                    val start = (edge - feather).coerceAtLeast(0f)
+                    drawRect(gold, topLeft = Offset.Zero, size = Size(start, size.height))
+                    // the leading edge melts into the grey instead of cutting a line
+                    val band = edge - start
+                    val slices = 18
                     if (band > 0f) for (i in 0 until slices) {
                         val a = (i + 1f) / slices
                         drawRect(
                             brush = gold,
-                            topLeft = Offset(0f, top + band * i / slices),
-                            size = Size(size.width, band / slices + 1f),
-                            alpha = a * a,
+                            topLeft = Offset(start + band * i / slices, 0f),
+                            size = Size(band / slices + 1f, size.height),
+                            alpha = a,
                         )
                     }
                 }

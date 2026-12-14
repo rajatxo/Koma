@@ -1,6 +1,9 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +90,18 @@ fun HomeScreen() {
 
         // Timer has no header, just its page title top-left.
         val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
-        if (activeTab == KomaTab.Timer && !watchFull) {
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Timer && !watchFull,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    start = width * 0.065f,
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                        height * 0.012f,
+                ),
+        ) {
             Text(
                 text = "Focus",
                 color = KomaColors.Cream,
@@ -95,18 +109,14 @@ fun HomeScreen() {
                 fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(
-                        start = width * 0.065f,
-                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
-                            height * 0.012f,
-                    ),
             )
         }
 
         // White nav capsule, centred at the bottom, nav inset owned here.
-        if (!watchFull) Row(
+        AnimatedVisibility(
+            visible = !watchFull,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
@@ -114,14 +124,17 @@ fun HomeScreen() {
                         .asPaddingValues()
                         .calculateBottomPadding() + height * 0.012f,
                 ),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            KomaTabCapsule(
-                tabs = KomaTab.entries.toList(),
-                activeTab = activeTab,
-                onTabSelected = { activeTab = it },
-            )
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KomaTabCapsule(
+                    tabs = KomaTab.entries.toList(),
+                    activeTab = activeTab,
+                    onTabSelected = { activeTab = it },
+                )
+            }
         }
     }
 }
