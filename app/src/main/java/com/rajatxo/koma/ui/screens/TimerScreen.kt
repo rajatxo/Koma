@@ -4,10 +4,6 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,6 +25,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,7 +63,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,7 +72,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.vector.PathParser
-import com.rajatxo.koma.ui.components.HoldHaptics
 import com.rajatxo.koma.ui.foundation.telegramNavMetrics
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
@@ -419,15 +414,14 @@ fun TimerScreen() {
                     openH = openH,
                 )
                 Spacer(Modifier.height(gapStart))
-                // Press and hold: it fills left to right, the phone buzzes the whole way and only then
-                // does it fire. No label after it, it goes straight to full screen.
-                FocusHoldButton(
+                // One tap, one haptic, straight to full screen.
+                FocusButton(
                     modifier = Modifier
                         .width(contentW)
                         .height(startH)
                         .graphicsLayer { alpha = startAlpha },
                     fontSize = (startH.value * 0.32f).sp,
-                    onComplete = {
+                    onClick = {
                         view.performHapticFeedback(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
                             else HapticFeedbackConstants.LONG_PRESS,
@@ -1351,9 +1345,8 @@ private fun DrawScope.flare(at: Offset, size: Float, strength: Float) {
 }
 
 
-// ───────────────────────── hold to focus ─────────────────────────
+// ───────────────────────── tap to focus ─────────────────────────
 
-private const val HoldMillis = 1400
 private val HoldGreenTop = Color(0xFF3BD671)      // still used by Done
 private val HoldGreenBottom = Color(0xFF1FA755)
 
@@ -1370,71 +1363,25 @@ private val GoldSilverBrush: Brush get() = Brush.horizontalGradient(*GoldSilverS
 private val GoldGloss = Brush.verticalGradient(
     0f to Color.White.copy(alpha = 0.34f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.14f),
 )
-private val GoldFill = Color(0xFFFFF7E0)         // the light that runs across the hold button
 private val GoldInk = Color(0xFF2A2108)          // dark warm brown for text on gold / silver
 private val NavBottomGap = 12.dp                 // how far the nav bar floats above the system bar; match your host
 
-/**
- * Press and hold: a light fill runs left to right while the phone buzzes, and it fires once at the
- * end. Letting go early rewinds it. There is no label after it fires.
- */
+/** A plain button: one tap, one haptic (from the caller), straight into full screen. */
 @Composable
-private fun FocusHoldButton(modifier: Modifier, fontSize: TextUnit, onComplete: () -> Unit) {
-    val context = LocalContext.current
-    val haptics = remember(context) { HoldHaptics(context) }
-    val fill = remember { Animatable(0f) }
-    var holding by remember { mutableStateOf(false) }
-    val complete by rememberUpdatedState(onComplete)
-    val press by animateFloatAsState(if (holding) 1f else 0f, tween(300), label = "holdPress")
-
-    // the same one continuous buzz as the onboarding button, and it never outlives the page
-    DisposableEffect(Unit) { onDispose { haptics.stop() } }
-
-    LaunchedEffect(holding) {
-        if (!holding) {
-            fill.animateTo(0f, tween(220))
-            return@LaunchedEffect
-        }
-        haptics.start()
-        fill.animateTo(1f, tween(((1f - fill.value) * HoldMillis).toInt(), easing = LinearEasing))
-        haptics.stop()
-        complete()
-        holding = false
-    }
-
-    val label = if (holding) "Keep holding…" else "Hold to Focus"
+private fun FocusButton(modifier: Modifier, fontSize: TextUnit, onClick: () -> Unit) {
     Box(
         modifier
             .clip(CircleShape)
             .background(GoldSilverBrush)
             .background(GoldGloss)
             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-            .graphicsLayer {
-                scaleX = 1f - 0.05f * press
-                scaleY = 1f - 0.09f * press
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        holding = true
-                        tryAwaitRelease()
-                        holding = false
-                    },
-                )
-            },
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = GoldInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
-        // the light fill, with the same words on top of it
-        Box(
-            Modifier
-                .matchParentSize()
-                .drawWithContent { clipRect(right = size.width * fill.value) { this@drawWithContent.drawContent() } }
-                .background(GoldFill),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(label, color = GoldInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
-        }
+        Text("Tap to Focus", color = GoldInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
     }
 }
 

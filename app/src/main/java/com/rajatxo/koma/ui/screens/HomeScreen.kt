@@ -89,7 +89,7 @@ fun HomeScreen() {
         val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
         if (activeTab == KomaTab.Timer && !watchFull) {
             Text(
-                text = "Timer",
+                text = "Focus",
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
                 fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
