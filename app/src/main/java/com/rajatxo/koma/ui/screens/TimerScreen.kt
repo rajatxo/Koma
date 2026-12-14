@@ -66,7 +66,11 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -325,7 +329,12 @@ fun TimerScreen() {
                 hand(c, d, hourAngle, 0.52f, HourShape)
                 hand(c, d, -shown / 10f, 0.73f, MinuteShape)
                 rotate(if (running) -shown * 6f else 0f, c) {
-                    drawLine(Color(0xFF7D9BE8), c + Offset(0f, d * 0.18f), c - Offset(0f, d * 0.72f), d * 0.008f, StrokeCap.Round)
+                    val base = c + Offset(0f, d * 0.18f)
+                    val tip = c - Offset(0f, d * 0.72f)
+                    drawLine(
+                        brush = Brush.linearGradient(listOf(Color(0xFF141618), FocusGold), start = base, end = tip),
+                        start = base, end = tip, strokeWidth = d * 0.008f, cap = StrokeCap.Round,
+                    )
                 }
                 drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
                 drawCircle(Ink, d * 0.018f, c)
@@ -470,6 +479,18 @@ fun TimerScreen() {
         }
 
         if (full) {
+            // the break card closes on a tap anywhere, not on a cross: this sits under the card,
+            // so its own buttons still get the tap
+            if (breakOpen) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { breakOpen = false },
+                )
+            }
             // a soft shade behind the words, so they read over the chains
             Box(
                 Modifier
@@ -1436,7 +1457,7 @@ private fun FocusQuote(line: String, size: Dp) {
     }
 }
 
-private class FocusText(val stat: String, val line: String)
+private class FocusText(val stat: AnnotatedString, val line: String)
 
 private fun humanTime(seconds: Float): String {
     val s = ceil(seconds.coerceAtLeast(0f)).toInt()
@@ -1508,12 +1529,22 @@ private fun focusText(
     val span = if (endless) 3600f else total
     val toGold = span * PureGoldAt - elapsed
     val left = total - elapsed
-    val stat = when {
-        done -> "100% focused · pure gold"
-        endless && toGold > 0f -> "${humanTime(elapsed)} focused · ${humanTime(toGold)} to pure gold"
-        endless -> "${humanTime(elapsed)} focused · pure gold"
-        toGold > 0f -> "$pct% focused · ${humanTime(toGold)} to pure gold"
-        else -> "$pct% focused · ${humanTime(left)} left"
+    val stat = buildAnnotatedString {
+        fun num(t: String) = withStyle(SpanStyle(color = FocusGold)) { append(t) }
+        fun word(t: String) = withStyle(SpanStyle(color = KomaColors.Cream)) { append(t) }
+        when {
+            done -> { num("100%"); word(" focused · pure gold") }
+            else -> {
+                num(if (endless) humanTime(elapsed) else "$pct%")
+                word(" focused · ")
+                when {
+                    endless && toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
+                    endless -> word("pure gold")
+                    toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
+                    else -> { num(humanTime(left)); word(" left") }
+                }
+            }
+        }
     }
     val lines = when {
         done -> DoneLines
@@ -1544,8 +1575,8 @@ private val BreakLabels: Map<Int, String> = (5..60 step 5).associateWith { if (i
 
 private const val MusicAsset = "music/celestia.mp3"
 private const val MusicVolume = 0.7f
-private const val MusicFadeMillis = 700L
-private const val MusicFadeSteps = 28
+private const val MusicFadeMillis = 1200L
+private const val MusicFadeSteps = 60
 
 /** One looping background track out of the APK. Null when the asset is missing or unreadable. */
 private fun openMusic(context: Context): MediaPlayer? = runCatching {
@@ -1692,7 +1723,12 @@ private fun BreakDock(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .requiredSize(width, openH)
-                        .graphicsLayer { alpha = ((g - 0.4f) / 0.6f).coerceIn(0f, 1f) },
+                        .graphicsLayer { alpha = ((g - 0.4f) / 0.6f).coerceIn(0f, 1f) }
+                        // the card swallows its own taps, so only the screen around it closes it
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {},
                 ) {
                     Column(Modifier.fillMaxSize().padding(bottom = pad)) {
                         RulerStrip(
@@ -1729,26 +1765,6 @@ private fun BreakDock(
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                             )
-                        }
-                    }
-                    // a small cross to close the card without starting a break
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = pad, end = capsuleH * 0.3f)
-                            .size(capsuleH * 0.46f)
-                            .clip(CircleShape)
-                            .background(BreakInk.copy(alpha = 0.14f))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onToggle() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Canvas(Modifier.size(capsuleH * 0.2f)) {
-                            val a = size.width
-                            drawLine(BreakInk, Offset(0f, 0f), Offset(a, a), a * 0.16f, StrokeCap.Round)
-                            drawLine(BreakInk, Offset(a, 0f), Offset(0f, a), a * 0.16f, StrokeCap.Round)
                         }
                     }
                 }
