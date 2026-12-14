@@ -64,6 +64,11 @@ android {
         compose = true
     }
 
+    // The track in assets/music plays through AssetFileDescriptor, so it must stay uncompressed.
+    androidResources {
+        noCompress += "mp3"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

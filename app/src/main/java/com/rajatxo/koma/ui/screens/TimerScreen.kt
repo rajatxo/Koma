@@ -78,6 +78,7 @@ import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import android.graphics.BitmapFactory
+import android.media.MediaPlayer
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -206,6 +207,23 @@ fun TimerScreen() {
 
     var full by rememberSaveable { mutableStateOf(false) }
     var musicOn by rememberSaveable { mutableStateOf(false) }   // music switch on the full screen
+    val hasMusic = remember { runCatching { context.assets.open(MusicAsset).close() }.isSuccess }
+    val music = remember { mutableStateOf<MediaPlayer?>(null) }   // built on the first tap, not on open
+    // the track plays only while the full screen is open, and stops with it
+    LaunchedEffect(full, musicOn) {
+        if (full && musicOn) {
+            val player = music.value ?: openMusic(context)?.also { music.value = it }
+            runCatching { player?.start() }
+        } else {
+            runCatching { music.value?.takeIf { it.isPlaying }?.pause() }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { music.value?.release() }
+            music.value = null
+        }
+    }
     val progress = animateFloatAsState(
         targetValue = if (full) 1f else 0f,
         animationSpec = tween(FullScreenMillis, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
@@ -491,24 +509,37 @@ fun TimerScreen() {
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
-                    // music on / off, top right
-                    SvgIcon(
-                        data = if (musicOn) MusicOnPath else MusicOffPath,
-                        viewBox = 20f,
-                        box = screenW * 0.075f,
-                        color = if (musicOn) Color(0xFF3781FC) else Color.White.copy(alpha = 0.45f),
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = screenW * 0.05f)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { musicOn = !musicOn },
-                    )
+                    // music on / off, top right (only once a track is in assets/music)
+                    if (hasMusic) {
+                        SvgIcon(
+                            data = MusicNotePath,
+                            viewBox = 24f,
+                            box = screenW * 0.075f,
+                            color = if (musicOn) FocusAccent else Color.White.copy(alpha = 0.45f),
+                            stroke = screenW * 0.006f,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = screenW * 0.05f)
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { musicOn = !musicOn },
+                        )
+                    }
                 }
                 Spacer(Modifier.height(screenW * 0.04f))
                 FocusQuote(focus.line, screenW)
+                if (musicOn) {
+                    Spacer(Modifier.height(screenW * 0.02f))
+                    Text(
+                        text = "Celestia · Ghostrifter Official · CC BY-ND 3.0",
+                        color = Color(0xFF7A7A7A),
+                        fontFamily = CalSansFamily,
+                        fontSize = (screenW.value * 0.024f).sp,
+                        maxLines = 1,
+                    )
+                }
             }
 
             // where the nav bar sits: Take a break, and Done when the time is up
@@ -526,7 +557,7 @@ fun TimerScreen() {
                 Text(
                     text = focus.stat,
                     modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
-                    color = Color(0xFF3781FC),
+                    color = FocusAccent,
                     fontFamily = CalSansFamily,
                     fontSize = (screenW.value * 0.044f).sp,
                     fontWeight = FontWeight.SemiBold,
@@ -647,12 +678,24 @@ private const val TagIcon =
 
 /** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
 @Composable
-private fun SvgIcon(data: String, viewBox: Float, box: Dp, color: Color = Color.White, modifier: Modifier = Modifier) {
+private fun SvgIcon(
+    data: String,
+    viewBox: Float,
+    box: Dp,
+    color: Color = Color.White,
+    stroke: Dp? = null,          // null = filled icon, set = line icon of that width
+    modifier: Modifier = Modifier,
+) {
     val path = remember(data) { PathParser().parsePathString(data).toPath() }
     Canvas(modifier.size(box)) {
         val k = size.minDimension / viewBox
         withTransform({ scale(scaleX = k, scaleY = k, pivot = Offset.Zero) }) {
-            drawPath(path, color)
+            // the scale magnifies the stroke too, so divide it back out
+            drawPath(
+                path = path,
+                color = color,
+                style = stroke?.let { Stroke(it.toPx() / k, cap = StrokeCap.Round, join = StrokeJoin.Round) } ?: Fill,
+            )
         }
     }
 }
@@ -1503,6 +1546,8 @@ private fun focusText(
 
 // ───────────────────────── take a break ─────────────────────────
 
+private val FocusAccent = Color(0xFFB8A6FF)           // the periwinkle stop of the hold-to-commit mesh
+
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
 private val BreakGreyBottom = Color(0xFF6E7278)
 private val BreakInk = Color(0xFF141618)             // graphite ink, to match the grey capsule
@@ -1511,13 +1556,25 @@ private val BreakInk = Color(0xFF141618)             // graphite ink, to match t
 private val BreakStops: List<Int> = (1..60).toList()
 private val BreakLabels: Map<Int, String> = (5..60 step 5).associateWith { if (it == 60) "1h" else "${it}m" }
 
-private const val MusicOnPath =
-    "M10.147 2.022A.5.5 0 0 0 9.5 2.5v9.905a3.25 3.25 0 1 0 .995 2.165l.005-.07V7.177" +
-        "l5.853 1.8A.5.5 0 0 0 17 8.5V5.977a2.5 2.5 0 0 0-1.765-2.39z"
-private const val MusicOffPath =
-    "M2.854 2.146a.5.5 0 1 0-.708.708L9.5 10.207v2.198a3.25 3.25 0 1 0 .995 2.165l.005-.07" +
-        "v-3.293l6.646 6.647a.5.5 0 0 0 .708-.708zM10.5 7.177v1.202l-1-1V2.5a.5.5 0 0 1" +
-        ".647-.478l5.088 1.566A2.5 2.5 0 0 1 17 5.978V8.5a.5.5 0 0 1-.647.478z"
+private const val MusicAsset = "music/celestia.mp3"
+
+/** One looping background track out of the APK. Null when the asset is missing or unreadable. */
+private fun openMusic(context: Context): MediaPlayer? = runCatching {
+    context.assets.openFd(MusicAsset).use { fd ->
+        MediaPlayer().apply {
+            setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+            isLooping = true
+            setVolume(0.7f, 0.7f)
+            prepare()
+        }
+    }
+}.getOrNull()
+
+/** One music note on a 24 grid, drawn as a line. Off is the same note in grey. */
+private const val MusicNotePath =
+    "M9 18V5l12-2v13" +
+        "M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" +
+        "M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
 
 private const val DoneBadgePath =
     "M6.347 3.752a2.75 2.75 0 0 1 3.818-1.582l1.283.632a1.25 1.25 0 0 0 1.104 0l1.283-.632" +
