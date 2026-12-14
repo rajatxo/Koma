@@ -3,6 +3,7 @@ package com.rajatxo.koma.ui.screens
 import android.graphics.Bitmap
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -32,12 +33,12 @@ private class Spec(
     val hook: Boolean = false, val bezier: Boolean = false,
 )
 
-private class Layer(val image: ImageBitmap, val left: Float, val top: Float, val width: Float, val height: Float)
+private class Layer(val image: ImageBitmap, val gold: ImageBitmap?, val left: Float, val top: Float, val width: Float, val height: Float)
 
 class ChainScene internal constructor(
     internal val far: Any, internal val back: Any, internal val hook: Any,
     internal val shadow: Any, internal val front: Any,
-    internal val cross: Any, internal val corner: Any, internal val deep: Any,
+    internal val top: Any, internal val bottom: Any, internal val farRight: Any,
 )
 
 private val builder = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -96,14 +97,13 @@ fun DrawScope.watchMotion(t: Float, c: Offset, content: DrawScope.() -> Unit) {
     }, content)
 }
 
-private fun DrawScope.layer(item: Any, c: Offset, k: Float, alpha: Float = 1f) {
+private fun DrawScope.layer(item: Any, c: Offset, k: Float, alpha: Float = 1f, gold: Float = 0f) {
     val l = item as Layer
-    drawImage(
-        image = l.image,
-        dstOffset = IntOffset((c.x + (l.left - 540f) * k).roundToInt(), (c.y + (l.top - 796f) * k).roundToInt()),
-        dstSize = IntSize((l.width * k).roundToInt(), (l.height * k).roundToInt()),
-        alpha = alpha,
-        filterQuality = FilterQuality.Medium,
+    goldReveal(
+        l.image, l.gold, gold,
+        IntOffset((c.x + (l.left - 540f) * k).roundToInt(), (c.y + (l.top - 796f) * k).roundToInt()),
+        IntSize((l.width * k).roundToInt(), (l.height * k).roundToInt()),
+        alpha,
     )
 }
 
@@ -119,7 +119,7 @@ fun DrawScope.fullMotion(c: Offset, m: Float, content: DrawScope.() -> Unit) {
 }
 
 /** Draw before the watch. */
-fun DrawScope.chainsBehind(scene: ChainScene?, t: Float, c: Offset, r: Float, m: Float) {
+fun DrawScope.chainsBehind(scene: ChainScene?, t: Float, c: Offset, r: Float, m: Float, gold: Float) {
     scene ?: return
     val k = r / 388f
     val u = remaining(t)
@@ -128,38 +128,38 @@ fun DrawScope.chainsBehind(scene: ChainScene?, t: Float, c: Offset, r: Float, m:
         translate(-90f * u * k, (60f * u + 9f * sway(t, 0.45f, 1f)) * k + shift * 0.4f)
         scale(1f + 0.28f * u, 1f + 0.28f * u, c)
         rotate(-4f * u + 0.5f * sway(t, 0.55f), c)
-    }) { layer(scene.far, c, k) }
+    }) {
+        layer(scene.far, c, k, gold = gold)
+        if (m < 1f) layer(scene.farRight, c, k, 1f - m, gold)
+    }
     val full = Offset(c.x, size.height * 0.5f)
     if (m > 0f) {
-        withTransform({ translate(0f, 60f * (1f - m) * k + 7f * sway(t, 0.4f) * k) }) { layer(scene.deep, full, k, m) }
-        withTransform({
-            translate((110f * (1f - m) + 9f * sway(t, 0.45f, 2f)) * k, (80f * (1f - m) + 6f * sway(t, 0.45f, 2f)) * k)
-        }) { layer(scene.cross, full, k, m) }
+        withTransform({ translate(9f * sway(t, 0.4f) * k, (-70f * (1f - m) + 6f * sway(t, 0.4f, 1f)) * k) }) {
+            layer(scene.top, full, k, m, gold)
+        }
+        withTransform({ translate(-9f * sway(t, 0.45f, 2f) * k, (90f * (1f - m) - 6f * sway(t, 0.45f)) * k) }) {
+            layer(scene.bottom, full, k, m, gold)
+        }
     }
     fullMotion(c, m) {
         withTransform({
             translate(16f * sway(t, 0.5f) * k, -8f * sway(t, 0.5f) * k)
             scale(1f + 0.42f * u, 1f + 0.42f * u, c)
             rotate(10f * u, c)
-        }) { layer(scene.back, c, k) }
+        }) { layer(scene.back, c, k, gold = gold) }
     }
 }
 
 /** Draw after the watch. */
-fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float, m: Float) {
+fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float, m: Float, gold: Float) {
     scene ?: return
     val k = r / 388f
     val u = remaining(t)
     val shift = fullShift(c, m)   // read here: a transform block cannot ask the DrawScope
     val hookPoint = Offset(c.x - 94f * k, c.y - 523f * k)
-    if (m > 0f) {
-        withTransform({
-            translate((90f * (1f - m) - 8f * sway(t, 0.6f)) * k, (-90f * (1f - m) + 6f * sway(t, 0.6f)) * k)
-        }) { layer(scene.corner, Offset(c.x, size.height * 0.5f), k, m) }
-    }
     fullMotion(c, m) {
         watchMotion(t, c) {
-            withTransform({ rotate(1.1f * sway(t, 0.7f), hookPoint) }) { layer(scene.hook, c, k) }
+            withTransform({ rotate(1.1f * sway(t, 0.7f), hookPoint) }) { layer(scene.hook, c, k, gold = gold) }
         }
     }
     withTransform({ translate(0f, shift * 1.15f) }) {
@@ -169,7 +169,7 @@ fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float, m: 
             rotate(-9f * u, c)
         }) {
             withTransform({ translate(-14f * k, 30f * k) }) { layer(scene.shadow, c, k, FrontShadow) }
-            layer(scene.front, c, k)
+            layer(scene.front, c, k, gold = gold)
         }
     }
     // the black floor is fixed in TimerScreen now
@@ -183,7 +183,6 @@ private fun buildScene(k: Float): ChainScene {
     val far = render(
         listOf(
             Spec(listOf(p(-160, 1090), p(10, 1300), p(150, 1440), p(300, 1470), p(430, 1370), p(520, 1170), p(560, 980)), 1.15f, 1.15f, 0.55f),
-            Spec(listOf(p(1240, 830), p(1110, 1080), p(960, 1270), p(820, 1320), p(690, 1210), p(600, 1020), p(550, 880)), 1.15f, 1.15f, 0.55f),
             Spec(listOf(p(-150, 330), p(60, 500), p(190, 640), p(320, 720), p(500, 760)), 0.95f, 0.95f, 0.45f),
         ),
         k * 0.6f,
@@ -205,27 +204,24 @@ private fun buildScene(k: Float): ChainScene {
         listOf(Spec(listOf(p(-150, 1062), p(330, 992), p(560, 1262), p(1240, 1535)), 0.95f, 4.3f, 0.86f, bezier = true)),
         k * 1.25f,
     )
-    // extra chains that only show in full screen
-    val cross = render(
-        listOf(Spec(listOf(p(1300, 2090), p(900, 1790), p(520, 1490), p(180, 1240), p(-60, 1040), p(-260, 890)), 1.35f, 1.1f, 0.66f)),
-        k * 1.1f,
+    // two soft chains that only show in full screen: one above the watch, one below
+    val top = render(
+        listOf(Spec(listOf(p(-130, 250), p(0, 155), p(250, -60), p(420, -160), p(600, -170), p(720, -232), p(810, -315), p(885, -382), p(1000, -392), p(1200, -392)), 1.25f, 1.15f, 0.72f)),
+        k * 0.9f,
     )
-    val corner = render(
-        listOf(Spec(listOf(p(620, -520), p(800, -250), p(960, -80), p(1220, 10)), 1.15f, 1.35f, 0.72f, bezier = true)),
-        k * 1.25f,
+    val bottom = render(
+        listOf(Spec(listOf(p(-130, 1730), p(0, 1620), p(130, 1535), p(300, 1505), p(550, 1545), p(700, 1490), p(850, 1370), p(950, 1230), p(1080, 1090), p(1210, 990)), 1.25f, 1.4f, 0.74f)),
+        k * 0.9f,
     )
-    val deep = render(
-        listOf(
-            Spec(listOf(p(-200, 1900), p(150, 1750), p(420, 1960), p(800, 2250), p(1300, 2200)), 1.3f, 1.7f, 0.5f),
-            Spec(listOf(p(-200, 2400), p(300, 2180), p(700, 2130), p(1300, 2420)), 1f, 1f, 0.45f),
-        ),
+    val farRight = render(
+        listOf(Spec(listOf(p(1240, 830), p(1110, 1080), p(960, 1270), p(820, 1320), p(690, 1210), p(600, 1020), p(550, 880)), 1.15f, 1.15f, 0.55f)),
         k * 0.6f,
     )
     return ChainScene(
         far = finish(far, k, blurRadius = 12f),
-        cross = finish(cross, k),
-        corner = finish(corner, k),
-        deep = finish(deep, k, blurRadius = 12f),
+        top = finish(top, k, blurRadius = 7f),
+        bottom = finish(bottom, k, blurRadius = 7f),
+        farRight = finish(farRight, k, blurRadius = 12f),
         back = finish(back, k),
         hook = finish(hook, k, underTitle = true),
         shadow = finish(front, k, blurRadius = 24f, shadow = true),
@@ -465,5 +461,167 @@ private fun finish(
         }
     }
     val image = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-    return Layer(image, sheet.left, sheet.top, widthUnits, heightUnits)
+    val gold = if (shadow) null else Bitmap.createBitmap(
+        IntArray(pixels.size) { toGold(pixels[it]) }, w, h, Bitmap.Config.ARGB_8888,
+    ).asImageBitmap()
+    return Layer(image, gold, sheet.left, sheet.top, widthUnits, heightUnits)
+}
+
+// ---------- the silver wearing off to show gold ----------
+
+/** Share of the metal that is gold, for a session that is [progress] (0..1) complete. */
+fun goldAmount(progress: Float): Float {
+    val at = floatArrayOf(0f, 0.095f, 0.10f, 0.25f, 0.40f, 0.60f, 0.75f, 0.90f)
+    val gold = floatArrayOf(0f, 0f, 0.05f, 0.18f, 0.34f, 0.58f, 0.78f, 1f)
+    for (i in 1 until at.size) {
+        if (progress <= at[i]) return gold[i - 1] + (gold[i] - gold[i - 1]) * (progress - at[i - 1]) / (at[i] - at[i - 1])
+    }
+    return 1f
+}
+
+private fun toGold(px: Int): Int {
+    val lum = (0.3f * (px shr 16 and 255) + 0.59f * (px shr 8 and 255) + 0.11f * (px and 255)) / 255f
+    val v = (lum * 1.6f + 0.03f).coerceIn(0f, 1f)
+    fun channel(x: Float) = (x.coerceIn(0f, 1f) * 255).toInt()
+    return android.graphics.Color.argb(
+        px ushr 24,
+        channel(v * 1.25f), channel(v * 0.93f + 0.04f * v * v * v), channel(v * 0.40f + 0.36f * v * v * v * v),
+    )
+}
+
+/** A gold copy of any silver picture, used for the watch case. */
+fun goldCopy(source: Bitmap): ImageBitmap {
+    val w = source.width
+    val h = source.height
+    val pixels = IntArray(w * h)
+    source.getPixels(pixels, 0, w, 0, 0, w, h)
+    for (i in pixels.indices) pixels[i] = toGold(pixels[i])
+    return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/**
+ * Blotchy noise kept in the alpha channel. The values are spread evenly, so a
+ * threshold of 0.3 uncovers exactly 30% of the surface.
+ */
+private val wearMask: ImageBitmap by lazy {
+    val size = 256
+    val random = java.util.Random(12)
+    val noise = FloatArray(size * size)
+    for ((cell, weight) in listOf(28 to 0.55f, 11 to 0.3f, 4 to 0.15f)) {
+        val side = size / cell + 2
+        val grid = FloatArray(side * side) { random.nextFloat() }
+        for (y in 0 until size) for (x in 0 until size) {
+            val gx = x / cell
+            val gy = y / cell
+            val fx = (x % cell) / cell.toFloat()
+            val fy = (y % cell) / cell.toFloat()
+            val top = grid[gy * side + gx] * (1 - fx) + grid[gy * side + gx + 1] * fx
+            val low = grid[(gy + 1) * side + gx] * (1 - fx) + grid[(gy + 1) * side + gx + 1] * fx
+            noise[y * size + x] += weight * (top * (1 - fy) + low * fy)
+        }
+    }
+    val order = noise.indices.sortedBy { noise[it] }
+    val pixels = IntArray(size * size)
+    order.forEachIndexed { rank, i -> pixels[i] = (rank * 255 / (order.size - 1)) shl 24 }
+    Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** Draws [silver], with patches of [gold] showing through; [amount] runs from 0 to 1. */
+fun DrawScope.goldReveal(
+    silver: ImageBitmap, gold: ImageBitmap?, amount: Float,
+    dstOffset: IntOffset, dstSize: IntSize, alpha: Float = 1f,
+) {
+    fun draw(image: ImageBitmap) = drawImage(
+        image = image, dstOffset = dstOffset, dstSize = dstSize,
+        alpha = alpha, filterQuality = FilterQuality.Medium,
+    )
+    if (gold == null || amount <= 0f) {
+        draw(silver)
+        return
+    }
+    if (amount >= 1f) {
+        draw(gold)
+        return
+    }
+    draw(silver)
+    val bounds = Rect(
+        dstOffset.x.toFloat(), dstOffset.y.toFloat(),
+        (dstOffset.x + dstSize.width).toFloat(), (dstOffset.y + dstSize.height).toFloat(),
+    )
+    val edge = 8f   // how crisp the border of each patch is
+    val threshold = amount * (1f + 1f / edge) * 255f
+    val cut = ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, -edge, edge * threshold,
+            ),
+        ),
+    )
+    drawContext.canvas.saveLayer(bounds, Paint())
+    draw(gold)
+    drawImage(
+        image = wearMask, dstOffset = dstOffset, dstSize = dstSize,
+        colorFilter = cut, blendMode = BlendMode.DstIn,
+    )
+    drawContext.canvas.restore()
+}
+
+private fun hash(a: Int, b: Int): Float {
+    var n = a * 374761393 + b * 668265263
+    n = (n xor (n ushr 13)) * 1274126177
+    return ((n xor (n ushr 16)) and 4095) / 4095f
+}
+
+/** Places on the metal that dust can fall from, on the 1080 design board. */
+private val dustSources: List<Offset> = buildList {
+    // round the case of the watch
+    for (i in 0 until 60) {
+        val a = i * 6f * PI.toFloat() / 180f
+        add(Offset(540f + 372f * cos(a), 796f + 372f * sin(a)))
+    }
+    // along the chains
+    fun line(vararg v: Int) {
+        for (i in 0 until v.size / 2 - 1) for (j in 0 until 7) {
+            val f = j / 7f
+            add(Offset(v[i * 2] + (v[i * 2 + 2] - v[i * 2]) * f, v[i * 2 + 1] + (v[i * 2 + 3] - v[i * 2 + 1]) * f))
+        }
+    }
+    line(0, 1130, 250, 1130, 520, 1200, 800, 1300, 1060, 1440)   // front
+    line(0, 865, 360, 690, 780, 470, 1020, 225)                  // behind the watch
+    line(0, 155, 420, -160, 720, -232, 885, -382)                // top
+    line(0, 1620, 300, 1505, 700, 1490, 950, 1230)               // bottom
+}
+
+/** Flakes of old silver (and a few gold glints) drifting off while the gold appears. */
+fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float) {
+    if (m <= 0f || progress < 0.095f || progress > 0.93f) return
+    val k = r / 388f
+    val centre = Offset(size.width / 2f, size.height * 0.5f)
+    // a small burst each time a new stage starts
+    var burst = 0f
+    for (stage in floatArrayOf(0.10f, 0.25f, 0.40f, 0.60f, 0.75f, 0.90f)) {
+        val d = (progress - stage) / 0.02f
+        burst = max(burst, exp(-d * d))
+    }
+    val count = (28 + 50 * progress + 90 * burst).toInt()
+    for (i in 0 until count) {
+        val life = 2.2f + 1.6f * hash(i, 1)
+        val clock = t + life * hash(i, 2)
+        val round = (clock / life).toInt()
+        val p = (clock / life) - round
+        val source = dustSources[(hash(i, round) * (dustSources.size - 1)).toInt()]
+        val x = centre.x + (source.x - 540f + (hash(round, i + 7) - 0.5f) * 36f + 46f * p + 10f * sin(p * 9f + i)) * k
+        val y = centre.y + (source.y - 796f + 16f * p + 120f * p * p) * k
+        val fade = sin(PI.toFloat() * p) * m
+        val radius = (1.6f + 3.2f * hash(i, 3)) * (1f - 0.55f * p) * k
+        val glint = hash(i, 4) > 0.55f
+        drawCircle(
+            color = if (glint) Color(0xFFFFD27A) else Color(0xFFB4BAC0),
+            radius = radius, center = Offset(x, y), alpha = fade * 0.85f,
+        )
+        if (glint) drawCircle(Color(0xFFFFC24D), radius * 2.6f, Offset(x, y), alpha = fade * 0.16f)
+    }
 }

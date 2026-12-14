@@ -1,5 +1,12 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -63,8 +70,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.vector.PathParser
-import com.rajatxo.koma.ui.components.HoldButton
-import com.rajatxo.koma.ui.components.HoldColors
 import com.rajatxo.koma.ui.foundation.telegramNavMetrics
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
@@ -181,7 +186,25 @@ fun TimerScreen() {
         timerIsFullScreen = full
         onDispose { timerIsFullScreen = false }
     }
-    BackHandler(enabled = full) { full = false }
+    BackHandler(enabled = full) { full = false; startedAt = 0L; done = false }
+
+    // How far the session has got decides how much of the metal has turned to gold.
+    val goldSpan = if (minutes < 0) 3600f else total   // ∞ turns fully gold over the first hour
+    val progressNow = when {
+        done -> 1f
+        running && goldSpan > 0f -> (elapsed / goldSpan).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val session = animateFloatAsState(progressNow, tween<Float>(if (running) 120 else 900), label = "session")
+    val watchGold by produceState<ImageBitmap?>(null, watch) {
+        value = withContext(Dispatchers.Default) { goldCopy(watch.asAndroidBitmap()) }
+    }
+    // the cross ends the focus and goes back to the timer page
+    val leave = {
+        full = false
+        startedAt = 0L
+        done = false
+    }
 
     val startOrStop = {
         if (startedAt > 0L) {
@@ -215,10 +238,11 @@ fun TimerScreen() {
         Canvas(Modifier.fillMaxSize()) {
             val t = chainTime.floatValue
             val m = progress.value
-            chainsBehind(chains, t, c, r, m)
+            val gold = goldAmount(session.value)
+            chainsBehind(chains, t, c, r, m, gold)
             fullMotion(c, m) { watchMotion(t, c) {
-                drawImage(
-                    image = watch,
+                goldReveal(
+                    watch, watchGold, gold,
                     dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
                     dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
                 )
@@ -242,7 +266,8 @@ fun TimerScreen() {
                 crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
                 crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             } }
-            chainsFront(chains, t, c, r, m)
+            chainsFront(chains, t, c, r, m, gold)
+            goldDust(t, session.value, r, m)
         }
 
         // Fixed black fade at the bottom: by the red-line height (55% down) the
@@ -327,16 +352,12 @@ fun TimerScreen() {
                 Spacer(Modifier.height(gapStart))
                 // Same hold-to-commit as onboarding: press and hold, it fills left to right,
                 // the phone buzzes the whole way and only then does it fire.
-                HoldButton(
+                FocusHoldButton(
                     modifier = Modifier.width(contentW).height(startH),
                     fontSize = (startH.value * 0.38f).sp,
-                    idleLabel = if (running) "Hold to stop" else "Hold to focus",
-                    holdLabel = "Keep holding…",
-                    doneLabel = if (running) "Stopped" else "Let's focus",
-                    colors = HoldColors.Focus,
                     onComplete = {
                         expanded = false
-                        startOrStop()
+                        if (startedAt == 0L) startOrStop()
                     },
                 )
             }
@@ -352,7 +373,7 @@ fun TimerScreen() {
                     .size(maxWidth * 0.11f)
                     .graphicsLayer { alpha = progress.value }
                     .clip(CircleShape)
-                    .clickable { full = false },
+                    .clickable { leave() },
             ) {
                 drawCircle(Color.White.copy(alpha = 0.10f))
                 val a = size.width * 0.36f
@@ -360,6 +381,65 @@ fun TimerScreen() {
                 drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
                 drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
             }
+        }
+    }
+}
+
+private const val HoldMillis = 1400
+
+/** Press and hold: it fills left to right and fires once. Letting go early rewinds it. */
+@Composable
+private fun FocusHoldButton(modifier: Modifier, fontSize: TextUnit, onComplete: () -> Unit) {
+    val fill = remember { Animatable(0f) }
+    var holding by remember { mutableStateOf(false) }
+    val complete by rememberUpdatedState(onComplete)
+    val haptic = LocalHapticFeedback.current
+
+    LaunchedEffect(holding) {
+        if (!holding) {
+            fill.animateTo(0f, tween(220))
+            return@LaunchedEffect
+        }
+        val buzz = launch {
+            while (true) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                delay(90)
+            }
+        }
+        fill.animateTo(1f, tween(((1f - fill.value) * HoldMillis).toInt(), easing = LinearEasing))
+        buzz.cancel()
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        complete()
+        holding = false
+    }
+
+    val label = if (holding) "Keep holding…" else "Hold to Focus"
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(PremiumTop, PremiumMid, Color(0xFF242424))))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        holding = true
+                        tryAwaitRelease()
+                        holding = false
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
+        // the white fill, with the same words in black on top of it
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawWithContent { clipRect(right = size.width * fill.value) { this@drawWithContent.drawContent() } }
+                .background(Color.White),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, color = Color.Black, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
         }
     }
 }
