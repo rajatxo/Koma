@@ -134,6 +134,7 @@ var timerIsFullScreen by mutableStateOf(false)
     private set
 
 private const val FullScreenMillis = 1300     // same feel as the page opening
+private const val HeadFadeOutMillis = 160     // the full-screen words leave in a blink, not with the glide
 
 @Composable
 fun TimerScreen() {
@@ -245,10 +246,21 @@ fun TimerScreen() {
     val showControls by remember { derivedStateOf { progress.value < 0.999f } }
     // stays composed while the page fades back out, so the exit is the reverse of the entry
     val fullUi by remember { derivedStateOf { full || progress.value > 0.001f } }
+    // the cross, name, music icon, quote and capsule: fade in with the page, out fast on the cross
+    val headFade = remember { Animatable(0f) }
+    LaunchedEffect(full) {
+        headFade.animateTo(
+            if (full) 1f else 0f,
+            tween(
+                if (full) FullScreenMillis else HeadFadeOutMillis,
+                easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f),
+            ),
+        )
+    }
     // The hold button disappears the moment the hold completes: no label, straight into full screen.
     val startAlpha by animateFloatAsState(if (full) 0f else 1f, tween(140), label = "startAlpha")
-    DisposableEffect(fullUi) {
-        timerIsFullScreen = fullUi
+    DisposableEffect(full) {
+        timerIsFullScreen = full
         onDispose { timerIsFullScreen = false }
     }
     BackHandler(enabled = full) {
@@ -501,7 +513,7 @@ fun TimerScreen() {
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .height(screenH * 0.42f)
-                    .graphicsLayer { alpha = progress.value }
+                    .graphicsLayer { alpha = headFade.value }
                     .background(
                         Brush.verticalGradient(
                             0f to Color(0xD9000000), 0.55f to Color(0x8C000000), 1f to Color.Transparent,
@@ -515,7 +527,7 @@ fun TimerScreen() {
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(top = screenW * 0.04f)
-                    .graphicsLayer { alpha = progress.value },
+                    .graphicsLayer { alpha = headFade.value },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.fillMaxWidth().height(screenW * 0.11f)) {
@@ -574,7 +586,7 @@ fun TimerScreen() {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(bottom = (systemBottom + screenH * 0.012f + (navH - breakH) / 2f).coerceAtLeast(0.dp))
-                    .graphicsLayer { alpha = progress.value },
+                    .graphicsLayer { alpha = headFade.value },
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Text(
