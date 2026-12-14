@@ -209,14 +209,23 @@ fun TimerScreen() {
     var musicOn by rememberSaveable { mutableStateOf(false) }   // music switch on the full screen
     val hasMusic = remember { runCatching { context.assets.open(MusicAsset).close() }.isSuccess }
     val music = remember { mutableStateOf<MediaPlayer?>(null) }   // built on the first tap, not on open
-    // the track plays only while the full screen is open, and stops with it
+    val musicVolume = remember { mutableFloatStateOf(0f) }
+    // the track plays only while the full screen is open: fade up on switch on, fade out and stop on
+    // switch off or when the page closes. Cancelling mid-fade keeps the player running, so a quick
+    // off/on just turns the ramp around.
     LaunchedEffect(full, musicOn) {
-        if (full && musicOn) {
-            val player = music.value ?: openMusic(context)?.also { music.value = it }
-            runCatching { player?.start() }
-        } else {
-            runCatching { music.value?.takeIf { it.isPlaying }?.pause() }
+        val playing = full && musicOn
+        val player = if (playing) music.value ?: openMusic(context)?.also { music.value = it } else music.value
+        if (playing) runCatching { player?.takeIf { !it.isPlaying }?.start() }
+        val from = musicVolume.floatValue
+        val to = if (playing) MusicVolume else 0f
+        repeat(MusicFadeSteps) { step ->
+            val v = from + (to - from) * (step + 1) / MusicFadeSteps
+            musicVolume.floatValue = v
+            runCatching { player?.setVolume(v, v) }
+            delay(MusicFadeMillis / MusicFadeSteps)
         }
+        if (!playing) runCatching { player?.takeIf { it.isPlaying }?.pause() }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -512,11 +521,10 @@ fun TimerScreen() {
                     // music on / off, top right (only once a track is in assets/music)
                     if (hasMusic) {
                         SvgIcon(
-                            data = MusicNotePath,
-                            viewBox = 24f,
+                            data = MusicPath,
+                            viewBox = 20f,
                             box = screenW * 0.075f,
-                            color = if (musicOn) FocusAccent else Color.White.copy(alpha = 0.45f),
-                            stroke = screenW * 0.006f,
+                            color = if (musicOn) FocusGold else Color.White.copy(alpha = 0.45f),
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(end = screenW * 0.05f)
@@ -530,16 +538,6 @@ fun TimerScreen() {
                 }
                 Spacer(Modifier.height(screenW * 0.04f))
                 FocusQuote(focus.line, screenW)
-                if (musicOn) {
-                    Spacer(Modifier.height(screenW * 0.02f))
-                    Text(
-                        text = "Celestia · Ghostrifter Official · CC BY-ND 3.0",
-                        color = Color(0xFF7A7A7A),
-                        fontFamily = CalSansFamily,
-                        fontSize = (screenW.value * 0.024f).sp,
-                        maxLines = 1,
-                    )
-                }
             }
 
             // where the nav bar sits: Take a break, and Done when the time is up
@@ -557,7 +555,7 @@ fun TimerScreen() {
                 Text(
                     text = focus.stat,
                     modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
-                    color = FocusAccent,
+                    color = FocusGold,
                     fontFamily = CalSansFamily,
                     fontSize = (screenW.value * 0.044f).sp,
                     fontWeight = FontWeight.SemiBold,
@@ -678,24 +676,12 @@ private const val TagIcon =
 
 /** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
 @Composable
-private fun SvgIcon(
-    data: String,
-    viewBox: Float,
-    box: Dp,
-    color: Color = Color.White,
-    stroke: Dp? = null,          // null = filled icon, set = line icon of that width
-    modifier: Modifier = Modifier,
-) {
+private fun SvgIcon(data: String, viewBox: Float, box: Dp, color: Color = Color.White, modifier: Modifier = Modifier) {
     val path = remember(data) { PathParser().parsePathString(data).toPath() }
     Canvas(modifier.size(box)) {
         val k = size.minDimension / viewBox
         withTransform({ scale(scaleX = k, scaleY = k, pivot = Offset.Zero) }) {
-            // the scale magnifies the stroke too, so divide it back out
-            drawPath(
-                path = path,
-                color = color,
-                style = stroke?.let { Stroke(it.toPx() / k, cap = StrokeCap.Round, join = StrokeJoin.Round) } ?: Fill,
-            )
+            drawPath(path, color)
         }
     }
 }
@@ -1546,7 +1532,7 @@ private fun focusText(
 
 // ───────────────────────── take a break ─────────────────────────
 
-private val FocusAccent = Color(0xFFB8A6FF)           // the periwinkle stop of the hold-to-commit mesh
+private val FocusGold = Color(0xFFE2B04A)             // the same gold as the dust in the chains scene
 
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
 private val BreakGreyBottom = Color(0xFF6E7278)
@@ -1557,6 +1543,9 @@ private val BreakStops: List<Int> = (1..60).toList()
 private val BreakLabels: Map<Int, String> = (5..60 step 5).associateWith { if (it == 60) "1h" else "${it}m" }
 
 private const val MusicAsset = "music/celestia.mp3"
+private const val MusicVolume = 0.7f
+private const val MusicFadeMillis = 700L
+private const val MusicFadeSteps = 28
 
 /** One looping background track out of the APK. Null when the asset is missing or unreadable. */
 private fun openMusic(context: Context): MediaPlayer? = runCatching {
@@ -1564,17 +1553,16 @@ private fun openMusic(context: Context): MediaPlayer? = runCatching {
         MediaPlayer().apply {
             setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
             isLooping = true
-            setVolume(0.7f, 0.7f)
+            setVolume(0f, 0f)          // the fade-up in the effect sets the real level
             prepare()
         }
     }
 }.getOrNull()
 
-/** One music note on a 24 grid, drawn as a line. Off is the same note in grey. */
-private const val MusicNotePath =
-    "M9 18V5l12-2v13" +
-        "M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" +
-        "M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+/** The filled music note. Off is the same note in grey. */
+private const val MusicPath =
+    "M10.147 2.022A.5.5 0 0 0 9.5 2.5v9.905a3.25 3.25 0 1 0 .995 2.165l.005-.07V7.177" +
+        "l5.853 1.8A.5.5 0 0 0 17 8.5V5.977a2.5 2.5 0 0 0-1.765-2.39z"
 
 private const val DoneBadgePath =
     "M6.347 3.752a2.75 2.75 0 0 1 3.818-1.582l1.283.632a1.25 1.25 0 0 0 1.104 0l1.283-.632" +
