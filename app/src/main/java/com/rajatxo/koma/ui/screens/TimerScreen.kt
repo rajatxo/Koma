@@ -305,6 +305,12 @@ fun TimerScreen() {
 
         TimerBackground()
 
+        // where the break capsule sits, so the dust can be drawn into it
+        val navH = telegramNavMetrics(maxWidth, maxHeight).barHeight
+        val breakH = maxHeight * 0.0655f * 0.9f          // startH * 0.9f, the full-screen capsule
+        val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val breakTop = maxHeight - (systemBottom + maxHeight * 0.012f + (navH - breakH) / 2f + breakH)
+
         val chains by rememberChainScene(r)
         val chainTime = rememberChainTime(chains != null)
 
@@ -345,7 +351,7 @@ fun TimerScreen() {
                 crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             } }
             chainsFront(chains, t, c, r, m, gold)
-            goldDust(t, session.value, r, m)
+            goldDust(t, session.value, r, m, sinkY = breakTop, sinkW = telegramNavMetrics(maxWidth, maxHeight).barWidth / 2f)
             // after 95% the metal is pure gold and a few places catch the light
             goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
         }
@@ -496,11 +502,11 @@ fun TimerScreen() {
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(screenH * 0.36f)
+                    .height(screenH * 0.42f)
                     .graphicsLayer { alpha = progress.value }
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0x99000000), 0.6f to Color(0x55000000), 1f to Color.Transparent,
+                            0f to Color(0xD9000000), 0.55f to Color(0x8C000000), 1f to Color.Transparent,
                         ),
                     ),
             )
@@ -562,9 +568,6 @@ fun TimerScreen() {
             }
 
             // where the nav bar sits: Take a break, and Done when the time is up
-            val navH = telegramNavMetrics(screenW, screenH).barHeight
-            val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val breakH = startH * 0.9f
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -587,6 +590,7 @@ fun TimerScreen() {
                     width = contentW,
                     capsuleH = breakH,
                     openH = screenH * 0.165f,
+                    fill = session.value,
                     done = done,
                     onBreak = onBreak,
                     breakLeft = breakLeft,
@@ -1443,13 +1447,15 @@ private fun FocusQuote(line: String, size: Dp) {
         transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
         label = "focusLine",
     ) { text ->
+        val special = text == MagicQuote || text == MuseumQuote
         Text(
             text = text,
             modifier = Modifier.fillMaxWidth(0.84f),
-            color = Color(0xFFB9B9B9),
+            color = if (special) Color.Unspecified else Color(0xFFB9B9B9),
             fontFamily = CalSansFamily,
             fontSize = (size.value * 0.046f).sp,
             fontWeight = FontWeight.Medium,
+            style = if (special) TextStyle(brush = Brush.linearGradient(listOf(FocusGold, Color(0xFFCBD0D6)))) else TextStyle.Default,
             textAlign = TextAlign.Center,
             minLines = 2,
             maxLines = 3,
@@ -1471,6 +1477,10 @@ private fun humanTime(seconds: Float): String {
     }
 }
 
+/** The owner's own two lines: they are shown in gold-to-silver. */
+private const val MagicQuote = "The magic you are looking for is in the work you are avoiding."
+private const val MuseumQuote = "Museum of failure or gallery of trying..."
+
 private val BreakLines = listOf(
     "Breathe. Stretch. Look far away for a moment.",
     "Rest is part of the work. Your gold is waiting.",
@@ -1485,19 +1495,21 @@ private val StartLines = listOf(
 )
 private val EarlyLines = listOf(
     "You can do it. Every minute you stay, the gold spreads.",
-    "“The sun's rays do not burn until brought to a focus.” Alexander Graham Bell",
+    "“The sun's rays do not burn until brought to a focus.”",
+    MagicQuote,
     "Look at that, the first gold is showing. Keep going.",
     "Deep focus is a muscle, and you are building it right now.",
 )
 private val MidLines = listOf(
     "You are doing great. This is where focus is made.",
-    "“It always seems impossible until it's done.” Nelson Mandela",
+    "“It always seems impossible until it's done.”",
+    MuseumQuote,
     "Most people quit around here. You are not most people.",
     "Stay with it. The hardest part is also the most worth it.",
 )
 private val LateLines = listOf(
     "Just a little more. You are so close now.",
-    "“Fire tests gold, adversity tests brave men.” Seneca",
+    "“Fire tests gold, adversity tests brave men.”",
     "Look how far you have come. Do not stop now.",
     "The hard part is behind you. Keep your eyes on the dial.",
 )
@@ -1631,6 +1643,7 @@ private fun BreakDock(
     width: Dp,
     capsuleH: Dp,
     openH: Dp,
+    fill: Float,
     done: Boolean,
     onBreak: Boolean,
     breakLeft: Int,
@@ -1685,6 +1698,19 @@ private fun BreakDock(
                     }
                 },
         ) {
+            // the gold the session has earned, rising inside the capsule like a progress bar
+            if (!done && fill > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(fill.coerceIn(0f, 1f))
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFFFFC24D), Color(0xFFC08A2E))),
+                        ),
+                )
+            }
+
             // closed: Take a break, Resume with the time left, or Done
             if (g < 0.4f) {
                 Row(
