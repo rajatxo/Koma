@@ -109,7 +109,10 @@ private fun DrawScope.layer(item: Any, c: Offset, k: Float, alpha: Float = 1f, g
     )
 }
 
-private fun DrawScope.fullShift(c: Offset, m: Float): Float = (size.height * 0.5f - c.y) * m
+/** Where the watch sits in full screen, as a fraction of the height: a little above dead centre. */
+const val FullCenterY = 0.46f
+
+private fun DrawScope.fullShift(c: Offset, m: Float): Float = (size.height * FullCenterY - c.y) * m
 
 /** Glides the watch, and whatever is fixed to it, to the middle of the screen. */
 fun DrawScope.fullMotion(c: Offset, m: Float, content: DrawScope.() -> Unit) {
@@ -134,7 +137,7 @@ fun DrawScope.chainsBehind(scene: ChainScene?, t: Float, c: Offset, r: Float, m:
         layer(scene.far, c, k, gold = gold)
         if (m < 1f) layer(scene.farRight, c, k, 1f - m, gold)
     }
-    val full = Offset(c.x, size.height * 0.5f)
+    val full = Offset(c.x, size.height * FullCenterY)
     if (m > 0f) {
         withTransform({ translate(9f * sway(t, 0.4f) * k, (-70f * (1f - m) + 6f * sway(t, 0.4f, 1f)) * k) }) {
             layer(scene.top, full, k, m, gold)
@@ -621,7 +624,7 @@ private const val DustTurnSpan = 0.30f
 fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float) {
     if (m <= 0f || progress < 0.004f || progress > PureGoldAt + 0.005f) return
     val k = r / 388f
-    val centre = Offset(size.width / 2f, size.height * 0.5f)
+    val centre = Offset(size.width / 2f, size.height * (0.5f + (FullCenterY - 0.5f) * m))
     // a small burst each time a new stage starts
     var burst = 0f
     for (stage in floatArrayOf(0.15f, 0.30f, 0.45f, 0.60f, 0.75f, 0.90f)) {

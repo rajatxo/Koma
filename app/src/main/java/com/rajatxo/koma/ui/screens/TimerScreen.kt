@@ -451,7 +451,7 @@ fun TimerScreen() {
                     .graphicsLayer { alpha = progress.value }
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xE6000000), 0.6f to Color(0x80000000), 1f to Color.Transparent,
+                            0f to Color(0x99000000), 0.6f to Color(0x55000000), 1f to Color.Transparent,
                         ),
                     ),
             )
@@ -512,7 +512,7 @@ fun TimerScreen() {
                     modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
                     color = KomaColors.Cream,
                     fontFamily = CalSansFamily,
-                    fontSize = (screenW.value * 0.040f).sp,
+                    fontSize = (screenW.value * 0.044f).sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -1495,16 +1495,29 @@ private val BreakInk = Color(0xFF141618)             // graphite ink, to match t
 private val BreakStops: List<Int> = (1..60).toList()
 private val BreakLabels: Map<Int, String> = (5..60 step 5).associateWith { if (it == 60) "1h" else "${it}m" }
 
+private const val DoneBadgePath =
+    "M6.347 3.752a2.75 2.75 0 0 1 3.818-1.582l1.283.632a1.25 1.25 0 0 0 1.104 0l1.283-.632" +
+        "a2.75 2.75 0 0 1 3.682 1.253l.073.162l.063.167l.46 1.353c.125.368.414.657.782.782" +
+        "l1.353.46a2.75 2.75 0 0 1 1.581 3.818l-.63 1.282a1.25 1.25 0 0 0 0 1.105l.63 1.283" +
+        "a2.75 2.75 0 0 1-1.581 3.818l-1.354.46a1.25 1.25 0 0 0-.78.782l-.46 1.353" +
+        "a2.75 2.75 0 0 1-3.82 1.581l-1.282-.632a1.25 1.25 0 0 0-1.104 0l-1.283.632" +
+        "a2.75 2.75 0 0 1-3.818-1.581l-.46-1.354a1.25 1.25 0 0 0-.782-.78l-1.353-.46" +
+        "a2.75 2.75 0 0 1-1.582-3.819l.632-1.283a1.25 1.25 0 0 0 0-1.105l-.632-1.282" +
+        "a2.75 2.75 0 0 1 1.582-3.818l1.353-.46a1.25 1.25 0 0 0 .782-.782z" +
+        "M16.28 8.97a.75.75 0 0 0-1.06 0l-4.47 4.47l-1.97-1.97a.75.75 0 0 0-1.06 1.06" +
+        "l2.5 2.5a.75.75 0 0 0 1.06 0l5-5a.75.75 0 0 0 0-1.06"
+
 @Composable
 private fun CheckMark(color: Color, box: Dp) {
+    // a 24 x 24 badge with the tick cut out of it (even-odd), so the capsule colour shows through
+    val path = remember {
+        PathParser().parsePathString(DoneBadgePath).toPath().apply { fillType = PathFillType.EvenOdd }
+    }
     Canvas(Modifier.size(box)) {
-        val w = size.width
-        val path = Path().apply {
-            moveTo(w * 0.16f, w * 0.54f)
-            lineTo(w * 0.40f, w * 0.78f)
-            lineTo(w * 0.84f, w * 0.26f)
+        val k = size.minDimension / 24f
+        withTransform({ scale(scaleX = k, scaleY = k, pivot = Offset.Zero) }) {
+            drawPath(path, color)
         }
-        drawPath(path, color, style = Stroke(width = w * 0.13f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
