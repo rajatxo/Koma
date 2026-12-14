@@ -332,14 +332,21 @@ fun TimerScreen() {
                 ),
         )
 
-        // full screen: only a soft shade at the very bottom
+        // full screen: black fading up from the bottom, behind the break capsule
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(maxHeight * 0.22f)
+                .height(maxHeight * 0.30f)
                 .graphicsLayer { alpha = progress.value }
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))),
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.40f to Color(0x66000000),
+                        0.75f to Color(0xE6000000),
+                        1f to Color.Black,
+                    ),
+                ),
         )
 
         // Tag, Timer / Pomodoro (or the presets), the timer and Start — top to bottom, placed from the design.
@@ -485,7 +492,7 @@ fun TimerScreen() {
                     )
                 }
                 Spacer(Modifier.height(screenW * 0.04f))
-                FocusReadout(focus.stat, focus.line, screenW)
+                FocusQuote(focus.line, screenW)
             }
 
             // where the nav bar sits: Take a break, and Done when the time is up
@@ -500,6 +507,16 @@ fun TimerScreen() {
                     .graphicsLayer { alpha = progress.value },
                 contentAlignment = Alignment.BottomCenter,
             ) {
+                Text(
+                    text = focus.stat,
+                    modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
+                    color = KomaColors.Cream,
+                    fontFamily = CalSansFamily,
+                    fontSize = (screenW.value * 0.040f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
                 BreakDock(
                     width = contentW,
                     capsuleH = breakH,
@@ -1352,37 +1369,25 @@ private fun FocusButton(modifier: Modifier, fontSize: TextUnit, onClick: () -> U
 
 // ───────────────────────── full screen ─────────────────────────
 
-/** The words under the session name: how far along, and one line to keep the person going. */
+/** The line under the session name. Always the same block tall, so nothing under it jumps. */
 @Composable
-private fun FocusReadout(stat: String, line: String, size: Dp) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun FocusQuote(line: String, size: Dp) {
+    AnimatedContent(
+        targetState = line,
+        transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
+        label = "focusLine",
+    ) { text ->
         Text(
-            text = stat,
-            color = KomaColors.Cream,
+            text = text,
+            modifier = Modifier.fillMaxWidth(0.84f),
+            color = Color(0xFFB9B9B9),
             fontFamily = CalSansFamily,
-            fontSize = (size.value * 0.040f).sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = (size.value * 0.046f).sp,
+            fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            minLines = 2,
+            maxLines = 3,
         )
-        Spacer(Modifier.height(size * 0.025f))
-        AnimatedContent(
-            targetState = line,
-            transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
-            label = "focusLine",
-        ) { text ->
-            Text(
-                text = text,
-                modifier = Modifier.fillMaxWidth(0.84f),
-                color = Color(0xFFB9B9B9),
-                fontFamily = CalSansFamily,
-                fontSize = (size.value * 0.038f).sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                minLines = 2,
-                maxLines = 3,
-            )
-        }
     }
 }
 
@@ -1482,10 +1487,9 @@ private fun focusText(
 
 // ───────────────────────── take a break ─────────────────────────
 
-private val BreakBlue = Color(0xFF7D9BE8)
-private val BreakBlueTop = Color(0xFFA3BAF2)
-private val BreakBlueBottom = Color(0xFF6A88D6)
-private val BreakInk = Color(0xFF0E1A3D)
+private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
+private val BreakGreyBottom = Color(0xFF6E7278)
+private val BreakInk = Color(0xFF141618)             // graphite ink, to match the grey capsule
 
 /** 1 … 60 minutes, one notch each. */
 private val BreakStops: List<Int> = (1..60).toList()
@@ -1553,7 +1557,7 @@ private fun BreakDock(
                 .clip(shape)
                 .background(
                     if (done) Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom))
-                    else Brush.verticalGradient(listOf(BreakBlueTop, BreakBlue, BreakBlueBottom)),
+                    else Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom)),
                 )
                 .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
                 .clickable(
