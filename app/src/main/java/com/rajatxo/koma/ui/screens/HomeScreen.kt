@@ -86,7 +86,8 @@ fun HomeScreen() {
         }
 
         // Timer has no header, just its page title top-left.
-        if (activeTab == KomaTab.Timer) {
+        val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
+        if (activeTab == KomaTab.Timer && !watchFull) {
             Text(
                 text = "Timer",
                 color = KomaColors.Cream,
@@ -105,7 +106,7 @@ fun HomeScreen() {
         }
 
         // White nav capsule, centred at the bottom, nav inset owned here.
-        Row(
+        if (!watchFull) Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
