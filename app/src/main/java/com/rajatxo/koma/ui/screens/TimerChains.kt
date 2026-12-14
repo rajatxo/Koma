@@ -614,35 +614,40 @@ private const val DustSilverUntil = 0.15f
 private const val DustTurnSpan = 0.30f
 
 /**
- * A few soft glints while the metal turns to gold, like low sun laid on ocean water: each one fades
- * in very slowly in one spot, fades out, then shows up somewhere else. Silver at first, gold later.
- * Only a handful are lit at any moment. They hand over to the shine as the metal turns pure gold.
+ * Flakes drifting off the metal while it turns to gold. They start from the first second: silver for
+ * the first 15% of the session, then each one slowly turns to gold. A small burst when a new stage
+ * starts, and they stop as the shine takes over.
  */
 fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float) {
     if (m <= 0f || progress < 0.004f || progress > PureGoldAt + 0.005f) return
     val k = r / 388f
     val centre = Offset(size.width / 2f, size.height * 0.5f)
+    // a small burst each time a new stage starts
+    var burst = 0f
+    for (stage in floatArrayOf(0.15f, 0.30f, 0.45f, 0.60f, 0.75f, 0.90f)) {
+        val d = (progress - stage) / 0.02f
+        burst = max(burst, exp(-d * d))
+    }
     val ending = ((PureGoldAt + 0.005f - progress) / 0.03f).coerceIn(0f, 1f)
-    val count = (4 + 5 * progress).toInt()           // 4 … 9 slots, never a crowd
+    val count = (28 + 50 * progress + 90 * burst).toInt()
     for (i in 0 until count) {
-        val life = 4.6f + 2.8f * hash(i, 1)           // slow: 4.6 … 7.4 s per glint
+        val life = 2.2f + 1.6f * hash(i, 1)
         val clock = t + life * hash(i, 2)
         val round = (clock / life).toInt()
         val p = (clock / life) - round
         val source = dustSources[(hash(i, round) * (dustSources.size - 1)).toInt()]
-        val x = centre.x + (source.x - 540f + (hash(round, i + 7) - 0.5f) * 30f) * k
-        val y = centre.y + (source.y - 796f + (hash(round, i + 11) - 0.5f) * 20f) * k
-        val s = sin(PI.toFloat() * p)
-        val fade = s * s * s * m * ending             // long soft rise, long soft fall
-        // each glint turns a little earlier or later than the next, so the change is gradual
+        val x = centre.x + (source.x - 540f + (hash(round, i + 7) - 0.5f) * 36f + 46f * p + 10f * sin(p * 9f + i)) * k
+        val y = centre.y + (source.y - 796f + 16f * p + 120f * p * p) * k
+        val fade = sin(PI.toFloat() * p) * m * ending
+        val radius = (1.6f + 3.2f * hash(i, 3)) * (1f - 0.55f * p) * k
+        val glint = hash(i, 4) > 0.55f
+        // each flake turns a little earlier or later than the next, so the change is gradual
         val gold = ((progress - DustSilverUntil - 0.12f * hash(i, 5)) / DustTurnSpan).coerceIn(0f, 1f)
-        glint(
-            at = Offset(x, y),
-            size = (6f + 5f * hash(i, 3)) * k,
-            strength = fade * 0.8f,
-            tint = lerp(DustSilverHalo, DustGoldHalo, gold),
-            core = lerp(DustSilverGlint, DustGoldGlint, gold),
+        drawCircle(
+            color = if (glint) lerp(DustSilverGlint, DustGoldGlint, gold) else lerp(DustSilver, DustGold, gold),
+            radius = radius, center = Offset(x, y), alpha = fade * 0.85f,
         )
+        if (glint) drawCircle(lerp(DustSilverHalo, DustGoldHalo, gold), radius * 2.6f, Offset(x, y), alpha = fade * 0.16f)
     }
 }
 
