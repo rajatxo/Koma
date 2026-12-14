@@ -72,14 +72,17 @@ fun rememberChainScene(watchRadius: Float): State<ChainScene?> =
         if (value == null && watchRadius > 0f) value = request(watchRadius).await()
     }
 
-/** Seconds since the page opened; starts once the chains are ready. */
+/**
+ * Seconds since the page opened; starts once the chains are ready. [startAt] starts the clock
+ * further along, which skips the opening camera move and the sway settling.
+ */
 @Composable
-fun rememberChainTime(ready: Boolean): FloatState {
-    val time = remember { mutableFloatStateOf(0f) }
+fun rememberChainTime(ready: Boolean, startAt: Float = 0f): FloatState {
+    val time = remember { mutableFloatStateOf(startAt) }
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { time.floatValue = (it - start) / 1_000_000_000f }
+        while (true) withFrameNanos { time.floatValue = startAt + (it - start) / 1_000_000_000f }
     }
     return time
 }

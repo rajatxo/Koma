@@ -312,7 +312,9 @@ fun TimerScreen() {
         val breakTop = maxHeight - (systemBottom + maxHeight * 0.012f + (navH - breakH) / 2f + breakH)
 
         val chains by rememberChainScene(r)
-        val chainTime = rememberChainTime(chains != null)
+        // A session restored mid-run skips the opening camera move: re-entering the full screen
+        // should not look like the watch is still settling.
+        val chainTime = rememberChainTime(chains != null, if (startedAt > 0L) 3f else 0f)
 
         Canvas(Modifier.fillMaxSize()) {
             val t = chainTime.floatValue
@@ -1698,17 +1700,31 @@ private fun BreakDock(
                     }
                 },
         ) {
-            // the gold the session has earned, rising inside the capsule like a progress bar
+            // the gold the session has earned, rising inside the capsule. Its surface melts into
+            // the grey instead of drawing a hard line: a feathered band above the level.
             if (!done && fill > 0f) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(fill.coerceIn(0f, 1f))
-                        .background(
-                            Brush.verticalGradient(listOf(Color(0xFFFFC24D), Color(0xFFC08A2E))),
+                Canvas(Modifier.matchParentSize()) {
+                    val level = size.height * (1f - fill.coerceIn(0f, 1f))
+                    val feather = size.height * 0.28f
+                    val top = (level - feather).coerceAtLeast(0f)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color(0x00FFC24D),
+                            1f to Color(0xFFFFC24D),
+                            startY = top, endY = level,
                         ),
-                )
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, level - top),
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Color(0xFFFFC24D), Color(0xFFC08A2E)),
+                            startY = level, endY = size.height,
+                        ),
+                        topLeft = Offset(0f, level),
+                        size = Size(size.width, size.height - level),
+                    )
+                }
             }
 
             // closed: Take a break, Resume with the time left, or Done
