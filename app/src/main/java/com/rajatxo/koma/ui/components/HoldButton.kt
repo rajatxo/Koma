@@ -405,7 +405,7 @@ private val BLOBS = listOf(
  * still busy revealing (frames drop, the fill stretches), which read as the buzz
  * dying halfway through the press.
  */
-private class HoldHaptics(context: Context) {
+internal class HoldHaptics(context: Context) {
     private val vibrator: Vibrator? = if (android.os.Build.VERSION.SDK_INT >= 31) {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
     } else {
