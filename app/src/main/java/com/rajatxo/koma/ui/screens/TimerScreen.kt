@@ -307,12 +307,6 @@ fun TimerScreen() {
 
         TimerBackground()
 
-        // where the break capsule sits, so the dust can be drawn into it
-        val navH = telegramNavMetrics(maxWidth, maxHeight).barHeight
-        val breakH = maxHeight * 0.0655f * 0.9f          // startH * 0.9f, the full-screen capsule
-        val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val breakTop = maxHeight - (systemBottom + maxHeight * 0.012f + (navH - breakH) / 2f + breakH)
-
         val chains by rememberChainScene(r)
         // A session restored mid-run skips the opening camera move: re-entering the full screen
         // should not look like the watch is still settling.
@@ -355,7 +349,7 @@ fun TimerScreen() {
                 crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             } }
             chainsFront(chains, t, c, r, m, gold)
-            goldDust(t, session.value, r, m, sinkY = breakTop, sinkW = telegramNavMetrics(maxWidth, maxHeight).barWidth / 2f)
+            goldDust(t, session.value, r, m)
             // after 95% the metal is pure gold and a few places catch the light
             goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
         }
@@ -572,6 +566,9 @@ fun TimerScreen() {
             }
 
             // where the nav bar sits: Take a break, and Done when the time is up
+            val navH = telegramNavMetrics(screenW, screenH).barHeight
+            val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val breakH = startH * 0.9f
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -594,7 +591,6 @@ fun TimerScreen() {
                     width = contentW,
                     capsuleH = breakH,
                     openH = screenH * 0.165f,
-                    fill = session.value,
                     done = done,
                     onBreak = onBreak,
                     breakLeft = breakLeft,
@@ -1647,7 +1643,6 @@ private fun BreakDock(
     width: Dp,
     capsuleH: Dp,
     openH: Dp,
-    fill: Float,
     done: Boolean,
     onBreak: Boolean,
     breakLeft: Int,
@@ -1702,33 +1697,6 @@ private fun BreakDock(
                     }
                 },
         ) {
-            // the gold the session has earned, rising inside the capsule. Its surface melts into
-            // the grey instead of drawing a hard line: a feathered band above the level.
-            if (!done && fill > 0f) {
-                Canvas(Modifier.matchParentSize()) {
-                    // the bar fills left to right; the gold itself runs top to bottom
-                    val edge = size.width * fill.coerceIn(0f, 1f)
-                    val gold = Brush.verticalGradient(
-                        listOf(Color(0xFFE7B44C), Color(0xFFC79032), Color(0xFFA9761F)),
-                    )
-                    val feather = size.width * 0.14f
-                    val start = (edge - feather).coerceAtLeast(0f)
-                    drawRect(gold, topLeft = Offset.Zero, size = Size(start, size.height))
-                    // the leading edge melts into the grey instead of cutting a line
-                    val band = edge - start
-                    val slices = 18
-                    if (band > 0f) for (i in 0 until slices) {
-                        val a = (i + 1f) / slices
-                        drawRect(
-                            brush = gold,
-                            topLeft = Offset(start + band * i / slices, 0f),
-                            size = Size(band / slices + 1f, size.height),
-                            alpha = a,
-                        )
-                    }
-                }
-            }
-
             // closed: Take a break, Resume with the time left, or Done
             if (g < 0.4f) {
                 Row(

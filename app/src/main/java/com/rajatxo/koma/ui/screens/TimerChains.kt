@@ -7,10 +7,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -624,10 +622,10 @@ private const val DustTurnSpan = 0.30f
 /**
  * Flakes drifting off the metal while it turns to gold. They start from the first second: silver for
  * the first 15% of the session, then each one slowly turns to gold. A small burst when a new stage
- * starts, and they stop as the shine takes over.
+ * starts. Past pure gold they keep drifting, all gold, until the full screen closes.
  */
-fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float, sinkY: Dp = 0.dp, sinkW: Dp = 0.dp) {
-    if (m <= 0f || progress < 0.004f || progress > PureGoldAt + 0.005f) return
+fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float) {
+    if (m <= 0f || progress < 0.004f) return
     val k = r / 388f
     val centre = Offset(size.width / 2f, size.height * (0.5f + (FullCenterY - 0.5f) * m))
     // a small burst each time a new stage starts
@@ -636,7 +634,6 @@ fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float, sinkY: Dp 
         val d = (progress - stage) / 0.02f
         burst = max(burst, exp(-d * d))
     }
-    val ending = ((PureGoldAt + 0.005f - progress) / 0.03f).coerceIn(0f, 1f)
     val count = (28 + 50 * progress + 90 * burst).toInt()
     for (i in 0 until count) {
         val life = 2.2f + 1.6f * hash(i, 1)
@@ -646,7 +643,7 @@ fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float, sinkY: Dp 
         val source = dustSources[(hash(i, round) * (dustSources.size - 1)).toInt()]
         val x = centre.x + (source.x - 540f + (hash(round, i + 7) - 0.5f) * 36f + 46f * p + 10f * sin(p * 9f + i)) * k
         val y = centre.y + (source.y - 796f + 16f * p + 120f * p * p) * k
-        val fade = sin(PI.toFloat() * p) * m * ending
+        val fade = sin(PI.toFloat() * p) * m
         val radius = (1.6f + 3.2f * hash(i, 3)) * (1f - 0.55f * p) * k
         val glint = hash(i, 4) > 0.55f
         // each flake turns a little earlier or later than the next, so the change is gradual
@@ -658,36 +655,8 @@ fun DrawScope.goldDust(t: Float, progress: Float, r: Float, m: Float, sinkY: Dp 
         if (glint) drawCircle(lerp(DustSilverHalo, DustGoldHalo, gold), radius * 2.6f, Offset(x, y), alpha = fade * 0.16f)
     }
 
-    // the same flakes, but these ones are drawn down into the break capsule: it drinks the dust
-    // as the session fills, so the capsule fills like a progress bar. [sinkY] is its top edge.
-    if (sinkY > 0.dp && sinkW > 0.dp) {
-        val top = sinkY.toPx()
-        val half = sinkW.toPx()
-        val count = (5 + 23 * progress).toInt()
-        for (i in 0 until count) {
-            val life = 1.0f + 0.9f * hash(i, 21)
-            val clock = t + life * hash(i, 22)
-            val round = (clock / life).toInt()
-            val p = (clock / life) - round
-            val source = dustSources[(hash(i, round) * (dustSources.size - 1)).toInt()]
-            val sx = centre.x + (source.x - 540f) * k
-            val sy = centre.y + (source.y - 796f) * k
-            val tx = centre.x + (hash(i, round + 3) - 0.5f) * half * 1.7f
-            val cx = sx + (tx - sx) * 0.3f + (hash(i, round + 5) - 0.5f) * 70f * k
-            val e = p * p * (3f - 2f * p)
-            val x = quad(sx, cx, tx, e)
-            val y = quad(sy, (sy + top) * 0.5f, top, e)
-            val fade = sin(PI.toFloat() * p) * m
-            val rad = (1.4f + 1.8f * hash(i, 23)) * k * (1f - 0.3f * p)
-            drawCircle(DustGold, rad, Offset(x, y), alpha = fade * 0.9f)
-            if (hash(i, 24) > 0.6f) drawCircle(DustGoldGlint, rad * 0.55f, Offset(x, y), alpha = fade)
-        }
-    }
 }
 
-/** One axis of a quadratic curve. */
-private fun quad(a: Float, b: Float, c: Float, t: Float) =
-    (1f - t) * (1f - t) * a + 2f * (1f - t) * t * b + t * t * c
 
 // ---------- the shine on pure gold ----------
 
