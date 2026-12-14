@@ -205,6 +205,7 @@ fun TimerScreen() {
     }
 
     var full by rememberSaveable { mutableStateOf(false) }
+    var musicOn by rememberSaveable { mutableStateOf(false) }   // music switch on the full screen
     val progress = animateFloatAsState(
         targetValue = if (full) 1f else 0f,
         animationSpec = tween(FullScreenMillis, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
@@ -490,6 +491,21 @@ fun TimerScreen() {
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
+                    // music on / off, top right
+                    SvgIcon(
+                        data = if (musicOn) MusicOnPath else MusicOffPath,
+                        viewBox = 20f,
+                        box = screenW * 0.075f,
+                        color = if (musicOn) Color(0xFF3781FC) else Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = screenW * 0.05f)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { musicOn = !musicOn },
+                    )
                 }
                 Spacer(Modifier.height(screenW * 0.04f))
                 FocusQuote(focus.line, screenW)
@@ -510,7 +526,7 @@ fun TimerScreen() {
                 Text(
                     text = focus.stat,
                     modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
-                    color = KomaColors.Cream,
+                    color = Color(0xFF3781FC),
                     fontFamily = CalSansFamily,
                     fontSize = (screenW.value * 0.044f).sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1494,6 +1510,14 @@ private val BreakInk = Color(0xFF141618)             // graphite ink, to match t
 /** 1 … 60 minutes, one notch each. */
 private val BreakStops: List<Int> = (1..60).toList()
 private val BreakLabels: Map<Int, String> = (5..60 step 5).associateWith { if (it == 60) "1h" else "${it}m" }
+
+private const val MusicOnPath =
+    "M10.147 2.022A.5.5 0 0 0 9.5 2.5v9.905a3.25 3.25 0 1 0 .995 2.165l.005-.07V7.177" +
+        "l5.853 1.8A.5.5 0 0 0 17 8.5V5.977a2.5 2.5 0 0 0-1.765-2.39z"
+private const val MusicOffPath =
+    "M2.854 2.146a.5.5 0 1 0-.708.708L9.5 10.207v2.198a3.25 3.25 0 1 0 .995 2.165l.005-.07" +
+        "v-3.293l6.646 6.647a.5.5 0 0 0 .708-.708zM10.5 7.177v1.202l-1-1V2.5a.5.5 0 0 1" +
+        ".647-.478l5.088 1.566A2.5 2.5 0 0 1 17 5.978V8.5a.5.5 0 0 1-.647.478z"
 
 private const val DoneBadgePath =
     "M6.347 3.752a2.75 2.75 0 0 1 3.818-1.582l1.283.632a1.25 1.25 0 0 0 1.104 0l1.283-.632" +
