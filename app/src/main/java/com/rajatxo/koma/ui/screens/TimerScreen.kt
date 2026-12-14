@@ -1,5 +1,8 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -114,6 +117,12 @@ private val Ink = Color(0xFF0B0C0E)
 /** Watch radius for a screen width, shared with the chain warm-up. */
 fun watchRadius(screenWidth: Float): Float = screenWidth * WidthF / 2f
 
+/** True while the watch fills the screen. Hide the title and the nav bar with this. */
+var timerIsFullScreen by mutableStateOf(false)
+    private set
+
+private const val FullScreenMillis = 1300     // same feel as the page opening
+
 @Composable
 fun TimerScreen() {
     val resources = LocalContext.current.resources
@@ -161,10 +170,25 @@ fun TimerScreen() {
         tick()
     }
 
+    var full by rememberSaveable { mutableStateOf(false) }
+    val progress = animateFloatAsState(
+        targetValue = if (full) 1f else 0f,
+        animationSpec = tween(FullScreenMillis, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
+        label = "fullScreen",
+    )
+    val showControls by remember { derivedStateOf { progress.value < 0.999f } }
+    DisposableEffect(full) {
+        timerIsFullScreen = full
+        onDispose { timerIsFullScreen = false }
+    }
+    BackHandler(enabled = full) { full = false }
+
     val startOrStop = {
         if (startedAt > 0L) {
             startedAt = 0L
+            full = false
         } else if (total > 0f) {
+            full = true
             done = false
             now = SystemClock.elapsedRealtime()
             startedAt = now
@@ -190,8 +214,9 @@ fun TimerScreen() {
 
         Canvas(Modifier.fillMaxSize()) {
             val t = chainTime.floatValue
-            chainsBehind(chains, t, c, r)
-            watchMotion(t, c) {
+            val m = progress.value
+            chainsBehind(chains, t, c, r, m)
+            fullMotion(c, m) { watchMotion(t, c) {
                 drawImage(
                     image = watch,
                     dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
@@ -216,8 +241,8 @@ fun TimerScreen() {
                 crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
                 crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
                 crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
-            }
-            chainsFront(chains, t, c, r)
+            } }
+            chainsFront(chains, t, c, r, m)
         }
 
         // Fixed black fade at the bottom: by the red-line height (55% down) the
@@ -227,6 +252,7 @@ fun TimerScreen() {
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(maxHeight * 0.55f)
+                .graphicsLayer { alpha = 1f - progress.value }
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,      // 45% down
@@ -236,6 +262,16 @@ fun TimerScreen() {
                         1f to Color.Black,
                     ),
                 ),
+        )
+
+        // full screen: only a soft shade at the very bottom
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(maxHeight * 0.22f)
+                .graphicsLayer { alpha = progress.value }
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))),
         )
 
         // Block apps, the presets, the timer and Start — top to bottom, placed from the design.
@@ -252,52 +288,78 @@ fun TimerScreen() {
         val openH = maxHeight * 0.138f
         val gapStart = maxHeight * 0.024f
         val startH = maxHeight * 0.0655f
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = maxHeight * 0.1551f),   // Start's bottom edge sits at 84.5% down
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BlockAppsRow(height = blockH)
-            Spacer(Modifier.height(gapChip))
-            PresetRow(
-                width = contentW,
-                height = presetH,
-                active = minutes,
-                onPick = { m ->
-                    scope.launch {
-                        pos.animateTo(
-                            TimerStops.indexOf(m).toFloat(),
-                            spring(dampingRatio = 0.9f, stiffness = 380f),
-                        )
-                    }
-                },
-            )
-            Spacer(Modifier.height(gapCapsule))
-            TimerCapsule(
-                pos = pos,
-                expanded = expanded,
-                onToggle = { expanded = !expanded },
-                width = contentW,
-                pillH = pillH,
-                openH = openH,
-            )
-            Spacer(Modifier.height(gapStart))
-            // Same hold-to-commit as onboarding: press and hold, it fills left to right,
-            // the phone buzzes the whole way and only then does it fire.
-            HoldButton(
-                modifier = Modifier.width(contentW).height(startH),
-                fontSize = (startH.value * 0.38f).sp,
-                idleLabel = if (running) "Hold to stop" else "Hold to focus",
-                holdLabel = "Keep holding…",
-                doneLabel = if (running) "Stopped" else "Let's focus",
-                colors = HoldColors.Focus,
-                onComplete = {
-                    expanded = false
-                    startOrStop()
-                },
-            )
+        if (showControls) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = maxHeight * 0.1551f)   // Start's bottom edge sits at 84.5% down
+                    .graphicsLayer {
+                        alpha = (1f - progress.value * 2f).coerceAtLeast(0f)
+                        translationY = progress.value * 48.dp.toPx()
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BlockAppsRow(height = blockH)
+                Spacer(Modifier.height(gapChip))
+                PresetRow(
+                    width = contentW,
+                    height = presetH,
+                    active = minutes,
+                    onPick = { m ->
+                        scope.launch {
+                            pos.animateTo(
+                                TimerStops.indexOf(m).toFloat(),
+                                spring(dampingRatio = 0.9f, stiffness = 380f),
+                            )
+                        }
+                    },
+                )
+                Spacer(Modifier.height(gapCapsule))
+                TimerCapsule(
+                    pos = pos,
+                    expanded = expanded,
+                    onToggle = { expanded = !expanded },
+                    width = contentW,
+                    pillH = pillH,
+                    openH = openH,
+                )
+                Spacer(Modifier.height(gapStart))
+                // Same hold-to-commit as onboarding: press and hold, it fills left to right,
+                // the phone buzzes the whole way and only then does it fire.
+                HoldButton(
+                    modifier = Modifier.width(contentW).height(startH),
+                    fontSize = (startH.value * 0.38f).sp,
+                    idleLabel = if (running) "Hold to stop" else "Hold to focus",
+                    holdLabel = "Keep holding…",
+                    doneLabel = if (running) "Stopped" else "Let's focus",
+                    colors = HoldColors.Focus,
+                    onComplete = {
+                        expanded = false
+                        startOrStop()
+                    },
+                )
+            }
+        }
+
+        // the cross: back to the timer page, the timer keeps running
+        if (full) {
+            Canvas(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = maxWidth * 0.05f, top = maxWidth * 0.04f)
+                    .size(maxWidth * 0.11f)
+                    .graphicsLayer { alpha = progress.value }
+                    .clip(CircleShape)
+                    .clickable { full = false },
+            ) {
+                drawCircle(Color.White.copy(alpha = 0.10f))
+                val a = size.width * 0.36f
+                val b = size.width * 0.64f
+                drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
+                drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
+            }
         }
     }
 }

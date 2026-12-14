@@ -37,6 +37,7 @@ private class Layer(val image: ImageBitmap, val left: Float, val top: Float, val
 class ChainScene internal constructor(
     internal val far: Any, internal val back: Any, internal val hook: Any,
     internal val shadow: Any, internal val front: Any,
+    internal val cross: Any, internal val corner: Any, internal val deep: Any,
 )
 
 private val builder = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -106,39 +107,70 @@ private fun DrawScope.layer(item: Any, c: Offset, k: Float, alpha: Float = 1f) {
     )
 }
 
+private fun DrawScope.fullShift(c: Offset, m: Float): Float = (size.height * 0.5f - c.y) * m
+
+/** Glides the watch, and whatever is fixed to it, to the middle of the screen. */
+fun DrawScope.fullMotion(c: Offset, m: Float, content: DrawScope.() -> Unit) {
+    val shift = fullShift(c, m)
+    withTransform({
+        translate(0f, shift)
+        scale(1f + 0.08f * m, 1f + 0.08f * m, c)
+    }, content)
+}
+
 /** Draw before the watch. */
-fun DrawScope.chainsBehind(scene: ChainScene?, t: Float, c: Offset, r: Float) {
+fun DrawScope.chainsBehind(scene: ChainScene?, t: Float, c: Offset, r: Float, m: Float) {
     scene ?: return
     val k = r / 388f
     val u = remaining(t)
+    val shift = fullShift(c, m)   // read here: a transform block cannot ask the DrawScope
     withTransform({
-        translate(-90f * u * k, (60f * u + 9f * sway(t, 0.45f, 1f)) * k)
+        translate(-90f * u * k, (60f * u + 9f * sway(t, 0.45f, 1f)) * k + shift * 0.4f)
         scale(1f + 0.28f * u, 1f + 0.28f * u, c)
         rotate(-4f * u + 0.5f * sway(t, 0.55f), c)
     }) { layer(scene.far, c, k) }
-    withTransform({
-        translate(16f * sway(t, 0.5f) * k, -8f * sway(t, 0.5f) * k)
-        scale(1f + 0.42f * u, 1f + 0.42f * u, c)
-        rotate(10f * u, c)
-    }) { layer(scene.back, c, k) }
+    val full = Offset(c.x, size.height * 0.5f)
+    if (m > 0f) {
+        withTransform({ translate(0f, 60f * (1f - m) * k + 7f * sway(t, 0.4f) * k) }) { layer(scene.deep, full, k, m) }
+        withTransform({
+            translate((110f * (1f - m) + 9f * sway(t, 0.45f, 2f)) * k, (80f * (1f - m) + 6f * sway(t, 0.45f, 2f)) * k)
+        }) { layer(scene.cross, full, k, m) }
+    }
+    fullMotion(c, m) {
+        withTransform({
+            translate(16f * sway(t, 0.5f) * k, -8f * sway(t, 0.5f) * k)
+            scale(1f + 0.42f * u, 1f + 0.42f * u, c)
+            rotate(10f * u, c)
+        }) { layer(scene.back, c, k) }
+    }
 }
 
 /** Draw after the watch. */
-fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float) {
+fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float, m: Float) {
     scene ?: return
     val k = r / 388f
     val u = remaining(t)
+    val shift = fullShift(c, m)   // read here: a transform block cannot ask the DrawScope
     val hookPoint = Offset(c.x - 94f * k, c.y - 523f * k)
-    watchMotion(t, c) {
-        withTransform({ rotate(1.1f * sway(t, 0.7f), hookPoint) }) { layer(scene.hook, c, k) }
+    if (m > 0f) {
+        withTransform({
+            translate((90f * (1f - m) - 8f * sway(t, 0.6f)) * k, (-90f * (1f - m) + 6f * sway(t, 0.6f)) * k)
+        }) { layer(scene.corner, Offset(c.x, size.height * 0.5f), k, m) }
     }
-    withTransform({
-        translate((-340f * u + 22f * sway(t, 0.42f)) * k, (170f * u + 10f * sway(t, 0.42f)) * k)
-        scale(1f + 0.65f * u, 1f + 0.65f * u, c)
-        rotate(-9f * u, c)
-    }) {
-        withTransform({ translate(-14f * k, 30f * k) }) { layer(scene.shadow, c, k, FrontShadow) }
-        layer(scene.front, c, k)
+    fullMotion(c, m) {
+        watchMotion(t, c) {
+            withTransform({ rotate(1.1f * sway(t, 0.7f), hookPoint) }) { layer(scene.hook, c, k) }
+        }
+    }
+    withTransform({ translate(0f, shift * 1.15f) }) {
+        withTransform({
+            translate((-340f * u + 22f * sway(t, 0.42f)) * k, (170f * u + 10f * sway(t, 0.42f)) * k)
+            scale(1f + 0.65f * u, 1f + 0.65f * u, c)
+            rotate(-9f * u, c)
+        }) {
+            withTransform({ translate(-14f * k, 30f * k) }) { layer(scene.shadow, c, k, FrontShadow) }
+            layer(scene.front, c, k)
+        }
     }
     // the black floor is fixed in TimerScreen now
 }
@@ -166,15 +198,34 @@ private fun buildScene(k: Float): ChainScene {
         k * 1.35f,
     )
     val hook = render(
-        listOf(Spec(listOf(p(-80, -230), p(140, 130), p(250, 290), p(424, 273)), 1.3f, 0.95f, 0.88f, hook = true, bezier = true)),
+        listOf(Spec(listOf(p(-190, -640), p(110, 0), p(250, 290), p(424, 273)), 1.6f, 0.95f, 0.88f, hook = true, bezier = true)),
         k * 1.4f,
     )
     val front = render(
         listOf(Spec(listOf(p(-150, 1062), p(330, 992), p(560, 1262), p(1240, 1535)), 0.95f, 4.3f, 0.86f, bezier = true)),
         k * 1.25f,
     )
+    // extra chains that only show in full screen
+    val cross = render(
+        listOf(Spec(listOf(p(1300, 2090), p(900, 1790), p(520, 1490), p(180, 1240), p(-60, 1040), p(-260, 890)), 1.35f, 1.1f, 0.66f)),
+        k * 1.1f,
+    )
+    val corner = render(
+        listOf(Spec(listOf(p(620, -520), p(800, -250), p(960, -80), p(1220, 10)), 1.15f, 1.35f, 0.72f, bezier = true)),
+        k * 1.25f,
+    )
+    val deep = render(
+        listOf(
+            Spec(listOf(p(-200, 1900), p(150, 1750), p(420, 1960), p(800, 2250), p(1300, 2200)), 1.3f, 1.7f, 0.5f),
+            Spec(listOf(p(-200, 2400), p(300, 2180), p(700, 2130), p(1300, 2420)), 1f, 1f, 0.45f),
+        ),
+        k * 0.6f,
+    )
     return ChainScene(
         far = finish(far, k, blurRadius = 12f),
+        cross = finish(cross, k),
+        corner = finish(corner, k),
+        deep = finish(deep, k, blurRadius = 12f),
         back = finish(back, k),
         hook = finish(hook, k, underTitle = true),
         shadow = finish(front, k, blurRadius = 24f, shadow = true),
@@ -208,7 +259,7 @@ private fun path(spec: Spec): List<Offset> {
 
 private fun render(specs: List<Spec>, s: Float): Sheet {
     val paths = specs.map { path(it) }
-    var minX = 1300f; var minY = 1900f; var maxX = -220f; var maxY = -260f
+    var minX = 3000f; var minY = 3000f; var maxX = -3000f; var maxY = -3000f
     paths.forEachIndexed { i, line ->
         line.forEachIndexed { j, q ->
             val m = 40f * (specs[i].size0 + (specs[i].size1 - specs[i].size0) * j / line.size) + 10f
@@ -217,7 +268,7 @@ private fun render(specs: List<Spec>, s: Float): Sheet {
         }
     }
     if (specs.any { it.hook }) maxX = max(maxX, 490f)
-    minX = max(minX, -220f); minY = max(minY, -260f); maxX = min(maxX, 1300f); maxY = min(maxY, 1900f)
+    minX = max(minX, -300f); minY = max(minY, -700f); maxX = min(maxX, 1340f); maxY = min(maxY, 2500f)
     val sheet = Sheet(minX, minY, s, ((maxX - minX) * s).toInt(), ((maxY - minY) * s).toInt())
     val depth = FloatArray(sheet.w * sheet.h) { -1e9f }
     val light = FloatArray(sheet.w * sheet.h)
