@@ -170,15 +170,13 @@ fun TimerScreen() {
     val total = if (minutes < 0) 1440 * 60f else minutes * 60f   // ∞ runs the full dial
 
     var startedAt by rememberSaveable { mutableLongStateOf(0L) }
-    var pausedAt by rememberSaveable { mutableLongStateOf(0L) }   // 0 = running
     var leaveAsk by rememberSaveable { mutableStateOf(false) }    // "wanna leave early?"
     var done by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     val running = startedAt > 0L
     val onBreak = breakEnd > 0L
-    // the focus clock stands still during a break and while paused
-    val clock = if (onBreak) breakStart else if (pausedAt > 0L) pausedAt else now
+    val clock = if (onBreak) breakStart else now      // the focus clock stands still during a break
     val elapsed = if (running) ((clock - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
     val breakLeft = if (onBreak) ceil((breakEnd - now) / 1000f).toInt().coerceAtLeast(0) else 0
 
@@ -282,7 +280,6 @@ fun TimerScreen() {
     val leave = {
         full = false
         startedAt = 0L
-        pausedAt = 0L
         done = false
         breakStart = 0L
         breakEnd = 0L
@@ -293,18 +290,6 @@ fun TimerScreen() {
     // leaving mid-session is asked about first; done or idle just leaves
     val requestLeave = {
         if (startedAt > 0L && !done) leaveAsk = true else leave()
-    }
-
-    // pause freezes the clock; resuming gives the paused time back to the session
-    val togglePause = {
-        if (pausedAt > 0L) {
-            startedAt += now - pausedAt
-            pausedAt = 0L
-        } else {
-            now = SystemClock.elapsedRealtime()
-            pausedAt = now
-            musicOn = false          // the track stops with the clock
-        }
     }
 
     BackHandler(enabled = full) {
@@ -632,8 +617,6 @@ fun TimerScreen() {
                     done = done,
                     onBreak = onBreak,
                     leaveAsk = leaveAsk,
-                    paused = pausedAt > 0L,
-                    onPause = togglePause,
                     onLeave = { leave() },
                     onStay = { leaveAsk = false },
                     breakLeft = breakLeft,
@@ -1692,8 +1675,6 @@ private fun BreakDock(
     done: Boolean,
     onBreak: Boolean,
     leaveAsk: Boolean,
-    paused: Boolean,
-    onPause: () -> Unit,
     onLeave: () -> Unit,
     onStay: () -> Unit,
     breakLeft: Int,
@@ -1716,7 +1697,7 @@ private fun BreakDock(
         if (expanded) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
     )
     val g = grow.coerceIn(0f, 1f)
-    val closedFactor by animateFloatAsState(if (onBreak) 0.62f else 0.46f, tween(260), label = "breakWidth")
+    val closedFactor by animateFloatAsState(if (onBreak) 0.62f else 0.5f, tween(260), label = "breakWidth")
     val closedW = width * closedFactor
     val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
     val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
@@ -1724,48 +1705,10 @@ private fun BreakDock(
     val ink = if (done) Color.White else BreakInk
     val labelSize = (capsuleH.value * 0.36f).sp
     val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
-    val circleGap = capsuleH * 0.22f        // between the capsule and the pause circle
-    // the capsule + gap + circle are one group, centred where the capsule used to sit
-    val groupShift = (circleGap + capsuleH) / 2f
-
     Box(Modifier.width(width).height(openH)) {
-        // pause / resume sits beside the capsule on the same line, and hides while a card is open
-        if (!done && !onBreak) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(x = w / 2 + circleGap + capsuleH / 2)
-                    .size(capsuleH)
-                    .graphicsLayer { alpha = (1f - g).coerceIn(0f, 1f) }
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom)))
-                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onPause() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(Modifier.size(capsuleH * 0.34f)) {
-                    val u = size.width
-                    if (paused) {
-                        drawPath(
-                            Path().apply {
-                                moveTo(u * 0.12f, 0f); lineTo(u, u / 2f); lineTo(u * 0.12f, u); close()
-                            },
-                            BreakInk,
-                        )
-                    } else {
-                        drawLine(BreakInk, Offset(u * 0.3f, 0f), Offset(u * 0.3f, u), u * 0.17f, StrokeCap.Round)
-                        drawLine(BreakInk, Offset(u * 0.7f, 0f), Offset(u * 0.7f, u), u * 0.17f, StrokeCap.Round)
-                    }
-                }
-            }
-        }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .offset(x = -groupShift * (1f - g))
                 .width(w)
                 .height(h)
                 .clip(shape)
