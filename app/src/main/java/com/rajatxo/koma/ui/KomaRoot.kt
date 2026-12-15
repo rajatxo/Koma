@@ -25,8 +25,9 @@ fun KomaRoot() {
         mutableStateOf(prefs.getBoolean("onboarding_complete", false))
     }
 
-    // The splash covers the first page while it warms: fog, chains and a restored session.
-    var splashDone by remember { mutableStateOf(false) }
+    // First install goes straight to onboarding. Once that is done, every launch starts with
+    // the splash while the page behind it warms.
+    var splashDone by remember { mutableStateOf(!onboardingComplete) }
 
     Box(Modifier.fillMaxSize()) {
         if (onboardingComplete) {
