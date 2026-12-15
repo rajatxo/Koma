@@ -36,6 +36,14 @@ class FocusService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(Channel, "Focus session", NotificationManager.IMPORTANCE_LOW)
+                .apply { setShowBadge(false); setSound(null, null) },
+        )
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // a sticky restart comes back with no intent: the saved run is the truth
         val run = loadRun(this)
@@ -49,6 +57,7 @@ class FocusService : Service() {
         when (intent?.action) {
             ActionMusicOn -> music(true)
             ActionMusicOff -> music(false)
+            ActionStart -> music(intent?.getBooleanExtra(ExtraMusic, false) == true)
             // the system brought the service back by itself: the track keeps its place too
             null -> if (loadMusic(this)) music(true)
         }
@@ -125,10 +134,6 @@ class FocusService : Service() {
     }.getOrNull()
 
     private fun notification(minutes: Int, startWall: Long): Notification {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(Channel, "Focus session", NotificationManager.IMPORTANCE_LOW)
-                .apply { setShowBadge(false); setSound(null, null) },
-        )
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
@@ -160,8 +165,10 @@ class FocusService : Service() {
         private const val Prefs = "focus_run"
         private const val KeyMinutes = "minutes"
         private const val KeyStart = "start"
+        private const val ActionStart = "com.rajatxo.koma.START"
         private const val ActionMusicOn = "com.rajatxo.koma.MUSIC_ON"
         private const val ActionMusicOff = "com.rajatxo.koma.MUSIC_OFF"
+        private const val ExtraMusic = "music"
 
         const val MusicAsset = "music/celestia.mp3"
         private const val KeyMusic = "music"
@@ -177,8 +184,9 @@ class FocusService : Service() {
         private fun endOf(minutes: Int, startWall: Long): Long =
             if (minutes > 0) startWall + minutes * 60_000L else 0L
 
-        fun start(context: Context) = ContextCompat.startForegroundService(
-            context, Intent(context, FocusService::class.java),
+        fun start(context: Context, music: Boolean = false) = ContextCompat.startForegroundService(
+            context,
+            Intent(context, FocusService::class.java).setAction(ActionStart).putExtra(ExtraMusic, music),
         )
 
         fun stop(context: Context) = context.stopService(Intent(context, FocusService::class.java))

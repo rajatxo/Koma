@@ -228,9 +228,19 @@ fun TimerScreen() {
     var musicOn by remember { mutableStateOf(FocusService.playing) }
     val hasMusic = remember { runCatching { context.assets.open(FocusService.MusicAsset).close() }.isSuccess }
     // The music lives in the service, not here: it must not stop when the task is swiped away.
+    var musicSettled by remember { mutableStateOf(false) }
     LaunchedEffect(full, musicOn, startedAt) {
-        if (startedAt <= 0L) return@LaunchedEffect   // nothing to play before a session starts
-        if (full && musicOn) FocusService.musicOn(context) else FocusService.musicOff(context)
+        if (startedAt <= 0L) {
+            musicSettled = false
+            return@LaunchedEffect   // nothing to play before a session starts
+        }
+        if (!full) return@LaunchedEffect
+        // Starting the session already applies musicOn; only later toggles need a service call.
+        if (!musicSettled) {
+            musicSettled = true
+            return@LaunchedEffect
+        }
+        if (musicOn) FocusService.musicOn(context) else FocusService.musicOff(context)
     }
     // One place keeps the saved run and the shade's countdown in step with the page.
     LaunchedEffect(startedAt, minutes) {
@@ -238,7 +248,7 @@ fun TimerScreen() {
             FocusService.saveRun(
                 context, minutes, System.currentTimeMillis() - (SystemClock.elapsedRealtime() - startedAt),
             )
-            FocusService.start(context)
+            FocusService.start(context, musicOn)
         } else {
             FocusService.clearRun(context)
             FocusService.stop(context)
@@ -1714,7 +1724,7 @@ private fun BreakDock(
                     haptics.land()
                 }
             }
-        } else {
+        } else if (lift.value > 0f) {
             lift.animateTo(0f, tween(160))
         }
     }
@@ -2042,7 +2052,16 @@ private fun StartLabel(minutes: Int, size: TextUnit) {
 }
 
 /** Haptics for the break picker: a tick per minute, a firmer click on every fifth, a thump when the capsule lands. */
-private class BreakHaptics(private val vibrator: Vibrator?) {
+private class BreakHaptics(context: Context) {
+    // Resolved on first use, so merely opening the full screen does no vibrator binder work.
+    private val vibrator: Vibrator? by lazy {
+        if (Build.VERSION.SDK_INT >= 31) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
     private var last = 0L
 
     private fun fire(effect: VibrationEffect) {
@@ -2073,13 +2092,5 @@ private class BreakHaptics(private val vibrator: Vibrator?) {
 @Composable
 private fun rememberBreakHaptics(): BreakHaptics {
     val context = LocalContext.current
-    return remember(context) {
-        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
-            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        }
-        BreakHaptics(vibrator)
-    }
+    return remember(context) { BreakHaptics(context) }
 }
