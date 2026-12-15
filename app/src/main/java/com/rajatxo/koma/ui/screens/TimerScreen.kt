@@ -253,7 +253,8 @@ fun TimerScreen() {
             FocusService.start(context, musicOn)
         } else {
             FocusService.clearRun(context)
-            FocusService.stop(context)
+            // when done, the service fades the music out and stops itself
+            if (!done) FocusService.stop(context)
         }
     }
 
@@ -1182,12 +1183,12 @@ private fun TimerTimeline(
                 appear = 1f,
                 labelTop = needleEnd + size.height * 0.015f,
             )
-            // the needle runs from under the time through the bars
+            // the needle matches the break picker's width, and runs a little longer under the time
             drawLine(
                 Color.White,
-                Offset(cx, size.height * 0.42f),
+                Offset(cx, size.height * 0.39f),
                 Offset(cx, needleEnd),
-                size.height * 0.045f, StrokeCap.Round,
+                size.height * 0.039f, StrokeCap.Round,
             )
         }
         Box(
@@ -1590,14 +1591,19 @@ private fun FocusQuote(line: String, size: Dp) {
         transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
         label = "focusLine",
     ) { text ->
+        val special = text == MagicQuote || text == MuseumQuote
         Text(
             text = text,
             modifier = Modifier.fillMaxWidth(0.84f),
-            color = Color.Unspecified,
+            color = if (special) Color.Unspecified else Color(0xFF9EF9FF),
             fontFamily = CalSansFamily,
             fontSize = (size.value * 0.046f).sp,
             fontWeight = FontWeight.Medium,
-            style = TextStyle(brush = Brush.linearGradient(listOf(FocusGold, Color(0xFFCBD0D6)))),
+            style = if (special) {
+                TextStyle(brush = Brush.linearGradient(listOf(FocusGold, Color(0xFFCBD0D6))))
+            } else {
+                TextStyle()
+            },
             textAlign = TextAlign.Center,
             minLines = 2,
             maxLines = 3,

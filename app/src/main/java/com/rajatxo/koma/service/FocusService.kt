@@ -33,6 +33,7 @@ class FocusService : Service() {
     private var player: MediaPlayer? = null
     private var volume = 0f
     private var fade: Job? = null
+    private var ending = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,22 +58,49 @@ class FocusService : Service() {
         when (intent?.action) {
             ActionMusicOn -> music(true)
             ActionMusicOff -> music(false)
-            ActionStart -> music(intent?.getBooleanExtra(ExtraMusic, false) == true)
+            ActionStart -> {
+                ending = false
+                music(intent.getBooleanExtra(ExtraMusic, false) == true)
+            }
             // the system brought the service back by itself: the track keeps its place too
             null -> if (loadMusic(this)) music(true)
         }
         val endAt = endOf(run.first, run.second)
-        if (endAt > 0L) scope.launch {
-            // the bar in the shade creeps forward; the chronometer does the counting
+        if (endAt > 0L && !ending) scope.launch {
+            // the bar in the shade creeps forward; when the time is up the music fades out first
             while (true) {
                 val left = endAt - System.currentTimeMillis()
-                if (left <= 0L) break
-                delay(BarStepMillis)
-                getSystemService(NotificationManager::class.java).notify(Id, notification(run.first, run.second))
+                if (left <= 0L) {
+                    fadeOutAndStop()
+                    break
+                }
+                delay(minOf(BarStepMillis, left))
+                if (System.currentTimeMillis() < endAt) {
+                    getSystemService(NotificationManager::class.java).notify(Id, notification(run.first, run.second))
+                }
             }
-            stopSelf()
         }
         return START_STICKY
+    }
+
+    /** Let the track run down to silence over its normal fade, then end the service. */
+    private fun fadeOutAndStop() {
+        if (ending) return
+        ending = true
+        playing = false
+        val p = player
+        if (p == null || runCatching { !p.isPlaying }.getOrDefault(true)) {
+            fade?.cancel()
+            runCatching { p?.pause() }
+            stopSelf()
+            return
+        }
+        fade?.cancel()
+        fade = scope.launch {
+            ramp(p, 0f)
+            runCatching { p.pause() }
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
@@ -147,14 +175,11 @@ class FocusService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            // the hourglass runs down for a timed session, and up for an open one
-            .setWhen(if (ended > 0L) ended else startWall)
+            .setShowWhen(false)
         if (ended > 0L) {
             val total = ended - startWall
             val done = ((System.currentTimeMillis() - startWall) * 100f / total).coerceIn(0f, 100f)
-            builder.setChronometerCountDown(true).setProgress(100, done.roundToInt(), false)
+            builder.setProgress(100, done.roundToInt(), false)
         }
         return builder.build()
     }
