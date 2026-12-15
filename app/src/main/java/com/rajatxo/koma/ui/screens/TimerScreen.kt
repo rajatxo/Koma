@@ -627,7 +627,6 @@ fun TimerScreen() {
                     fontFamily = CalSansFamily,
                     fontSize = (screenW.value * 0.044f).sp,
                     fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                 )
