@@ -82,7 +82,6 @@ import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import android.graphics.BitmapFactory
-import android.media.MediaPlayer
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -145,6 +144,10 @@ fun TimerScreen() {
     val watch = remember {
         BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
     }
+    // A run that outlived this process (task swiped away, phone restarted) is read once, before
+    // the first frame, so the page opens on the session instead of working its way back to it.
+    // shortcut: a break in progress is not saved, so a run restored mid-break loses that pause
+    val savedRun = remember { FocusService.loadRun(context)?.takeIf { FocusService.running(context) } }
 
     // The wheel's position is the only source of truth; a float so it can glide.
     val scope = rememberCoroutineScope()
@@ -164,13 +167,18 @@ fun TimerScreen() {
     val breakGoal = remember { mutableIntStateOf(4) }
     val lastStop = TimerStops.lastIndex
     val pos = remember {
-        Animatable(TimerStops.indexOf(30).toFloat()).apply { updateBounds(0f, lastStop.toFloat()) }
+        val start = TimerStops.indexOf(savedRun?.first ?: 30).coerceIn(0, lastStop)
+        Animatable(start.toFloat()).apply { updateBounds(0f, lastStop.toFloat()) }
     }
     val stop by remember { derivedStateOf { pos.value.roundToInt().coerceIn(0, lastStop) } }
     val minutes = TimerStops[stop]
     val total = if (minutes < 0) 1440 * 60f else minutes * 60f   // ∞ runs the full dial
 
-    var startedAt by rememberSaveable { mutableLongStateOf(0L) }
+    var startedAt by rememberSaveable {
+        mutableLongStateOf(
+            savedRun?.let { SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.second) } ?: 0L,
+        )
+    }
     var leaveAsk by rememberSaveable { mutableStateOf(false) }    // "wanna leave early?"
     var done by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -212,52 +220,16 @@ fun TimerScreen() {
         tick()
     }
 
-    var full by rememberSaveable { mutableStateOf(false) }
-    var musicOn by rememberSaveable { mutableStateOf(false) }   // music switch on the full screen
-    val hasMusic = remember { runCatching { context.assets.open(MusicAsset).close() }.isSuccess }
-    val music = remember { mutableStateOf<MediaPlayer?>(null) }   // built on the first tap, not on open
-    val musicVolume = remember { mutableFloatStateOf(0f) }
-    // the track plays only while the full screen is open: fade up on switch on, fade out and stop on
-    // switch off or when the page closes. Cancelling mid-fade keeps the player running, so a quick
-    // off/on just turns the ramp around.
-    LaunchedEffect(full, musicOn) {
-        val playing = full && musicOn
-        val player = if (playing) music.value ?: openMusic(context)?.also { music.value = it } else music.value
-        if (playing) runCatching { player?.takeIf { !it.isPlaying }?.start() }
-        val from = musicVolume.floatValue
-        val to = if (playing) MusicVolume else 0f
-        repeat(MusicFadeSteps) { step ->
-            val v = from + (to - from) * (step + 1) / MusicFadeSteps
-            musicVolume.floatValue = v
-            runCatching { player?.setVolume(v, v) }
-            delay(MusicFadeMillis / MusicFadeSteps)
-        }
-        if (!playing) runCatching { player?.takeIf { it.isPlaying }?.pause() }
+    // a restored run opens on the full screen straight away, with no detour through the home page
+    var full by rememberSaveable { mutableStateOf(savedRun != null) }
+    // the service owns the track, so the note stays gold after the page has been rebuilt
+    var musicOn by remember { mutableStateOf(FocusService.playing) }
+    val hasMusic = remember { runCatching { context.assets.open(FocusService.MusicAsset).close() }.isSuccess }
+    // The music lives in the service, not here: it must not stop when the task is swiped away.
+    LaunchedEffect(full, musicOn, startedAt) {
+        if (startedAt <= 0L) return@LaunchedEffect   // nothing to play before a session starts
+        if (full && musicOn) FocusService.musicOn(context) else FocusService.musicOff(context)
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { music.value?.release() }
-            music.value = null
-        }
-    }
-    // A run that outlived this process (app swiped away, phone restarted) is picked up where the
-    // clock left it, on the full screen, as if it had never stopped.
-    LaunchedEffect(Unit) {
-        // shortcut: a break in progress is not saved, so a run restored mid-break loses that pause
-        val saved = FocusService.loadRun(context) ?: return@LaunchedEffect
-        val (savedMinutes, startWall) = saved
-        val ran = System.currentTimeMillis() - startWall
-        if (savedMinutes > 0 && ran >= savedMinutes * 60_000L) {
-            FocusService.clearRun(context)
-        } else if (startedAt == 0L) {
-            pos.snapTo(TimerStops.indexOf(savedMinutes).coerceIn(0, lastStop).toFloat())
-            now = SystemClock.elapsedRealtime()
-            startedAt = now - ran
-            done = false
-            full = true
-        }
-    }
-
     // One place keeps the saved run and the shade's countdown in step with the page.
     LaunchedEffect(startedAt, minutes) {
         if (startedAt > 0L) {
@@ -1652,23 +1624,6 @@ private val BreakInk = Color(0xFF141618)             // graphite ink, to match t
 /** 1 … 60 minutes, one notch each. */
 private val BreakStops: List<Int> = (1..60).toList()
 private val BreakLabels: Map<Int, String> = (5..60 step 5).associateWith { if (it == 60) "1h" else "${it}m" }
-
-private const val MusicAsset = "music/celestia.mp3"
-private const val MusicVolume = 0.7f
-private const val MusicFadeMillis = 1200L
-private const val MusicFadeSteps = 60
-
-/** One looping background track out of the APK. Null when the asset is missing or unreadable. */
-private fun openMusic(context: Context): MediaPlayer? = runCatching {
-    context.assets.openFd(MusicAsset).use { fd ->
-        MediaPlayer().apply {
-            setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
-            isLooping = true
-            setVolume(0f, 0f)          // the fade-up in the effect sets the real level
-            prepare()
-        }
-    }
-}.getOrNull()
 
 /** The filled music note. Off is the same note in grey. */
 private const val MusicPath =
