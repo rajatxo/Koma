@@ -170,12 +170,15 @@ fun TimerScreen() {
     val total = if (minutes < 0) 1440 * 60f else minutes * 60f   // ∞ runs the full dial
 
     var startedAt by rememberSaveable { mutableLongStateOf(0L) }
+    var pausedAt by rememberSaveable { mutableLongStateOf(0L) }   // 0 = running
+    var leaveAsk by rememberSaveable { mutableStateOf(false) }    // "wanna leave early?"
     var done by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     val running = startedAt > 0L
     val onBreak = breakEnd > 0L
-    val clock = if (onBreak) breakStart else now      // the focus clock stands still during a break
+    // the focus clock stands still during a break and while paused
+    val clock = if (onBreak) breakStart else if (pausedAt > 0L) pausedAt else now
     val elapsed = if (running) ((clock - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
     val breakLeft = if (onBreak) ceil((breakEnd - now) / 1000f).toInt().coerceAtLeast(0) else 0
 
@@ -264,8 +267,11 @@ fun TimerScreen() {
         onDispose { timerIsFullScreen = false }
     }
     BackHandler(enabled = full) {
-        full = false; startedAt = 0L; done = false
-        breakStart = 0L; breakEnd = 0L; breakOpen = false
+        when {
+            leaveAsk -> leaveAsk = false
+            breakOpen -> breakOpen = false
+            else -> requestLeave()
+        }
     }
 
     // How far the session has got decides how much of the metal has turned to gold.
@@ -283,10 +289,29 @@ fun TimerScreen() {
     val leave = {
         full = false
         startedAt = 0L
+        pausedAt = 0L
         done = false
         breakStart = 0L
         breakEnd = 0L
         breakOpen = false
+        leaveAsk = false
+    }
+
+    // leaving mid-session is asked about first; done or idle just leaves
+    val requestLeave = {
+        if (startedAt > 0L && !done) leaveAsk = true else leave()
+    }
+
+    // pause freezes the clock; resuming gives the paused time back to the session
+    val togglePause = {
+        if (pausedAt > 0L) {
+            startedAt += now - pausedAt
+            pausedAt = 0L
+        } else {
+            now = SystemClock.elapsedRealtime()
+            pausedAt = now
+            musicOn = false          // the track stops with the clock
+        }
     }
 
     val startOrStop = {
@@ -538,7 +563,7 @@ fun TimerScreen() {
                             .padding(start = screenW * 0.05f)
                             .size(screenW * 0.11f)
                             .clip(CircleShape)
-                            .clickable { leave() },
+                            .clickable { requestLeave() },
                     ) {
                         drawCircle(Color.White.copy(alpha = 0.10f))
                         val a = size.width * 0.36f
@@ -605,6 +630,11 @@ fun TimerScreen() {
                     openH = screenH * 0.165f,
                     done = done,
                     onBreak = onBreak,
+                    leaveAsk = leaveAsk,
+                    paused = pausedAt > 0L,
+                    onPause = togglePause,
+                    onLeave = { leave() },
+                    onStay = { leaveAsk = false },
                     breakLeft = breakLeft,
                     open = breakOpen,
                     onToggle = { breakOpen = !breakOpen },
@@ -1589,6 +1619,9 @@ private fun focusText(
 
 private val FocusGold = Color(0xFFE2B04A)             // the same gold as the dust in the chains scene
 
+private val LeaveRedTop = Color(0xFF8E2329)             // the leave-early card
+private val LeaveRedBottom = Color(0xFF3B0D10)
+
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
 private val BreakGreyBottom = Color(0xFF6E7278)
 private val BreakInk = Color(0xFF141618)             // graphite ink, to match the grey capsule
@@ -1657,6 +1690,11 @@ private fun BreakDock(
     openH: Dp,
     done: Boolean,
     onBreak: Boolean,
+    leaveAsk: Boolean,
+    paused: Boolean,
+    onPause: () -> Unit,
+    onLeave: () -> Unit,
+    onStay: () -> Unit,
     breakLeft: Int,
     open: Boolean,
     onToggle: () -> Unit,
@@ -1672,8 +1710,9 @@ private fun BreakDock(
     LaunchedEffect(minutes) { if (open) tick() }
 
     val showCard = open && !done && !onBreak
+    val expanded = showCard || leaveAsk
     val grow by animateFloatAsState(
-        if (showCard) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
+        if (expanded) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
     )
     val g = grow.coerceIn(0f, 1f)
     val closedFactor by animateFloatAsState(if (onBreak) 0.62f else 0.5f, tween(260), label = "breakWidth")
@@ -1686,6 +1725,39 @@ private fun BreakDock(
     val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
 
     Box(Modifier.width(width).height(openH)) {
+        // pause / resume sits beside the capsule on the same line, and hides while a card is open
+        if (!done && !onBreak) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(x = w / 2 + capsuleH * 0.42f + capsuleH / 2)
+                    .size(capsuleH)
+                    .graphicsLayer { alpha = (1f - g).coerceIn(0f, 1f) }
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom)))
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onPause() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(capsuleH * 0.34f)) {
+                    val u = size.width
+                    if (paused) {
+                        drawPath(
+                            Path().apply {
+                                moveTo(u * 0.12f, 0f); lineTo(u, u / 2f); lineTo(u * 0.12f, u); close()
+                            },
+                            BreakInk,
+                        )
+                    } else {
+                        drawLine(BreakInk, Offset(u * 0.3f, 0f), Offset(u * 0.3f, u), u * 0.17f, StrokeCap.Round)
+                        drawLine(BreakInk, Offset(u * 0.7f, 0f), Offset(u * 0.7f, u), u * 0.17f, StrokeCap.Round)
+                    }
+                }
+            }
+        }
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1693,12 +1765,15 @@ private fun BreakDock(
                 .height(h)
                 .clip(shape)
                 .background(
-                    if (done) Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom))
-                    else Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom)),
+                    when {
+                        done -> Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom))
+                        leaveAsk -> Brush.verticalGradient(listOf(LeaveRedTop, LeaveRedBottom))
+                        else -> Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom))
+                    },
                 )
                 .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
                 .clickable(
-                    enabled = !showCard,
+                    enabled = !expanded,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
@@ -1739,8 +1814,77 @@ private fun BreakDock(
                 }
             }
 
+            // leaving mid-session: a red card asking for a second thought
+            if (leaveAsk) {
+                val pad = capsuleH * 0.14f
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .requiredSize(width, openH)
+                        .graphicsLayer { alpha = ((g - 0.4f) / 0.6f).coerceIn(0f, 1f) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
+                        .padding(bottom = pad),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Text(
+                        text = "Wanna leave early??",
+                        color = Color.White,
+                        fontFamily = CalSansFamily,
+                        fontSize = (capsuleH.value * 0.44f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(capsuleH * 0.22f))
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.62f)
+                            .height(capsuleH * 0.78f)
+                            .clip(CircleShape)
+                            .background(Brush.verticalGradient(listOf(LeaveRedTop, LeaveRedBottom)))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onLeave() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "tap to leave",
+                            color = Color.White,
+                            fontFamily = CalSansFamily,
+                            fontSize = (capsuleH.value * 0.36f).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(capsuleH * 0.12f))
+                    Box(
+                        Modifier
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onStay() }
+                            .padding(horizontal = capsuleH * 0.2f, vertical = capsuleH * 0.06f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "ok few minutes more",
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontFamily = CalSansFamily,
+                            fontSize = (capsuleH.value * 0.30f).sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
             // open: the ruler, and the button that starts the break
-            if (grow > 0.02f) {
+            if (grow > 0.02f && !leaveAsk) {
                 val btnH = capsuleH * 0.8f
                 val pad = capsuleH * 0.14f
                 Box(
