@@ -44,6 +44,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -618,7 +621,7 @@ fun TimerScreen() {
                 BreakDock(
                     width = contentW,
                     capsuleH = breakH,
-                    openH = screenH * 0.165f,
+                    openH = screenH * 0.18f,
                     done = done,
                     onBreak = onBreak,
                     breakLeft = breakLeft,
@@ -641,7 +644,6 @@ fun TimerScreen() {
                         breakEnd = 0L
                     },
                     onDone = { leave() },
-                    tick = tick,
                 )
             }
         }
@@ -1645,9 +1647,19 @@ private fun CheckMark(color: Color, box: Dp) {
     }
 }
 
+// ── Break picker look ────────────────────────────────────────────────────────────────────────
+private const val BarSigma = 7.5f        // how many notches the swell reaches on each side of the needle
+private const val BarFloor = 0.2f        // far-away bars keep this share of the full height
+private const val CapsuleCorner = 44     // corner of the black capsule in % (50 = full pill)
+private const val BreakLabelsOn = true   // 5m / 10m / 15m under the bars; false = bars only, like the video
+
+/** Minutes as the capsule shows them: 5m … 59m, 1h. */
+private fun breakLabel(minutes: Int): String = if (minutes == 60) "1h" else "${minutes}m"
+
 /**
  * Where Hold to Focus was. A capsule: Take a break. Tap it and it grows upward into a
- * card with a ruler from 1 minute to 1 hour and a Start button; the focus clock pauses for that long.
+ * card with a ruler from 1 minute to 1 hour. The black Start capsule rises out of the bottom and
+ * lands on top of the needle; the focus clock pauses for that long.
  * During a break the capsule counts it down and a tap resumes. When the time is up it becomes Done.
  */
 @Composable
@@ -1665,14 +1677,39 @@ private fun BreakDock(
     onStart: (Int) -> Unit,
     onResume: () -> Unit,
     onDone: () -> Unit,
-    tick: () -> Unit,
 ) {
+    val view = LocalView.current
+    val haptics = rememberBreakHaptics()
     val last = BreakStops.lastIndex
     val minutes by remember { derivedStateOf { BreakStops[pos.value.roundToInt().coerceIn(0, last)] } }
-    LaunchedEffect(minutes) { if (open) tick() }
+
+    // one haptic per notch while the card is open, a firmer one on every fifth minute
+    var seen by remember { mutableIntStateOf(minutes) }
+    LaunchedEffect(minutes) {
+        if (open && minutes != seen) haptics.notch(strong = minutes % 5 == 0)
+        seen = minutes
+    }
 
     val showCard = open && !done && !onBreak
     val expanded = showCard
+
+    // The Start capsule rises out of the bottom and lands on the needle, with a little bounce.
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            delay(40)
+            var landed = false
+            lift.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = 380f)) {
+                if (!landed && value >= 1f) {
+                    landed = true
+                    haptics.land()
+                }
+            }
+        } else {
+            lift.animateTo(0f, tween(160))
+        }
+    }
+
     val grow by animateFloatAsState(
         if (expanded) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
     )
@@ -1684,7 +1721,6 @@ private fun BreakDock(
     val shape = RoundedCornerShape(capsuleH / 2f)
     val ink = if (done) Color.White else BreakInk
     val labelSize = (capsuleH.value * 0.36f).sp
-    val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
     Box(Modifier.width(width).height(openH)) {
         Box(
             Modifier
@@ -1739,10 +1775,9 @@ private fun BreakDock(
                 }
             }
 
-            // open: the ruler, and the button that starts the break
+            // open: the needle, the bars, and the Start capsule riding on top of the needle
             if (grow > 0.02f) {
                 val btnH = capsuleH * 0.8f
-                val pad = capsuleH * 0.14f
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -1754,45 +1789,276 @@ private fun BreakDock(
                             indication = null,
                         ) {},
                 ) {
-                    Column(Modifier.fillMaxSize().padding(bottom = pad)) {
-                        RulerStrip(
-                            pos = pos,
-                            goal = goal,
-                            height = openH - btnH - pad * 2,
-                            spacing = width * 0.037f,
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            stops = BreakStops,
-                            labelMap = BreakLabels,
-                            ink = BreakInk,
-                            boost = 1.5f,
-                            isBig = { it % 15 == 0 },
-                            isMid = { it % 5 == 0 },
-                        )
-                        Box(
-                            Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .fillMaxWidth(0.62f)
-                                .height(btnH)
-                                .clip(CircleShape)
-                                .background(BreakInk)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) { onStart(minutes) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Start $minutesLabel break",
-                                color = Color.White,
-                                fontFamily = CalSansFamily,
-                                fontSize = (btnH.value * 0.38f).sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                    BreakRuler(
+                        pos = pos,
+                        goal = goal,
+                        lift = lift,
+                        minutes = minutes,
+                        width = width,
+                        height = openH,
+                        btnH = btnH,
+                        restBottom = (capsuleH - btnH) / 2f,   // sits centred in the closed capsule
+                        startW = closedW * 0.92f,
+                        endW = width * 0.54f,
+                        spacing = width * 0.037f,
+                        onStart = {
+                            view.performHapticFeedback(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                                else HapticFeedbackConstants.LONG_PRESS,
                             )
-                        }
-                    }
+                            onStart(minutes)
+                        },
+                    )
                 }
             }
         }
+    }
+}
+
+/**
+ * The break picker. Thin bars slide under a black needle and swell as they come close to it, then
+ * shrink and fade toward the sides. The Start capsule is the needle's head: it rises out of the
+ * bottom of the card and lands on top of the needle, and its minutes roll and blur as you scroll.
+ * Drag anywhere on the card; let go and it keeps gliding, then settles on a minute.
+ */
+@Composable
+private fun BreakRuler(
+    pos: Animatable<Float, AnimationVector1D>,
+    goal: MutableIntState,
+    lift: Animatable<Float, AnimationVector1D>,
+    minutes: Int,
+    width: Dp,
+    height: Dp,
+    btnH: Dp,
+    restBottom: Dp,
+    startW: Dp,
+    endW: Dp,
+    spacing: Dp,
+    onStart: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val last = BreakStops.lastIndex
+    val density = LocalDensity.current
+    val spacingPx = with(density) { spacing.toPx() }
+    val hPx = with(density) { height.toPx() }
+    val btnHPx = with(density) { btnH.toPx() }
+    val startWPx = with(density) { startW.toPx() }
+    val endWPx = with(density) { endW.toPx() }
+    val shadowPx = with(density) { 2.dp.toPx() }
+
+    // where things sit in the card, top to bottom
+    val restTop = btnHPx * 0.2f                                   // capsule once it has landed
+    val startTop = hPx - with(density) { restBottom.toPx() } - btnHPx   // capsule before it rises
+    val baseY = hPx * 0.74f                                       // bars stand on this line
+    val maxBar = hPx * 0.22f                                      // tallest bar, right at the needle
+    val needleEnd = baseY + hPx * 0.035f                          // the needle runs a little below the bars
+    val needleW = btnHPx * 0.115f
+    val barW = hPx * 0.02f
+
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        fontFamily = CalSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (height.value * 0.085f).sp,
+    )
+    val labels = remember(labelStyle) { BreakLabels.mapValues { measurer.measure(it.value, labelStyle) } }
+    val fillet = remember { Path() }
+
+    val drag = rememberDraggableState { dx ->
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            pos.snapTo((pos.value - dx / spacingPx).coerceIn(0f, last.toFloat()))
+        }
+    }
+
+    Box(
+        Modifier
+            .width(width)
+            .height(height)
+            .draggable(
+                state = drag,
+                orientation = Orientation.Horizontal,
+                onDragStarted = { pos.stop() },
+                onDragStopped = { v ->
+                    pos.animateDecay(-v / spacingPx, exponentialDecay(frictionMultiplier = 1.8f))
+                    val settle = pos.value.roundToInt().coerceIn(0, last)
+                    goal.intValue = settle
+                    pos.animateTo(settle.toFloat(), spring(dampingRatio = 0.78f, stiffness = 450f))
+                },
+            ),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val l = lift.value
+            val lc = l.coerceIn(0f, 1f)
+            val p = pos.value
+            val cx = size.width / 2f
+            val half = (cx / spacingPx).toInt() + 2
+            val from = (p.roundToInt() - half).coerceAtLeast(0)
+            val to = (p.roundToInt() + half).coerceAtMost(last)
+
+            // the bars: tallest at the needle, shorter and fainter the further away they are
+            for (i in from..to) {
+                val x = cx + (i - p) * spacingPx
+                val away = abs(x - cx) / cx                                  // 0 at the needle, 1 at the card edge
+                val q = (i - p) / BarSigma
+                val bell = exp(-(q * q))                                     // 1 at the needle, falling to 0
+                val edge = (1f - away * away).coerceIn(0f, 1f)               // fade toward the sides
+                val appear = (lc * 1.6f - away * 0.6f).coerceIn(0f, 1f)      // grow outward from the needle as the capsule lands
+                if (appear <= 0f) continue
+                val bar = maxBar * (BarFloor + (1f - BarFloor) * bell) * appear
+                drawLine(
+                    BreakInk.copy(alpha = (edge * (0.26f + 0.42f * bell) * appear).coerceIn(0f, 1f)),
+                    Offset(x, baseY - bar), Offset(x, baseY),
+                    barW, StrokeCap.Round,
+                )
+                if (BreakLabelsOn) {
+                    labels[BreakStops[i]]?.let { text ->
+                        drawText(
+                            text,
+                            color = BreakInk,
+                            alpha = (edge * (0.2f + 0.4f * bell) * appear).coerceIn(0f, 1f),
+                            topLeft = Offset(x - text.size.width / 2f, needleEnd + hPx * 0.03f),
+                        )
+                    }
+                }
+            }
+
+            // the needle hangs from the capsule and grows as the capsule rises
+            val capBottom = startTop + (restTop - startTop) * l + btnHPx
+            if (needleEnd + needleW / 2f > capBottom - 1f) {
+                val needleTop = capBottom - btnHPx * 0.25f
+                drawLine(
+                    Color.Black.copy(alpha = 0.16f * lc),
+                    Offset(cx + shadowPx, needleTop + shadowPx), Offset(cx + shadowPx, needleEnd + shadowPx),
+                    needleW * 1.35f, StrokeCap.Round,
+                )
+                drawLine(BreakInk, Offset(cx, needleTop), Offset(cx, needleEnd), needleW, StrokeCap.Round)
+
+                // a small curve where the needle joins the capsule, like the video
+                val len = needleEnd - capBottom
+                val r = needleW * 1.5f * (len / (needleW * 4f)).coerceIn(0f, 1f)
+                if (r > 1f) {
+                    val y0 = capBottom - 2f
+                    val a = cx - needleW / 2f
+                    val b = cx + needleW / 2f
+                    fillet.reset()
+                    fillet.moveTo(a - r, y0)
+                    fillet.cubicTo(a - r / 3f, y0, a, y0 + r / 3f, a, y0 + r)
+                    fillet.lineTo(b, y0 + r)
+                    fillet.cubicTo(b, y0 + r / 3f, b + r / 3f, y0, b + r, y0)
+                    fillet.close()
+                    drawPath(fillet, BreakInk)
+                }
+            }
+        }
+
+        // the Start capsule: rises from the bottom, lands on the needle, rolls its minutes
+        val shape = RoundedCornerShape(CapsuleCorner)
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val press by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "startPress")
+        Box(
+            Modifier
+                .layout { measurable, constraints ->
+                    val l = lift.value
+                    val w = (startWPx + (endWPx - startWPx) * l.coerceIn(0f, 1f)).roundToInt()
+                    val hh = btnHPx.roundToInt()
+                    val placeable = measurable.measure(Constraints.fixed(w, hh))
+                    val x = ((constraints.maxWidth - w) / 2f).roundToInt()
+                    val y = (startTop + (restTop - startTop) * l).roundToInt()
+                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(x, y) }
+                }
+                .graphicsLayer { scaleX = press; scaleY = press }
+                .shadow(
+                    elevation = 8.dp, shape = shape, clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.25f),
+                    spotColor = Color.Black.copy(alpha = 0.35f),
+                )
+                .clip(shape)
+                .background(BreakInk)
+                .clickable(interactionSource = source, indication = null) { onStart() },
+            contentAlignment = Alignment.Center,
+        ) {
+            StartLabel(minutes, (btnH.value * 0.38f).sp)
+        }
+    }
+}
+
+/** "Start 25m break", where only the minutes roll (and blur) when they change, up or down. */
+@Composable
+private fun StartLabel(minutes: Int, size: TextUnit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Start ",
+            color = Color.White, fontFamily = CalSansFamily, fontSize = size,
+            fontWeight = FontWeight.SemiBold, maxLines = 1,
+        )
+        AnimatedContent(
+            targetState = minutes,
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (fadeIn(tween(70)) + slideInVertically(tween(120)) { dir * it / 2 }) togetherWith
+                    (fadeOut(tween(50)) + slideOutVertically(tween(100)) { -dir * it / 2 }) using
+                    SizeTransform(clip = false)
+            },
+            label = "breakMinutes",
+        ) { m ->
+            val blur by transition.animateDp(transitionSpec = { tween(100) }, label = "blur") {
+                if (it == EnterExitState.Visible) 0.dp else 6.dp
+            }
+            Text(
+                text = breakLabel(m),
+                modifier = if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
+                color = Color.White, fontFamily = CalSansFamily, fontSize = size,
+                fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
+        }
+        Text(
+            text = " break",
+            color = Color.White, fontFamily = CalSansFamily, fontSize = size,
+            fontWeight = FontWeight.SemiBold, maxLines = 1,
+        )
+    }
+}
+
+/** Haptics for the break picker: a tick per minute, a firmer click on every fifth, a thump when the capsule lands. */
+private class BreakHaptics(private val vibrator: Vibrator?) {
+    private var last = 0L
+
+    private fun fire(effect: VibrationEffect) {
+        runCatching { vibrator?.vibrate(effect) }
+    }
+
+    fun notch(strong: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (now - last < 24L) return          // a fast fling must not queue vibrations
+        last = now
+        fire(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                VibrationEffect.createPredefined(if (strong) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_TICK)
+            } else {
+                VibrationEffect.createOneShot(if (strong) 16L else 8L, if (strong) 230 else 150)
+            },
+        )
+    }
+
+    fun land() {
+        fire(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+            else VibrationEffect.createOneShot(24L, 255),
+        )
+    }
+}
+
+@Composable
+private fun rememberBreakHaptics(): BreakHaptics {
+    val context = LocalContext.current
+    return remember(context) {
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        BreakHaptics(vibrator)
     }
 }
