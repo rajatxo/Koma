@@ -69,11 +69,9 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -618,15 +616,12 @@ fun TimerScreen() {
                     .graphicsLayer { alpha = headFade.value },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                Text(
-                    text = focus.stat,
+                FocusStatLine(
+                    text = focus,
+                    width = screenW,
+                    endless = minutes < 0,
+                    total = total,
                     modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
-                    color = FocusGold,
-                    fontFamily = CalSansFamily,
-                    fontSize = (screenW.value * 0.044f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
                 )
                 BreakDock(
                     width = contentW,
@@ -1054,41 +1049,47 @@ private fun TimerCapsule(
                 .fillMaxHeight()
                 .premiumFace(pillH / 2f, pillH),
         ) {
-            if (open > 0.02f) {
-                RulerStrip(
-                    pos = pos,
-                    goal = goal,
-                    height = openH - pillH,
-                    spacing = width * 0.037f,
-                    modifier = Modifier
+            // closed: the time, as before
+            if (open < 0.4f) {
+                Box(
+                    Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(openH - pillH)
-                        .graphicsLayer { alpha = ((o - 0.35f) / 0.65f).coerceIn(0f, 1f) },
-                )
+                        .height(pillH)
+                        .graphicsLayer { alpha = (1f - o * 2.5f).coerceIn(0f, 1f) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onToggle() },
+                    contentAlignment = Alignment.Center,
+                ) { TimeSwap(current, pillH) }
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(pillH)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onToggle() },
-                contentAlignment = Alignment.Center,
-            ) { TimeSwap(current, pillH, fast = expanded) }
+            // open: the same bars-and-needle timeline as the break picker, in white on the dark card
+            if (open > 0.02f) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .requiredSize(width, openH)
+                        .graphicsLayer { alpha = ((o - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                ) {
+                    TimerTimeline(
+                        pos = pos,
+                        goal = goal,
+                        current = current,
+                        width = width,
+                        height = openH,
+                        pillH = pillH,
+                        onToggle = onToggle,
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * The time. With the ruler open the number just changes, instantly, so a fast scroll can never
- * leave it half faded. With the − / + buttons the old text blurs out and slides away and the
- * new one blurs in from the other side, quickly.
- */
+/** With the − / + buttons the old text blurs out and slides away and the new one blurs in. */
 @Composable
-private fun TimeSwap(index: Int, pillH: Dp, fast: Boolean) {
-    if (fast) {
-        TimeText(index, pillH)
-        return
-    }
+private fun TimeSwap(index: Int, pillH: Dp) {
     AnimatedContent(
         targetState = index,
         transitionSpec = {
@@ -1110,16 +1111,125 @@ private fun TimeSwap(index: Int, pillH: Dp, fast: Boolean) {
 }
 
 @Composable
-private fun TimeText(index: Int, pillH: Dp, modifier: Modifier = Modifier) {
+private fun TimeText(index: Int, pillH: Dp, modifier: Modifier = Modifier, color: Color = KomaColors.Cream) {
     Text(
         text = stopLabel(TimerStops[index]),
-        color = KomaColors.Cream,
+        color = color,
         fontFamily = CalSansFamily,
         fontSize = (pillH.value * 0.42f).sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = modifier,
     )
+}
+
+/**
+ * The main timer's open timeline: the same bars, labels and needle as the break picker.
+ * The ink is white on the dark card, and the chosen time rides at the top in a white capsule
+ * with dark text.
+ */
+@Composable
+private fun TimerTimeline(
+    pos: Animatable<Float, AnimationVector1D>,
+    goal: MutableIntState,
+    current: Int,
+    width: Dp,
+    height: Dp,
+    pillH: Dp,
+    onToggle: () -> Unit,
+) {
+    val last = TimerStops.lastIndex
+    val density = LocalDensity.current
+    val spacing = width * 0.037f
+    val spacingPx = with(density) { spacing.toPx() }
+    val headH = pillH * 0.82f
+    val headTop = height * 0.07f
+    val headHPx = with(density) { headH.toPx() }
+    val headTopPx = with(density) { headTop.toPx() }
+
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        fontFamily = CalSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = (height.value * 0.085f).sp,
+    )
+    val labels = remember(labelStyle) { RulerLabels.mapValues { measurer.measure(it.value, labelStyle) } }
+
+    Box(
+        Modifier
+            .width(width)
+            .height(height)
+            .rulerDrag(pos, goal, last, spacingPx),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val p = pos.value
+            val cx = size.width / 2f
+            val baseY = size.height * 0.78f
+            val maxBar = size.height * 0.20f
+            val needleEnd = baseY + size.height * 0.035f
+            waveBars(
+                pos = p,
+                stops = TimerStops,
+                labels = labels,
+                spacingPx = spacingPx,
+                baseY = baseY,
+                maxBar = maxBar,
+                barW = size.height * 0.022f,
+                ink = Color.White,
+                appear = 1f,
+                labelTop = needleEnd + size.height * 0.015f,
+            )
+            // the needle hangs from behind the white head and runs through the bars
+            drawLine(
+                Color.White,
+                Offset(cx, headTopPx + headHPx * 0.5f),
+                Offset(cx, needleEnd),
+                headHPx * 0.115f, StrokeCap.Round,
+            )
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = headTop)
+                .width(width * 0.54f)
+                .height(headH)
+                .shadow(
+                    8.dp, RoundedCornerShape(CapsuleCorner), clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.25f),
+                    spotColor = Color.Black.copy(alpha = 0.35f),
+                )
+                .clip(RoundedCornerShape(CapsuleCorner))
+                .background(Color.White)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onToggle() },
+            contentAlignment = Alignment.Center,
+        ) {
+            TimeText(current, pillH, color = Ink)
+        }
+    }
+}
+
+/** Widest width for [text] when every digit is swapped for the widest digit in the font. */
+private fun widestTextWidth(text: String, measurer: TextMeasurer, style: TextStyle): Int {
+    if (text.none { it.isDigit() }) return measurer.measure(text, style).size.width
+    val widest = ('0'..'9').maxBy { measurer.measure(it.toString(), style).size.width }
+    return measurer.measure(text.map { if (it.isDigit()) widest else it }.joinToString(""), style).size.width
+}
+
+/** Width of the widest humanTime string that can show a countdown from [maxSeconds]. */
+private fun maxTimeSlotWidth(maxSeconds: Float, measurer: TextMeasurer, style: TextStyle): Int {
+    val candidates = mutableListOf("59 sec")
+    if (maxSeconds >= 60f) {
+        val minutes = ceil(maxSeconds / 60f).toInt()
+        candidates += "9".repeat(minutes.toString().length) + " min"
+    }
+    if (maxSeconds >= 3600f) {
+        val hours = maxSeconds.toInt() / 3600
+        candidates += "9".repeat(hours.toString().length) + "h 59m"
+    }
+    return candidates.maxOf { widestTextWidth(it, measurer, style) }
 }
 
 /** Round − / + button. Press and hold to keep stepping. */
@@ -1162,86 +1272,74 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
     }
 }
 
-/**
- * The scroll animation inside the card: ticks slide under a white marker as you drag, keep
- * gliding after you let go, then settle on a stop. Ends fade out.
- */
+/** Shared timeline drag physics: snap with the finger, glide on release, settle on a stop. */
 @Composable
-private fun RulerStrip(
+private fun Modifier.rulerDrag(
     pos: Animatable<Float, AnimationVector1D>,
     goal: MutableIntState,
-    height: Dp,
-    spacing: Dp,
-    modifier: Modifier = Modifier,
-    stops: List<Int> = TimerStops,
-    labelMap: Map<Int, String> = RulerLabels,
-    ink: Color = Color.White,
-    boost: Float = 1f,                                  // >1 makes the marks stronger on a light card
-    isBig: (Int) -> Boolean = { it < 0 || it % 60 == 0 },
-    isMid: (Int) -> Boolean = { it % 30 == 0 },
-) {
+    last: Int,
+    spacingPx: Float,
+): Modifier {
     val scope = rememberCoroutineScope()
-    val last = stops.lastIndex
-    val spacingPx = with(LocalDensity.current) { spacing.toPx() }
-    val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(
-        fontFamily = CalSansFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = (height.value * 0.17f).sp,
-    )
-    val labels = remember(labelStyle, labelMap) { labelMap.mapValues { measurer.measure(it.value, labelStyle) } }
     val drag = rememberDraggableState { dx ->
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             pos.snapTo((pos.value - dx / spacingPx).coerceIn(0f, last.toFloat()))
         }
     }
+    return this.draggable(
+        state = drag,
+        orientation = Orientation.Horizontal,
+        onDragStarted = { pos.stop() },
+        onDragStopped = { v ->
+            pos.animateDecay(-v / spacingPx, exponentialDecay(frictionMultiplier = 1.8f))
+            val settle = pos.value.roundToInt().coerceIn(0, last)
+            goal.intValue = settle
+            pos.animateTo(settle.toFloat(), spring(dampingRatio = 0.78f, stiffness = 450f))
+        },
+    )
+}
 
-    Canvas(
-        modifier.draggable(
-            state = drag,
-            orientation = Orientation.Horizontal,
-            onDragStarted = { pos.stop() },
-            onDragStopped = { v ->
-                pos.animateDecay(-v / spacingPx, exponentialDecay(frictionMultiplier = 1.8f))
-                val settle = pos.value.roundToInt().coerceIn(0, last)
-                goal.intValue = settle
-                pos.animateTo(settle.toFloat(), spring(dampingRatio = 0.9f, stiffness = 400f))
-            },
-        ),
-    ) {
-        val p = pos.value
-        val cx = size.width / 2f
-        val baseY = size.height * 0.56f
-        val half = (cx / spacingPx).toInt() + 2
-        val from = (p.roundToInt() - half).coerceAtLeast(0)
-        val to = (p.roundToInt() + half).coerceAtMost(last)
+/** Bars that swell under the needle and fade toward the sides, with optional labels under them. */
+private fun DrawScope.waveBars(
+    pos: Float,
+    stops: List<Int>,
+    labels: Map<Int, TextLayoutResult>,
+    spacingPx: Float,
+    baseY: Float,
+    maxBar: Float,
+    barW: Float,
+    ink: Color,
+    appear: Float,
+    labelTop: Float,
+) {
+    val last = stops.lastIndex
+    val cx = size.width / 2f
+    val half = (cx / spacingPx).toInt() + 2
+    val from = (pos.roundToInt() - half).coerceAtLeast(0)
+    val to = (pos.roundToInt() + half).coerceAtMost(last)
 
-        for (i in from..to) {
-            val x = cx + (i - p) * spacingPx
-            val edge = (1f - (abs(x - cx) / cx).pow(2f)).coerceIn(0f, 1f)   // fades toward the sides
-            val v = stops[i]
-            val big = isBig(v)
-            val len = size.height * if (big) 0.30f else if (isMid(v)) 0.21f else 0.14f
-            drawLine(
-                ink.copy(alpha = (edge * (if (big) 0.6f else 0.3f) * boost).coerceIn(0f, 1f)),
-                Offset(x, baseY - len), Offset(x, baseY),
-                size.height * 0.028f, StrokeCap.Round,
-            )
-            labels[v]?.let { text ->
-                drawText(
-                    text,
-                    color = ink,
-                    alpha = (edge * 0.5f * boost).coerceIn(0f, 1f),
-                    topLeft = Offset(x - text.size.width / 2f, baseY + size.height * 0.14f),
-                )
-            }
-        }
-        // the marker you read the value from
+    for (i in from..to) {
+        val x = cx + (i - pos) * spacingPx
+        val away = abs(x - cx) / cx                                  // 0 at the needle, 1 at the card edge
+        val q = (i - pos) / BarSigma
+        val bell = exp(-(q * q))                                     // 1 at the needle, falling to 0
+        val edge = (1f - away * away).coerceIn(0f, 1f)               // fade toward the sides
+        val vis = (appear * 1.6f - away * 0.6f).coerceIn(0f, 1f)
+        if (vis <= 0f) continue
+        val bar = maxBar * (BarFloor + (1f - BarFloor) * bell) * vis
         drawLine(
-            ink,
-            Offset(cx, baseY - size.height * 0.40f), Offset(cx, baseY + size.height * 0.04f),
-            size.height * 0.045f, StrokeCap.Round,
+            ink.copy(alpha = (edge * (0.26f + 0.42f * bell) * vis).coerceIn(0f, 1f)),
+            Offset(x, baseY - bar), Offset(x, baseY),
+            barW, StrokeCap.Round,
         )
+        labels[stops[i]]?.let { text ->
+            drawText(
+                text,
+                color = ink,
+                alpha = (edge * (0.2f + 0.4f * bell) * vis).coerceIn(0f, 1f),
+                topLeft = Offset(x - text.size.width / 2f, labelTop),
+            )
+        }
     }
 }
 
@@ -1502,7 +1600,13 @@ private fun FocusQuote(line: String, size: Dp) {
     }
 }
 
-private class FocusText(val stat: AnnotatedString, val line: String)
+private class FocusText(
+    val lead: String,
+    val mid: String,
+    val tail: String?,
+    val suffix: String,
+    val line: String,
+)
 
 private fun humanTime(seconds: Float): String {
     val s = ceil(seconds.coerceAtLeast(0f)).toInt()
@@ -1580,21 +1684,26 @@ private fun focusText(
     val span = if (endless) 3600f else total
     val toGold = span * PureGoldAt - elapsed
     val left = total - elapsed
-    val stat = buildAnnotatedString {
-        fun num(t: String) = withStyle(SpanStyle(color = FocusGold)) { append(t) }
-        fun word(t: String) = withStyle(SpanStyle(color = KomaColors.Cream)) { append(t) }
-        when {
-            done -> { num("100%"); word(" focused · pure gold") }
-            else -> {
-                num(if (endless) humanTime(elapsed) else "$pct%")
-                word(" focused · ")
-                when {
-                    endless && toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
-                    endless -> word("pure gold")
-                    toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
-                    else -> { num(humanTime(left)); word(" left") }
-                }
-            }
+    val nbsp = "\u00A0"
+    val doneLine = done || (endless && toGold <= 0f)
+    val lead = when {
+        done -> "100%"
+        endless -> humanTime(elapsed)
+        else -> "$pct%"
+    }
+    val mid: String
+    val tail: String?
+    val suffix: String
+    when {
+        doneLine -> {
+            mid = "${nbsp}focused ·${nbsp}pure gold"
+            tail = null
+            suffix = ""
+        }
+        else -> {
+            mid = "${nbsp}focused ·$nbsp"
+            tail = humanTime(if (toGold > 0f) toGold else left)
+            suffix = if (toGold > 0f) "${nbsp}to pure gold" else "${nbsp}left"
         }
     }
     val lines = when {
@@ -1609,7 +1718,66 @@ private fun focusText(
         else -> LateLines
     }
     // the line changes every half minute, so it stays long enough to read
-    return FocusText(stat, lines[(elapsed / 30f).toInt() % lines.size])
+    return FocusText(lead, mid, tail, suffix, lines[(elapsed / 30f).toInt() % lines.size])
+}
+
+/** The stat line, with fixed numeric slots so the words never shift as the numbers change. */
+@Composable
+private fun FocusStatLine(
+    text: FocusText,
+    width: Dp,
+    endless: Boolean,
+    total: Float,
+    modifier: Modifier = Modifier,
+) {
+    val size = (width.value * 0.044f).sp
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(
+        fontFamily = CalSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = size,
+        fontFeatureSettings = "tnum",
+    )
+    val pctLead = text.lead.endsWith("%")
+    val leadW = remember(pctLead, endless, size, total) {
+        with(density) {
+            val px = if (pctLead) widestTextWidth("100%", measurer, style)
+            else maxTimeSlotWidth(if (endless) total else 86400f, measurer, style)
+            px.toDp()
+        }
+    }
+    val maxTail = if (endless) 3600f * PureGoldAt else total * PureGoldAt
+    val tailW = remember(maxTail, size) {
+        with(density) { maxTimeSlotWidth(maxTail, measurer, style).toDp() }
+    }
+    val tail = text.tail
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text.lead,
+            color = FocusGold,
+            style = style,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.width(leadW),
+        )
+        Text(text.mid, color = KomaColors.Cream, style = style, maxLines = 1)
+        if (tail != null) {
+            Text(
+                text = tail,
+                color = FocusGold,
+                style = style,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier.width(tailW),
+            )
+            Text(text.suffix, color = KomaColors.Cream, style = style, maxLines = 1)
+        }
+    }
 }
 
 // ───────────────────────── take a break ─────────────────────────
@@ -1662,8 +1830,9 @@ private const val BarFloor = 0.2f        // far-away bars keep this share of the
 private const val CapsuleCorner = 44     // corner of the black capsule in % (50 = full pill)
 private const val BreakLabelsOn = true   // 5m / 10m / 15m under the bars; false = bars only, like the video
 
-/** Minutes as the capsule shows them: 5m … 59m, 1h. */
-private fun breakLabel(minutes: Int): String = if (minutes == 60) "1h" else "${minutes}m"
+/** Minutes as two fixed digits, with the unit separate: 01m … 59m, 01h for an hour. */
+private fun breakNumber(minutes: Int): String = if (minutes == 60) "01" else "%02d".format(minutes)
+private fun breakUnit(minutes: Int): String = if (minutes == 60) "h" else "m"
 
 /**
  * Where Hold to Focus was. A capsule: Take a break. Tap it and it grows upward into a
@@ -1689,13 +1858,14 @@ private fun BreakDock(
 ) {
     val view = LocalView.current
     val haptics = rememberBreakHaptics()
+    val tick = rememberTicker()
     val last = BreakStops.lastIndex
     val minutes by remember { derivedStateOf { BreakStops[pos.value.roundToInt().coerceIn(0, last)] } }
 
-    // one haptic per notch while the card is open, a firmer one on every fifth minute
+    // the same one-short-tick-per-notch haptic as the main timer timeline
     var seen by remember { mutableIntStateOf(minutes) }
     LaunchedEffect(minutes) {
-        if (open && minutes != seen) haptics.notch(strong = minutes % 5 == 0)
+        if (open && minutes != seen) tick()
         seen = minutes
     }
 
@@ -1856,7 +2026,6 @@ private fun BreakRuler(
     spacing: Dp,
     onStart: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val last = BreakStops.lastIndex
     val density = LocalDensity.current
     val spacingPx = with(density) { spacing.toPx() }
@@ -1881,66 +2050,33 @@ private fun BreakRuler(
         fontWeight = FontWeight.Medium,
         fontSize = (height.value * 0.085f).sp,
     )
-    val labels = remember(labelStyle) { BreakLabels.mapValues { measurer.measure(it.value, labelStyle) } }
-    val fillet = remember { Path() }
-
-    val drag = rememberDraggableState { dx ->
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            pos.snapTo((pos.value - dx / spacingPx).coerceIn(0f, last.toFloat()))
-        }
+    val labels = remember(labelStyle) {
+        (if (BreakLabelsOn) BreakLabels else emptyMap()).mapValues { measurer.measure(it.value, labelStyle) }
     }
+    val fillet = remember { Path() }
 
     Box(
         Modifier
             .width(width)
             .height(height)
-            .draggable(
-                state = drag,
-                orientation = Orientation.Horizontal,
-                onDragStarted = { pos.stop() },
-                onDragStopped = { v ->
-                    pos.animateDecay(-v / spacingPx, exponentialDecay(frictionMultiplier = 1.8f))
-                    val settle = pos.value.roundToInt().coerceIn(0, last)
-                    goal.intValue = settle
-                    pos.animateTo(settle.toFloat(), spring(dampingRatio = 0.78f, stiffness = 450f))
-                },
-            ),
+            .rulerDrag(pos, goal, last, spacingPx),
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val l = lift.value
             val lc = l.coerceIn(0f, 1f)
-            val p = pos.value
             val cx = size.width / 2f
-            val half = (cx / spacingPx).toInt() + 2
-            val from = (p.roundToInt() - half).coerceAtLeast(0)
-            val to = (p.roundToInt() + half).coerceAtMost(last)
-
-            // the bars: tallest at the needle, shorter and fainter the further away they are
-            for (i in from..to) {
-                val x = cx + (i - p) * spacingPx
-                val away = abs(x - cx) / cx                                  // 0 at the needle, 1 at the card edge
-                val q = (i - p) / BarSigma
-                val bell = exp(-(q * q))                                     // 1 at the needle, falling to 0
-                val edge = (1f - away * away).coerceIn(0f, 1f)               // fade toward the sides
-                val appear = (lc * 1.6f - away * 0.6f).coerceIn(0f, 1f)      // grow outward from the needle as the capsule lands
-                if (appear <= 0f) continue
-                val bar = maxBar * (BarFloor + (1f - BarFloor) * bell) * appear
-                drawLine(
-                    BreakInk.copy(alpha = (edge * (0.26f + 0.42f * bell) * appear).coerceIn(0f, 1f)),
-                    Offset(x, baseY - bar), Offset(x, baseY),
-                    barW, StrokeCap.Round,
-                )
-                if (BreakLabelsOn) {
-                    labels[BreakStops[i]]?.let { text ->
-                        drawText(
-                            text,
-                            color = BreakInk,
-                            alpha = (edge * (0.2f + 0.4f * bell) * appear).coerceIn(0f, 1f),
-                            topLeft = Offset(x - text.size.width / 2f, needleEnd + hPx * 0.03f),
-                        )
-                    }
-                }
-            }
+            waveBars(
+                pos = pos.value,
+                stops = BreakStops,
+                labels = labels,
+                spacingPx = spacingPx,
+                baseY = baseY,
+                maxBar = maxBar,
+                barW = barW,
+                ink = BreakInk,
+                appear = lc,
+                labelTop = needleEnd + hPx * 0.03f,
+            )
 
             // the needle hangs from the capsule and grows as the capsule rises
             val capBottom = startTop + (restTop - startTop) * l + btnHPx
@@ -2003,44 +2139,66 @@ private fun BreakRuler(
     }
 }
 
-/** "Start 25m break", where only the minutes roll (and blur) when they change, up or down. */
+/** "Start 25m break", with fixed slots: only the two-digit number rolls and blurs. */
 @Composable
 private fun StartLabel(minutes: Int, size: TextUnit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(
+        fontFamily = CalSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = size,
+        fontFeatureSettings = "tnum",
+    )
+    val numW = remember(size) { with(density) { widestTextWidth("00", measurer, style).toDp() } }
+    val unitW = remember(size) {
+        with(density) {
+            maxOf(
+                measurer.measure("h", style).size.width,
+                measurer.measure("m", style).size.width,
+            ).toDp()
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Text(
-            text = "Start ",
-            color = Color.White, fontFamily = CalSansFamily, fontSize = size,
-            fontWeight = FontWeight.SemiBold, maxLines = 1,
+            text = "Start\u00A0",
+            color = Color.White, style = style, maxLines = 1,
         )
-        AnimatedContent(
-            targetState = minutes,
-            transitionSpec = {
-                val dir = if (targetState > initialState) 1 else -1
-                (fadeIn(tween(70)) + slideInVertically(tween(120)) { dir * it / 2 }) togetherWith
-                    (fadeOut(tween(50)) + slideOutVertically(tween(100)) { -dir * it / 2 }) using
-                    SizeTransform(clip = false)
-            },
-            label = "breakMinutes",
-        ) { m ->
-            val blur by transition.animateDp(transitionSpec = { tween(100) }, label = "blur") {
-                if (it == EnterExitState.Visible) 0.dp else 6.dp
+        Box(Modifier.width(numW), contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = minutes,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (fadeIn(tween(60)) + slideInVertically(tween(95)) { dir * it / 2 }) togetherWith
+                        (fadeOut(tween(40)) + slideOutVertically(tween(80)) { -dir * it / 2 }) using
+                        SizeTransform(clip = false)
+                },
+                label = "breakMinutes",
+            ) { m ->
+                val blur by transition.animateDp(transitionSpec = { tween(80) }, label = "blur") {
+                    if (it == EnterExitState.Visible) 0.dp else 3.dp
+                }
+                Text(
+                    text = breakNumber(m),
+                    modifier = if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
+                    color = Color.White, style = style, maxLines = 1,
+                )
             }
+        }
+        Box(Modifier.width(unitW), contentAlignment = Alignment.Center) {
             Text(
-                text = breakLabel(m),
-                modifier = if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
-                color = Color.White, fontFamily = CalSansFamily, fontSize = size,
-                fontWeight = FontWeight.SemiBold, maxLines = 1,
+                text = breakUnit(minutes),
+                color = Color.White, style = style, maxLines = 1,
             )
         }
         Text(
-            text = " break",
-            color = Color.White, fontFamily = CalSansFamily, fontSize = size,
-            fontWeight = FontWeight.SemiBold, maxLines = 1,
+            text = "\u00A0break",
+            color = Color.White, style = style, maxLines = 1,
         )
     }
 }
 
-/** Haptics for the break picker: a tick per minute, a firmer click on every fifth, a thump when the capsule lands. */
+/** The soft thump when the break capsule lands; timeline ticks use rememberTicker. */
 private class BreakHaptics(context: Context) {
     // Resolved on first use, so merely opening the full screen does no vibrator binder work.
     private val vibrator: Vibrator? by lazy {
@@ -2051,30 +2209,14 @@ private class BreakHaptics(context: Context) {
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
     }
-    private var last = 0L
-
-    private fun fire(effect: VibrationEffect) {
-        runCatching { vibrator?.vibrate(effect) }
-    }
-
-    fun notch(strong: Boolean) {
-        val now = SystemClock.uptimeMillis()
-        if (now - last < 24L) return          // a fast fling must not queue vibrations
-        last = now
-        fire(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                VibrationEffect.createPredefined(if (strong) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_TICK)
-            } else {
-                VibrationEffect.createOneShot(if (strong) 16L else 8L, if (strong) 230 else 150)
-            },
-        )
-    }
 
     fun land() {
-        fire(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-            else VibrationEffect.createOneShot(24L, 255),
-        )
+        runCatching {
+            vibrator?.vibrate(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+                else VibrationEffect.createOneShot(24L, 255),
+            )
+        }
     }
 }
 
