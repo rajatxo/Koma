@@ -11,11 +11,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.rajatxo.koma.data.KomaAccountStore
-import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.screens.HomeScreen
 import com.rajatxo.koma.ui.screens.OnboardingScreen
 import com.rajatxo.koma.ui.screens.SplashScreen
-import com.rajatxo.koma.ui.screens.SplashTarget
 
 @Composable
 fun KomaRoot() {
@@ -29,13 +27,6 @@ fun KomaRoot() {
 
     // The splash covers the first page while it warms: fog, chains and a restored session.
     var splashDone by remember { mutableStateOf(false) }
-    val splashTarget = remember {
-        when {
-            !onboardingComplete -> SplashTarget.Onboarding
-            FocusService.running(context) -> SplashTarget.Focus
-            else -> SplashTarget.Home
-        }
-    }
 
     Box(Modifier.fillMaxSize()) {
         if (onboardingComplete) {
@@ -65,6 +56,6 @@ fun KomaRoot() {
             )
         }
 
-        if (!splashDone) SplashScreen(target = splashTarget, onDone = { splashDone = true })
+        if (!splashDone) SplashScreen(onDone = { splashDone = true })
     }
 }
