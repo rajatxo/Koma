@@ -529,16 +529,20 @@ fun TimerScreen() {
                         ) { breakOpen = false },
                 )
             }
-            // a soft shade behind the words, so they read over the chains
+            // A soft shade behind the words, so they read over the chains. It stops at the top
+            // edge of the case: the words sit just above the watch, and the fade must never dim
+            // the dial.
+            val caseTop = constraints.maxHeight * FullCenterY -
+                watchRadius(constraints.maxWidth.toFloat()) * (1f + FullGrow)
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(screenH * 0.42f)
+                    .height(with(LocalDensity.current) { caseTop.coerceAtLeast(0f).toDp() })
                     .graphicsLayer { alpha = headFade.value }
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xD9000000), 0.55f to Color(0x8C000000), 1f to Color.Transparent,
+                            0f to Color(0xD9000000), 0.72f to Color(0xA6000000), 1f to Color.Transparent,
                         ),
                     ),
             )

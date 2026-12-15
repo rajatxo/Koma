@@ -116,6 +116,9 @@ private fun DrawScope.layer(item: Any, c: Offset, k: Float, alpha: Float = 1f, g
 /** Where the watch sits in full screen, as a fraction of the height: a little above dead centre. */
 const val FullCenterY = 0.46f
 
+/** How much the watch grows on the way to the middle; its top edge depends on this too. */
+const val FullGrow = 0.08f
+
 private fun DrawScope.fullShift(c: Offset, m: Float): Float = (size.height * FullCenterY - c.y) * m
 
 /** Glides the watch, and whatever is fixed to it, to the middle of the screen. */
@@ -123,7 +126,7 @@ fun DrawScope.fullMotion(c: Offset, m: Float, content: DrawScope.() -> Unit) {
     val shift = fullShift(c, m)
     withTransform({
         translate(0f, shift)
-        scale(1f + 0.08f * m, 1f + 0.08f * m, c)
+        scale(1f + FullGrow * m, 1f + FullGrow * m, c)
     }, content)
 }
 
