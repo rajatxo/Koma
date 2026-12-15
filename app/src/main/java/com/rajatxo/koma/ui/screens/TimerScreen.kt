@@ -134,10 +134,6 @@ var timerIsFullScreen by mutableStateOf(false)
     private set
 
 private const val FullScreenMillis = 1300     // same feel as the page opening
-private const val StopAsk = "Wanna Stop early??"
-private const val MeetMillis = 300              // blur swap: break/stat leave as stop/question arrive
-private const val SwapBlur = 7f                 // how soft the leaving text is at the halfway point
-private const val ShadeTail = 0.18f          // the word shade's fade-out below the last line
 private const val HeadFadeOutMillis = 160     // the full-screen words leave in a blink, not with the glide
 
 @Composable
@@ -206,7 +202,6 @@ fun TimerScreen() {
             } else if ((now - startedAt) * Speed >= total * 1000f) {
                 done = true
                 startedAt = 0L
-                leaveAsk = false   // the stop question dies with the session
             }
             delay(50)
         }
@@ -256,12 +251,6 @@ fun TimerScreen() {
     val showControls by remember { derivedStateOf { progress.value < 0.999f } }
     // stays composed while the page fades back out, so the exit is the reverse of the entry
     val fullUi by remember { derivedStateOf { full || progress.value > 0.001f } }
-    // Take a break and the stat line blur into Stop session and the question, as one move
-    val stopSwap by animateFloatAsState(
-        if (leaveAsk) 1f else 0f,
-        tween(MeetMillis, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)),
-        label = "stopSwap",
-    )
     // the cross, name, music icon, quote and capsule: fade in with the page, out fast on the cross
     val headFade = remember { Animatable(0f) }
     LaunchedEffect(full) {
@@ -302,14 +291,9 @@ fun TimerScreen() {
         leaveAsk = false
     }
 
-    // leaving mid-session is asked about first; done or idle just leaves, and a second
-    // press on the cross takes the question back
+    // leaving mid-session is asked about first; done or idle just leaves
     val requestLeave = {
-        when {
-            leaveAsk -> leaveAsk = false
-            startedAt > 0L && !done -> leaveAsk = true
-            else -> leave()
-        }
+        if (startedAt > 0L && !done) leaveAsk = true else leave()
     }
 
     BackHandler(enabled = full) {
@@ -545,31 +529,27 @@ fun TimerScreen() {
                         ) { breakOpen = false },
                 )
             }
+            // a soft shade behind the words, so they read over the chains
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(screenH * 0.42f)
+                    .graphicsLayer { alpha = headFade.value }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0xD9000000), 0.55f to Color(0x8C000000), 1f to Color.Transparent,
+                        ),
+                    ),
+            )
             // the cross, the session name, the bar and the words under it
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    // alpha has to wrap the shade too, or it outlives the words on the way out
-                    .graphicsLayer { alpha = headFade.value }
-                    // A soft shade behind the words, so they read over the chains. It is drawn by
-                    // the words themselves, so it always ends a little below the last line and
-                    // never reaches the watch.
-                    .drawBehind {
-                        val tail = size.height * ShadeTail
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color(0xD9000000),
-                                0.70f to Color(0x8C000000),
-                                (size.height / (size.height + tail)) to Color(0x4D000000),
-                                1f to Color.Transparent,
-                                endY = size.height + tail,
-                            ),
-                            size = Size(size.width, size.height + tail),
-                        )
-                    }
                     .statusBarsPadding()
-                    .padding(top = screenW * 0.04f),
+                    .padding(top = screenW * 0.04f)
+                    .graphicsLayer { alpha = headFade.value },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.fillMaxWidth().height(screenW * 0.11f)) {
@@ -603,7 +583,7 @@ fun TimerScreen() {
                             data = MusicPath,
                             viewBox = 20f,
                             box = screenW * 0.075f,
-                            color = if (musicOn && startedAt > 0L) FocusGold else Color.White.copy(alpha = 0.45f),
+                            color = if (musicOn) FocusGold else Color.White.copy(alpha = 0.45f),
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(end = screenW * 0.05f)
@@ -631,32 +611,16 @@ fun TimerScreen() {
                     .graphicsLayer { alpha = headFade.value },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                Box(Modifier.padding(bottom = breakH + screenW * 0.035f)) {
-                    Text(
-                        text = focus.stat,
-                        modifier = Modifier
-                            .graphicsLayer { alpha = 1f - stopSwap }
-                            .blur((stopSwap * SwapBlur).dp, BlurredEdgeTreatment.Unbounded),
-                        color = FocusGold,
-                        fontFamily = CalSansFamily,
-                        fontSize = (screenW.value * 0.044f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = StopAsk,
-                        modifier = Modifier
-                            .graphicsLayer { alpha = stopSwap }
-                            .blur(((1f - stopSwap) * SwapBlur).dp, BlurredEdgeTreatment.Unbounded),
-                        color = FocusGold,
-                        fontFamily = CalSansFamily,
-                        fontSize = (screenW.value * 0.044f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
-                }
+                Text(
+                    text = focus.stat,
+                    modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
+                    color = FocusGold,
+                    fontFamily = CalSansFamily,
+                    fontSize = (screenW.value * 0.044f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
                 BreakDock(
                     width = contentW,
                     capsuleH = breakH,
@@ -664,8 +628,8 @@ fun TimerScreen() {
                     done = done,
                     onBreak = onBreak,
                     leaveAsk = leaveAsk,
-                    stopSwap = stopSwap,
                     onLeave = { leave() },
+                    onStay = { leaveAsk = false },
                     breakLeft = breakLeft,
                     open = breakOpen,
                     onToggle = { breakOpen = !breakOpen },
@@ -1650,7 +1614,7 @@ private fun focusText(
 
 private val FocusGold = Color(0xFFE2B04A)             // the same gold as the dust in the chains scene
 
-private val LeaveRedTop = Color(0xFF8E2329)             // Stop session
+private val LeaveRedTop = Color(0xFF8E2329)             // the leave-early card
 private val LeaveRedBottom = Color(0xFF3B0D10)
 
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
@@ -1705,8 +1669,8 @@ private fun BreakDock(
     done: Boolean,
     onBreak: Boolean,
     leaveAsk: Boolean,
-    stopSwap: Float,
     onLeave: () -> Unit,
+    onStay: () -> Unit,
     breakLeft: Int,
     open: Boolean,
     onToggle: () -> Unit,
@@ -1722,7 +1686,7 @@ private fun BreakDock(
     LaunchedEffect(minutes) { if (open) tick() }
 
     val showCard = open && !done && !onBreak
-    val expanded = showCard
+    val expanded = showCard || leaveAsk
     val grow by animateFloatAsState(
         if (expanded) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
     )
@@ -1732,10 +1696,7 @@ private fun BreakDock(
     val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
     val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
     val shape = RoundedCornerShape(capsuleH / 2f)
-    val ink = when {
-        done -> Color.White
-        else -> lerp(BreakInk, Color.White, stopSwap)
-    }
+    val ink = if (done) Color.White else BreakInk
     val labelSize = (capsuleH.value * 0.36f).sp
     val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
     Box(Modifier.width(width).height(openH)) {
@@ -1748,12 +1709,8 @@ private fun BreakDock(
                 .background(
                     when {
                         done -> Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom))
-                        else -> Brush.verticalGradient(
-                            listOf(
-                                lerp(BreakGreyTop, LeaveRedTop, stopSwap),
-                                lerp(BreakGreyBottom, LeaveRedBottom, stopSwap),
-                            ),
-                        )
+                        leaveAsk -> Brush.verticalGradient(listOf(LeaveRedTop, LeaveRedBottom))
+                        else -> Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom))
                     },
                 )
                 .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
@@ -1764,7 +1721,6 @@ private fun BreakDock(
                 ) {
                     when {
                         done -> onDone()
-                        leaveAsk -> onLeave()
                         onBreak -> onResume()
                         else -> onToggle()
                     }
@@ -1785,32 +1741,82 @@ private fun BreakDock(
                         CheckMark(ink, capsuleH * 0.40f)
                         Spacer(Modifier.width(capsuleH * 0.12f))
                     }
-                    // both labels sit on the same spot: one blurs away as the other blurs in
-                    Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = when {
+                            done -> "Done"
+                            onBreak -> "Resume · %d:%02d".format(breakLeft / 60, breakLeft % 60)
+                            else -> "Take a break"
+                        },
+                        color = ink,
+                        fontFamily = CalSansFamily,
+                        fontSize = labelSize,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // leaving mid-session: a red card asking for a second thought
+            if (leaveAsk) {
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .requiredSize(width, openH)
+                        .graphicsLayer { alpha = ((g - 0.4f) / 0.6f).coerceIn(0f, 1f) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
+                        .padding(horizontal = capsuleH * 0.3f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = "Wanna leave early??",
+                        color = Color.White,
+                        fontFamily = CalSansFamily,
+                        fontSize = (capsuleH.value * 0.42f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(capsuleH * 0.34f))
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.56f)
+                            .height(capsuleH * 0.72f)
+                            .clip(CircleShape)
+                            .background(Color(0xFF08090A))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onLeave() },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            text = when {
-                                done -> "Done"
-                                onBreak -> "Resume · %d:%02d".format(breakLeft / 60, breakLeft % 60)
-                                else -> "Take a break"
-                            },
-                            modifier = Modifier
-                                .graphicsLayer { alpha = 1f - stopSwap }
-                                .blur((stopSwap * SwapBlur).dp, BlurredEdgeTreatment.Unbounded),
-                            color = ink,
+                            text = "tap to leave",
+                            color = Color.White,
                             fontFamily = CalSansFamily,
-                            fontSize = labelSize,
+                            fontSize = (capsuleH.value * 0.36f).sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
+                    }
+                    Spacer(Modifier.height(capsuleH * 0.26f))
+                    Box(
+                        Modifier
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onStay() }
+                            .padding(horizontal = capsuleH * 0.2f, vertical = capsuleH * 0.04f),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            text = "Stop session",
-                            modifier = Modifier
-                                .graphicsLayer { alpha = stopSwap }
-                                .blur(((1f - stopSwap) * SwapBlur).dp, BlurredEdgeTreatment.Unbounded),
-                            color = ink,
+                            text = "ok few minutes more",
+                            color = Color.White.copy(alpha = 0.72f),
                             fontFamily = CalSansFamily,
-                            fontSize = labelSize,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = (capsuleH.value * 0.30f).sp,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                         )
                     }
@@ -1818,7 +1824,7 @@ private fun BreakDock(
             }
 
             // open: the ruler, and the button that starts the break
-            if (grow > 0.02f) {
+            if (grow > 0.02f && !leaveAsk) {
                 val btnH = capsuleH * 0.8f
                 val pad = capsuleH * 0.14f
                 Box(

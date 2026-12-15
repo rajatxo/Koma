@@ -58,17 +58,8 @@ class FocusService : Service() {
             while (true) {
                 val left = endAt - System.currentTimeMillis()
                 if (left <= 0L) break
-                if (left <= EndFadeMillis && playing) {
-                    // the track walks out with the session instead of being cut off
-                    fade?.cancel()
-                    volume = MusicVolume * left / EndFadeMillis
-                    player?.let { p -> runCatching { p.setVolume(volume, volume) } }
-                    delay(EndFadeStepMillis)
-                } else {
-                    delay(BarStepMillis)
-                    getSystemService(NotificationManager::class.java)
-                        .notify(Id, notification(run.first, run.second))
-                }
+                delay(BarStepMillis)
+                getSystemService(NotificationManager::class.java).notify(Id, notification(run.first, run.second))
             }
             stopSelf()
         }
@@ -178,8 +169,6 @@ class FocusService : Service() {
         private const val FadeMillis = 1200L
         private const val FadeSteps = 60
         private const val BarStepMillis = 10_000L
-        private const val EndFadeMillis = 3_000L      // the last seconds fade the track out
-        private const val EndFadeStepMillis = 100L
 
         /** True while the service holds the track, so a rebuilt page shows the note in gold. */
         @Volatile var playing = false
