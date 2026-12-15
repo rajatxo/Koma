@@ -134,6 +134,7 @@ var timerIsFullScreen by mutableStateOf(false)
     private set
 
 private const val FullScreenMillis = 1300     // same feel as the page opening
+private const val StopAsk = "Wanna Stop early??"
 private const val ShadeTail = 0.18f          // the word shade's fade-out below the last line
 private const val HeadFadeOutMillis = 160     // the full-screen words leave in a blink, not with the glide
 
@@ -203,6 +204,7 @@ fun TimerScreen() {
             } else if ((now - startedAt) * Speed >= total * 1000f) {
                 done = true
                 startedAt = 0L
+                leaveAsk = false   // the stop question dies with the session
             }
             delay(50)
         }
@@ -292,9 +294,14 @@ fun TimerScreen() {
         leaveAsk = false
     }
 
-    // leaving mid-session is asked about first; done or idle just leaves
+    // leaving mid-session is asked about first; done or idle just leaves, and a second
+    // press on the cross takes the question back
     val requestLeave = {
-        if (startedAt > 0L && !done) leaveAsk = true else leave()
+        when {
+            leaveAsk -> leaveAsk = false
+            startedAt > 0L && !done -> leaveAsk = true
+            else -> leave()
+        }
     }
 
     BackHandler(enabled = full) {
@@ -616,7 +623,7 @@ fun TimerScreen() {
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Text(
-                    text = focus.stat,
+                    text = if (leaveAsk) AnnotatedString(StopAsk) else focus.stat,
                     modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
                     color = FocusGold,
                     fontFamily = CalSansFamily,
@@ -633,7 +640,6 @@ fun TimerScreen() {
                     onBreak = onBreak,
                     leaveAsk = leaveAsk,
                     onLeave = { leave() },
-                    onStay = { leaveAsk = false },
                     breakLeft = breakLeft,
                     open = breakOpen,
                     onToggle = { breakOpen = !breakOpen },
@@ -1618,7 +1624,7 @@ private fun focusText(
 
 private val FocusGold = Color(0xFFE2B04A)             // the same gold as the dust in the chains scene
 
-private val LeaveRedTop = Color(0xFF8E2329)             // the leave-early card
+private val LeaveRedTop = Color(0xFF8E2329)             // Stop session
 private val LeaveRedBottom = Color(0xFF3B0D10)
 
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
@@ -1674,7 +1680,6 @@ private fun BreakDock(
     onBreak: Boolean,
     leaveAsk: Boolean,
     onLeave: () -> Unit,
-    onStay: () -> Unit,
     breakLeft: Int,
     open: Boolean,
     onToggle: () -> Unit,
@@ -1690,7 +1695,7 @@ private fun BreakDock(
     LaunchedEffect(minutes) { if (open) tick() }
 
     val showCard = open && !done && !onBreak
-    val expanded = showCard || leaveAsk
+    val expanded = showCard
     val grow by animateFloatAsState(
         if (expanded) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
     )
@@ -1700,7 +1705,7 @@ private fun BreakDock(
     val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
     val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
     val shape = RoundedCornerShape(capsuleH / 2f)
-    val ink = if (done) Color.White else BreakInk
+    val ink = if (done || leaveAsk) Color.White else BreakInk
     val labelSize = (capsuleH.value * 0.36f).sp
     val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
     Box(Modifier.width(width).height(openH)) {
@@ -1725,6 +1730,7 @@ private fun BreakDock(
                 ) {
                     when {
                         done -> onDone()
+                        leaveAsk -> onLeave()
                         onBreak -> onResume()
                         else -> onToggle()
                     }
@@ -1748,6 +1754,7 @@ private fun BreakDock(
                     Text(
                         text = when {
                             done -> "Done"
+                            leaveAsk -> "Stop session"
                             onBreak -> "Resume · %d:%02d".format(breakLeft / 60, breakLeft % 60)
                             else -> "Take a break"
                         },
@@ -1760,75 +1767,8 @@ private fun BreakDock(
                 }
             }
 
-            // leaving mid-session: a red card asking for a second thought
-            if (leaveAsk) {
-                Column(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .requiredSize(width, openH)
-                        .graphicsLayer { alpha = ((g - 0.4f) / 0.6f).coerceIn(0f, 1f) }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {}
-                        .padding(horizontal = capsuleH * 0.3f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = "Wanna leave early??",
-                        color = Color.White,
-                        fontFamily = CalSansFamily,
-                        fontSize = (capsuleH.value * 0.42f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(capsuleH * 0.34f))
-                    Box(
-                        Modifier
-                            .fillMaxWidth(0.56f)
-                            .height(capsuleH * 0.72f)
-                            .clip(CircleShape)
-                            .background(Color(0xFF08090A))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onLeave() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "tap to leave",
-                            color = Color.White,
-                            fontFamily = CalSansFamily,
-                            fontSize = (capsuleH.value * 0.36f).sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(Modifier.height(capsuleH * 0.26f))
-                    Box(
-                        Modifier
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onStay() }
-                            .padding(horizontal = capsuleH * 0.2f, vertical = capsuleH * 0.04f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "ok few minutes more",
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontFamily = CalSansFamily,
-                            fontSize = (capsuleH.value * 0.30f).sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
             // open: the ruler, and the button that starts the break
-            if (grow > 0.02f && !leaveAsk) {
+            if (grow > 0.02f) {
                 val btnH = capsuleH * 0.8f
                 val pad = capsuleH * 0.14f
                 Box(
