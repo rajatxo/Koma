@@ -1716,7 +1716,7 @@ private fun BreakDock(
         if (expanded) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 360f), label = "breakOpen",
     )
     val g = grow.coerceIn(0f, 1f)
-    val closedFactor by animateFloatAsState(if (onBreak) 0.62f else 0.5f, tween(260), label = "breakWidth")
+    val closedFactor by animateFloatAsState(if (onBreak) 0.62f else 0.46f, tween(260), label = "breakWidth")
     val closedW = width * closedFactor
     val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
     val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
@@ -1724,6 +1724,9 @@ private fun BreakDock(
     val ink = if (done) Color.White else BreakInk
     val labelSize = (capsuleH.value * 0.36f).sp
     val minutesLabel = if (minutes == 60) "1h" else "${minutes}m"
+    val circleGap = capsuleH * 0.22f        // between the capsule and the pause circle
+    // the capsule + gap + circle are one group, centred where the capsule used to sit
+    val groupShift = (circleGap + capsuleH) / 2f
 
     Box(Modifier.width(width).height(openH)) {
         // pause / resume sits beside the capsule on the same line, and hides while a card is open
@@ -1731,7 +1734,7 @@ private fun BreakDock(
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(x = w / 2 + capsuleH * 0.42f + capsuleH / 2)
+                    .offset(x = w / 2 + circleGap + capsuleH / 2)
                     .size(capsuleH)
                     .graphicsLayer { alpha = (1f - g).coerceIn(0f, 1f) }
                     .clip(CircleShape)
@@ -1762,6 +1765,7 @@ private fun BreakDock(
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
+                .offset(x = -groupShift * (1f - g))
                 .width(w)
                 .height(h)
                 .clip(shape)
@@ -1817,7 +1821,6 @@ private fun BreakDock(
 
             // leaving mid-session: a red card asking for a second thought
             if (leaveAsk) {
-                val pad = capsuleH * 0.14f
                 Column(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -1827,26 +1830,25 @@ private fun BreakDock(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) {}
-                        .padding(bottom = pad),
+                        .padding(horizontal = capsuleH * 0.3f),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         text = "Wanna leave early??",
                         color = Color.White,
                         fontFamily = CalSansFamily,
-                        fontSize = (capsuleH.value * 0.44f).sp,
+                        fontSize = (capsuleH.value * 0.42f).sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
-                    Spacer(Modifier.height(capsuleH * 0.22f))
+                    Spacer(Modifier.height(capsuleH * 0.34f))
                     Box(
                         Modifier
-                            .fillMaxWidth(0.62f)
-                            .height(capsuleH * 0.78f)
+                            .fillMaxWidth(0.56f)
+                            .height(capsuleH * 0.72f)
                             .clip(CircleShape)
-                            .background(Brush.verticalGradient(listOf(LeaveRedTop, LeaveRedBottom)))
-                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .background(Color(0xFF08090A))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -1862,19 +1864,19 @@ private fun BreakDock(
                             maxLines = 1,
                         )
                     }
-                    Spacer(Modifier.height(capsuleH * 0.12f))
+                    Spacer(Modifier.height(capsuleH * 0.26f))
                     Box(
                         Modifier
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { onStay() }
-                            .padding(horizontal = capsuleH * 0.2f, vertical = capsuleH * 0.06f),
+                            .padding(horizontal = capsuleH * 0.2f, vertical = capsuleH * 0.04f),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = "ok few minutes more",
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.72f),
                             fontFamily = CalSansFamily,
                             fontSize = (capsuleH.value * 0.30f).sp,
                             fontWeight = FontWeight.Medium,
