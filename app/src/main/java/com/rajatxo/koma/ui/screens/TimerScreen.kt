@@ -69,9 +69,13 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -616,12 +620,16 @@ fun TimerScreen() {
                     .graphicsLayer { alpha = headFade.value },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                FocusStatLine(
-                    text = focus,
-                    width = screenW,
-                    endless = minutes < 0,
-                    total = total,
+                Text(
+                    text = focus.stat,
                     modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
+                    color = FocusGold,
+                    fontFamily = CalSansFamily,
+                    fontSize = (screenW.value * 0.044f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                 )
                 BreakDock(
                     width = contentW,
@@ -1125,8 +1133,8 @@ private fun TimeText(index: Int, pillH: Dp, modifier: Modifier = Modifier, color
 
 /**
  * The main timer's open timeline: the same bars, labels and needle as the break picker.
- * The ink is white on the dark card, and the chosen time rides at the top in a white capsule
- * with dark text.
+ * The ink is white on the dark card, and the chosen time stays white with the same
+ * short roll-and-blur as the break capsule's number.
  */
 @Composable
 private fun TimerTimeline(
@@ -1142,10 +1150,6 @@ private fun TimerTimeline(
     val density = LocalDensity.current
     val spacing = width * 0.037f
     val spacingPx = with(density) { spacing.toPx() }
-    val headH = pillH * 0.82f
-    val headTop = height * 0.07f
-    val headHPx = with(density) { headH.toPx() }
-    val headTopPx = with(density) { headTop.toPx() }
 
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(
@@ -1179,35 +1183,51 @@ private fun TimerTimeline(
                 appear = 1f,
                 labelTop = needleEnd + size.height * 0.015f,
             )
-            // the needle hangs from behind the white head and runs through the bars
+            // the needle runs from under the time through the bars
             drawLine(
                 Color.White,
-                Offset(cx, headTopPx + headHPx * 0.5f),
+                Offset(cx, size.height * 0.42f),
                 Offset(cx, needleEnd),
-                headHPx * 0.115f, StrokeCap.Round,
+                size.height * 0.045f, StrokeCap.Round,
             )
         }
         Box(
             Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = headTop)
-                .width(width * 0.54f)
-                .height(headH)
-                .shadow(
-                    8.dp, RoundedCornerShape(CapsuleCorner), clip = false,
-                    ambientColor = Color.Black.copy(alpha = 0.25f),
-                    spotColor = Color.Black.copy(alpha = 0.35f),
-                )
-                .clip(RoundedCornerShape(CapsuleCorner))
-                .background(Color.White)
+                .fillMaxWidth()
+                .height(pillH)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { onToggle() },
             contentAlignment = Alignment.Center,
         ) {
-            TimeText(current, pillH, color = Ink)
+            TimeHead(current, pillH)
         }
+    }
+}
+
+/** The open timeline's white time, rolling and blurring only when the stop changes. */
+@Composable
+private fun TimeHead(index: Int, pillH: Dp) {
+    AnimatedContent(
+        targetState = index,
+        transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (fadeIn(tween(60)) + slideInVertically(tween(95)) { dir * it / 2 }) togetherWith
+                (fadeOut(tween(40)) + slideOutVertically(tween(80)) { -dir * it / 2 }) using
+                SizeTransform(clip = false)
+        },
+        label = "timelineTime",
+    ) { i ->
+        val blur by transition.animateDp(transitionSpec = { tween(80) }, label = "blur") {
+            if (it == EnterExitState.Visible) 0.dp else 3.dp
+        }
+        TimeText(
+            i, pillH,
+            modifier = if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
+            color = Color.White,
+        )
     }
 }
 
@@ -1216,20 +1236,6 @@ private fun widestTextWidth(text: String, measurer: TextMeasurer, style: TextSty
     if (text.none { it.isDigit() }) return measurer.measure(text, style).size.width
     val widest = ('0'..'9').maxBy { measurer.measure(it.toString(), style).size.width }
     return measurer.measure(text.map { if (it.isDigit()) widest else it }.joinToString(""), style).size.width
-}
-
-/** Width of the widest humanTime string that can show a countdown from [maxSeconds]. */
-private fun maxTimeSlotWidth(maxSeconds: Float, measurer: TextMeasurer, style: TextStyle): Int {
-    val candidates = mutableListOf("59 sec")
-    if (maxSeconds >= 60f) {
-        val minutes = ceil(maxSeconds / 60f).toInt()
-        candidates += "9".repeat(minutes.toString().length) + " min"
-    }
-    if (maxSeconds >= 3600f) {
-        val hours = maxSeconds.toInt() / 3600
-        candidates += "9".repeat(hours.toString().length) + "h 59m"
-    }
-    return candidates.maxOf { widestTextWidth(it, measurer, style) }
 }
 
 /** Round − / + button. Press and hold to keep stepping. */
@@ -1600,13 +1606,7 @@ private fun FocusQuote(line: String, size: Dp) {
     }
 }
 
-private class FocusText(
-    val lead: String,
-    val mid: String,
-    val tail: String?,
-    val suffix: String,
-    val line: String,
-)
+private class FocusText(val stat: AnnotatedString, val line: String)
 
 private fun humanTime(seconds: Float): String {
     val s = ceil(seconds.coerceAtLeast(0f)).toInt()
@@ -1684,26 +1684,21 @@ private fun focusText(
     val span = if (endless) 3600f else total
     val toGold = span * PureGoldAt - elapsed
     val left = total - elapsed
-    val nbsp = "\u00A0"
-    val doneLine = done || (endless && toGold <= 0f)
-    val lead = when {
-        done -> "100%"
-        endless -> humanTime(elapsed)
-        else -> "$pct%"
-    }
-    val mid: String
-    val tail: String?
-    val suffix: String
-    when {
-        doneLine -> {
-            mid = "${nbsp}focused ·${nbsp}pure gold"
-            tail = null
-            suffix = ""
-        }
-        else -> {
-            mid = "${nbsp}focused ·$nbsp"
-            tail = humanTime(if (toGold > 0f) toGold else left)
-            suffix = if (toGold > 0f) "${nbsp}to pure gold" else "${nbsp}left"
+    val stat = buildAnnotatedString {
+        fun num(t: String) = withStyle(SpanStyle(color = FocusGold)) { append(t) }
+        fun word(t: String) = withStyle(SpanStyle(color = KomaColors.Cream)) { append(t) }
+        when {
+            done -> { num("100%"); word(" focused · pure gold") }
+            else -> {
+                num(if (endless) humanTime(elapsed) else "$pct%")
+                word(" focused · ")
+                when {
+                    endless && toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
+                    endless -> word("pure gold")
+                    toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
+                    else -> { num(humanTime(left)); word(" left") }
+                }
+            }
         }
     }
     val lines = when {
@@ -1718,66 +1713,7 @@ private fun focusText(
         else -> LateLines
     }
     // the line changes every half minute, so it stays long enough to read
-    return FocusText(lead, mid, tail, suffix, lines[(elapsed / 30f).toInt() % lines.size])
-}
-
-/** The stat line, with fixed numeric slots so the words never shift as the numbers change. */
-@Composable
-private fun FocusStatLine(
-    text: FocusText,
-    width: Dp,
-    endless: Boolean,
-    total: Float,
-    modifier: Modifier = Modifier,
-) {
-    val size = (width.value * 0.044f).sp
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    val style = TextStyle(
-        fontFamily = CalSansFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = size,
-        fontFeatureSettings = "tnum",
-    )
-    val pctLead = text.lead.endsWith("%")
-    val leadW = remember(pctLead, endless, size, total) {
-        with(density) {
-            val px = if (pctLead) widestTextWidth("100%", measurer, style)
-            else maxTimeSlotWidth(if (endless) total else 86400f, measurer, style)
-            px.toDp()
-        }
-    }
-    val maxTail = if (endless) 3600f * PureGoldAt else total * PureGoldAt
-    val tailW = remember(maxTail, size) {
-        with(density) { maxTimeSlotWidth(maxTail, measurer, style).toDp() }
-    }
-    val tail = text.tail
-    Row(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text.lead,
-            color = FocusGold,
-            style = style,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.width(leadW),
-        )
-        Text(text.mid, color = KomaColors.Cream, style = style, maxLines = 1)
-        if (tail != null) {
-            Text(
-                text = tail,
-                color = FocusGold,
-                style = style,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier.width(tailW),
-            )
-            Text(text.suffix, color = KomaColors.Cream, style = style, maxLines = 1)
-        }
-    }
+    return FocusText(stat, lines[(elapsed / 30f).toInt() % lines.size])
 }
 
 // ───────────────────────── take a break ─────────────────────────
@@ -1928,6 +1864,12 @@ private fun BreakDock(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
+                    if (!done) {
+                        view.performHapticFeedback(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                            else HapticFeedbackConstants.LONG_PRESS,
+                        )
+                    }
                     when {
                         done -> onDone()
                         onBreak -> onResume()
