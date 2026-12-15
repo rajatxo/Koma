@@ -1171,6 +1171,7 @@ private fun TimerTimeline(
             val baseY = size.height * 0.78f
             val maxBar = size.height * 0.20f
             val needleEnd = baseY + size.height * 0.035f
+            val barW = size.height * 0.022f
             waveBars(
                 pos = p,
                 stops = TimerStops,
@@ -1178,17 +1179,17 @@ private fun TimerTimeline(
                 spacingPx = spacingPx,
                 baseY = baseY,
                 maxBar = maxBar,
-                barW = size.height * 0.022f,
+                barW = barW,
                 ink = Color.White,
                 appear = 1f,
                 labelTop = needleEnd + size.height * 0.015f,
             )
-            // the needle matches the break picker's width, and runs a little longer under the time
+            // the needle matches the other bars' thickness, and runs a little longer under the time
             drawLine(
                 Color.White,
                 Offset(cx, size.height * 0.39f),
                 Offset(cx, needleEnd),
-                size.height * 0.039f, StrokeCap.Round,
+                barW, StrokeCap.Round,
             )
         }
         Box(
