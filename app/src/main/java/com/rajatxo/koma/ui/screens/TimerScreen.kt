@@ -108,6 +108,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.rajatxo.koma.R
+import com.rajatxo.koma.service.FocusService
 import kotlin.math.*
 import kotlinx.coroutines.delay
 
@@ -239,6 +240,37 @@ fun TimerScreen() {
             music.value = null
         }
     }
+    // A run that outlived this process (app swiped away, phone restarted) is picked up where the
+    // clock left it, on the full screen, as if it had never stopped.
+    LaunchedEffect(Unit) {
+        // shortcut: a break in progress is not saved, so a run restored mid-break loses that pause
+        val saved = FocusService.loadRun(context) ?: return@LaunchedEffect
+        val (savedMinutes, startWall) = saved
+        val ran = System.currentTimeMillis() - startWall
+        if (savedMinutes > 0 && ran >= savedMinutes * 60_000L) {
+            FocusService.clearRun(context)
+        } else if (startedAt == 0L) {
+            pos.snapTo(TimerStops.indexOf(savedMinutes).coerceIn(0, lastStop).toFloat())
+            now = SystemClock.elapsedRealtime()
+            startedAt = now - ran
+            done = false
+            full = true
+        }
+    }
+
+    // One place keeps the saved run and the shade's countdown in step with the page.
+    LaunchedEffect(startedAt, minutes) {
+        if (startedAt > 0L) {
+            FocusService.saveRun(
+                context, minutes, System.currentTimeMillis() - (SystemClock.elapsedRealtime() - startedAt),
+            )
+            FocusService.start(context)
+        } else {
+            FocusService.clearRun(context)
+            FocusService.stop(context)
+        }
+    }
+
     val progress = animateFloatAsState(
         targetValue = if (full) 1f else 0f,
         animationSpec = tween(FullScreenMillis, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
@@ -331,11 +363,18 @@ fun TimerScreen() {
         TimerBackground()
 
         val chains by rememberChainScene(r)
+        // The watch and the chains are one picture: on a cold start the watch waits for them,
+        // so a restored session fades in whole instead of the clock first, chains a second later.
+        val sceneIn = remember { Animatable(if (chains != null) 1f else 0f) }
+        LaunchedEffect(chains) {
+            if (chains != null && sceneIn.value < 1f) sceneIn.animateTo(1f, tween(260))
+        }
         // A session restored mid-run skips the opening camera move: re-entering the full screen
         // should not look like the watch is still settling.
         val chainTime = rememberChainTime(chains != null, if (startedAt > 0L) 3f else 0f)
 
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
+            if (sceneIn.value <= 0.001f) return@Canvas
             val t = chainTime.floatValue
             val m = progress.value
             val gold = goldAmount(session.value)

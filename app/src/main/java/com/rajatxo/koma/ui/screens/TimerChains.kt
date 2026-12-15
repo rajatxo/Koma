@@ -15,6 +15,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlin.math.*
 
 /*
@@ -187,53 +188,90 @@ fun DrawScope.chainsFront(scene: ChainScene?, t: Float, c: Offset, r: Float, m: 
 
 private fun p(x: Int, y: Int) = Offset(x.toFloat(), y.toFloat())
 
-private fun buildScene(k: Float): ChainScene {
-    val far = render(
-        listOf(
-            Spec(listOf(p(-160, 1090), p(10, 1300), p(150, 1440), p(300, 1470), p(430, 1370), p(520, 1170), p(560, 980)), 1.15f, 1.15f, 0.55f),
-            Spec(listOf(p(-150, 330), p(60, 500), p(190, 640), p(320, 720), p(500, 760)), 0.95f, 0.95f, 0.45f),
-        ),
-        k * 0.6f,
-    )
-    val back = render(
-        listOf(
-            Spec(
-                listOf(p(-150, 950), p(30, 865), p(190, 775), p(360, 690), p(590, 585), p(780, 470), p(920, 345), p(1020, 225), p(1110, 100), p(1210, -30)),
-                1.2f, 1.2f, 0.68f,
+// The layers are independent, so they are painted side by side: one per core instead of a queue.
+private suspend fun buildScene(k: Float): ChainScene = coroutineScope {
+    val far = async {
+        finish(
+            render(
+                listOf(
+                    Spec(listOf(p(-160, 1090), p(10, 1300), p(150, 1440), p(300, 1470), p(430, 1370), p(520, 1170), p(560, 980)), 1.15f, 1.15f, 0.55f),
+                    Spec(listOf(p(-150, 330), p(60, 500), p(190, 640), p(320, 720), p(500, 760)), 0.95f, 0.95f, 0.45f),
+                ),
+                k * 0.6f,
             ),
-        ),
-        k * 1.35f,
-    )
-    val hook = render(
-        listOf(Spec(listOf(p(-190, -640), p(110, 0), p(250, 290), p(424, 273)), 1.6f, 0.95f, 0.88f, hook = true, bezier = true)),
-        k * 1.4f,
-    )
-    val front = render(
-        listOf(Spec(listOf(p(-150, 1062), p(330, 992), p(560, 1262), p(1240, 1535)), 0.95f, 4.3f, 0.86f, bezier = true)),
-        k * 1.25f,
-    )
+            k, blurRadius = 12f,
+        )
+    }
+    val back = async {
+        finish(
+            render(
+                listOf(
+                    Spec(
+                        listOf(p(-150, 950), p(30, 865), p(190, 775), p(360, 690), p(590, 585), p(780, 470), p(920, 345), p(1020, 225), p(1110, 100), p(1210, -30)),
+                        1.2f, 1.2f, 0.68f,
+                    ),
+                ),
+                k * 1.35f,
+            ),
+            k,
+        )
+    }
+    val hook = async {
+        finish(
+            render(
+                listOf(Spec(listOf(p(-190, -640), p(110, 0), p(250, 290), p(424, 273)), 1.6f, 0.95f, 0.88f, hook = true, bezier = true)),
+                k * 1.4f,
+            ),
+            k, underTitle = true,
+        )
+    }
+    // the front chain is the same painted sheet twice: sharp, and blurred back for its shadow
+    val front = async {
+        render(
+            listOf(Spec(listOf(p(-150, 1062), p(330, 992), p(560, 1262), p(1240, 1535)), 0.95f, 4.3f, 0.86f, bezier = true)),
+            k * 1.25f,
+        )
+    }
     // two soft chains that only show in full screen: one above the watch, one below
-    val top = render(
-        listOf(Spec(listOf(p(-130, 250), p(0, 155), p(250, -60), p(420, -160), p(600, -170), p(720, -232), p(810, -315), p(885, -382), p(1000, -392), p(1200, -392)), 1.25f, 1.15f, 0.72f)),
-        k * 0.9f,
-    )
-    val bottom = render(
-        listOf(Spec(listOf(p(-130, 1730), p(0, 1620), p(130, 1535), p(300, 1505), p(550, 1545), p(700, 1490), p(850, 1370), p(950, 1230), p(1080, 1090), p(1210, 990)), 1.25f, 1.4f, 0.74f)),
-        k * 0.9f,
-    )
-    val farRight = render(
-        listOf(Spec(listOf(p(1240, 830), p(1110, 1080), p(960, 1270), p(820, 1320), p(690, 1210), p(600, 1020), p(550, 880)), 1.15f, 1.15f, 0.55f)),
-        k * 0.6f,
-    )
-    return ChainScene(
-        far = finish(far, k, blurRadius = 12f),
-        top = finish(top, k, blurRadius = 7f),
-        bottom = finish(bottom, k, blurRadius = 7f),
-        farRight = finish(farRight, k, blurRadius = 12f),
-        back = finish(back, k),
-        hook = finish(hook, k, underTitle = true),
-        shadow = finish(front, k, blurRadius = 24f, shadow = true),
-        front = finish(front, k, nearBlur = true),
+    val top = async {
+        finish(
+            render(
+                listOf(Spec(listOf(p(-130, 250), p(0, 155), p(250, -60), p(420, -160), p(600, -170), p(720, -232), p(810, -315), p(885, -382), p(1000, -392), p(1200, -392)), 1.25f, 1.15f, 0.72f)),
+                k * 0.9f,
+            ),
+            k, blurRadius = 7f,
+        )
+    }
+    val bottom = async {
+        finish(
+            render(
+                listOf(Spec(listOf(p(-130, 1730), p(0, 1620), p(130, 1535), p(300, 1505), p(550, 1545), p(700, 1490), p(850, 1370), p(950, 1230), p(1080, 1090), p(1210, 990)), 1.25f, 1.4f, 0.74f)),
+                k * 0.9f,
+            ),
+            k, blurRadius = 7f,
+        )
+    }
+    val farRight = async {
+        finish(
+            render(
+                listOf(Spec(listOf(p(1240, 830), p(1110, 1080), p(960, 1270), p(820, 1320), p(690, 1210), p(600, 1020), p(550, 880)), 1.15f, 1.15f, 0.55f)),
+                k * 0.6f,
+            ),
+            k, blurRadius = 12f,
+        )
+    }
+    val sheet = front.await()
+    val sharp = async { finish(sheet, k, nearBlur = true) }
+    val shadow = async { finish(sheet, k, blurRadius = 24f, shadow = true) }
+    ChainScene(
+        far = far.await(),
+        top = top.await(),
+        bottom = bottom.await(),
+        farRight = farRight.await(),
+        back = back.await(),
+        hook = hook.await(),
+        shadow = shadow.await(),
+        front = sharp.await(),
     )
 }
 
