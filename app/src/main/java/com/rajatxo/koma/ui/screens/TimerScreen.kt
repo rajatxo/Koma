@@ -134,6 +134,7 @@ var timerIsFullScreen by mutableStateOf(false)
     private set
 
 private const val FullScreenMillis = 1300     // same feel as the page opening
+private const val ShadeTail = 0.18f          // the word shade's fade-out below the last line
 private const val HeadFadeOutMillis = 160     // the full-screen words leave in a blink, not with the glide
 
 @Composable
@@ -529,28 +530,27 @@ fun TimerScreen() {
                         ) { breakOpen = false },
                 )
             }
-            // A soft shade behind the words, so they read over the chains. It stops at the top
-            // edge of the case: the words sit just above the watch, and the fade must never dim
-            // the dial.
-            val caseTop = constraints.maxHeight * FullCenterY -
-                watchRadius(constraints.maxWidth.toFloat()) * (1f + FullGrow)
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(with(LocalDensity.current) { caseTop.coerceAtLeast(0f).toDp() })
-                    .graphicsLayer { alpha = headFade.value }
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color(0xD9000000), 0.72f to Color(0xA6000000), 1f to Color.Transparent,
-                        ),
-                    ),
-            )
             // the cross, the session name, the bar and the words under it
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
+                    // A soft shade behind the words, so they read over the chains. It is drawn by
+                    // the words themselves, so it always ends a little below the last line and
+                    // never reaches the watch.
+                    .drawBehind {
+                        val tail = size.height * ShadeTail
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color(0xD9000000),
+                                0.70f to Color(0x8C000000),
+                                (size.height / (size.height + tail)) to Color(0x4D000000),
+                                1f to Color.Transparent,
+                                endY = size.height + tail,
+                            ),
+                            size = Size(size.width, size.height + tail),
+                        )
+                    }
                     .statusBarsPadding()
                     .padding(top = screenW * 0.04f)
                     .graphicsLayer { alpha = headFade.value },
