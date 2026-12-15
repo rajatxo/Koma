@@ -534,11 +534,16 @@ fun TimerScreen() {
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(screenH * 0.42f)
+                    .height(screenH * 0.46f)
                     .graphicsLayer { alpha = headFade.value }
+                    // Slow, even ramp with a long tail: no band where the shade stops.
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xD9000000), 0.55f to Color(0x8C000000), 1f to Color.Transparent,
+                            0f to Color(0xCC000000),
+                            0.28f to Color(0x99000000),
+                            0.50f to Color(0x5C000000),
+                            0.72f to Color(0x26000000),
+                            1f to Color.Transparent,
                         ),
                     ),
             )
