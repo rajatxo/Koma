@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
  */
 
 private const val MarkInMillis = 420        // the wordmark fades up
-private const val MarkHoldMillis = 460      // it sits still while the page behind it warms
+private const val MarkHoldMillis = 460L     // it sits still while the page behind it warms
 private const val MarkOutMillis = 300       // the whole screen melts into the page
 private const val MarkSize = 0.14f          // wordmark size, fraction of the shorter screen side
 
@@ -67,7 +67,11 @@ fun SplashScreen(onDone: () -> Unit) {
             maxLines = 1,
             modifier = Modifier
                 .align(Alignment.Center)
-                .graphicsLayer { scale = 0.97f + 0.03f * appear.value },
+                .graphicsLayer {
+                    val s = 0.97f + 0.03f * appear.value
+                    scaleX = s
+                    scaleY = s
+                },
         )
     }
 }
