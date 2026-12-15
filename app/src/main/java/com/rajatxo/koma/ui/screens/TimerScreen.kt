@@ -266,13 +266,6 @@ fun TimerScreen() {
         timerIsFullScreen = full
         onDispose { timerIsFullScreen = false }
     }
-    BackHandler(enabled = full) {
-        when {
-            leaveAsk -> leaveAsk = false
-            breakOpen -> breakOpen = false
-            else -> requestLeave()
-        }
-    }
 
     // How far the session has got decides how much of the metal has turned to gold.
     val goldSpan = if (minutes < 0) 3600f else total   // ∞ turns fully gold over the first hour
@@ -311,6 +304,14 @@ fun TimerScreen() {
             now = SystemClock.elapsedRealtime()
             pausedAt = now
             musicOn = false          // the track stops with the clock
+        }
+    }
+
+    BackHandler(enabled = full) {
+        when {
+            leaveAsk -> leaveAsk = false
+            breakOpen -> breakOpen = false
+            else -> requestLeave()
         }
     }
 
