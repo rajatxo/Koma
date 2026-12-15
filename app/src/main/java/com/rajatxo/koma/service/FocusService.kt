@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -30,6 +32,7 @@ import kotlin.math.roundToInt
  */
 class FocusService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var watcher: Job? = null
     private var player: MediaPlayer? = null
     private var volume = 0f
     private var fade: Job? = null
@@ -52,6 +55,7 @@ class FocusService : Service() {
             // the system brought the service back by itself: the track keeps its place too
             null -> if (loadMusic(this)) music(true)
         }
+        watchOtherApps()
         val endAt = endOf(run.first, run.second)
         if (endAt > 0L) scope.launch {
             // the bar in the shade creeps forward; the chronometer does the counting
@@ -73,6 +77,39 @@ class FocusService : Service() {
         playing = false
         scope.cancel()
         super.onDestroy()
+    }
+
+    /**
+     * While a run is on, another app in front means the person left the session: Koma comes
+     * straight back. That is the lock Regain has — not surviving a force stop, but arriving
+     * back before the button can be pressed.
+     */
+    private fun watchOtherApps() {
+        if (watcher?.isActive == true) return
+        watcher = scope.launch {
+            val usage = getSystemService(UsageStatsManager::class.java) ?: return@launch
+            val event = UsageEvents.Event()
+            while (true) {
+                delay(GuardMillis)
+                // the run can end while the page is gone: the lock goes with it
+                if (!running(this@FocusService)) return@launch
+                val now = System.currentTimeMillis()
+                val events = usage.queryEvents(now - GuardWindowMillis, now)
+                var front: String? = null
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(event)
+                    if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) front = event.packageName
+                }
+                if (front != null && front != packageName && front !in NeverTaken) {
+                    runCatching {
+                        startActivity(
+                            Intent(this@FocusService, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun music(on: Boolean) {
@@ -169,6 +206,14 @@ class FocusService : Service() {
         private const val FadeMillis = 1200L
         private const val FadeSteps = 60
         private const val BarStepMillis = 10_000L
+        private const val GuardMillis = 350L         // how often the foreground is checked
+        private const val GuardWindowMillis = 1500L  // how far back the usage events are read
+
+        /** Calls and the system's own UI are never taken away from the person. */
+        private val NeverTaken = setOf(
+            "com.android.dialer", "com.google.android.dialer", "com.android.incallui",
+            "com.android.server.telecom", "com.samsung.android.dialer", "com.android.systemui",
+        )
 
         /** True while the service holds the track, so a rebuilt page shows the note in gold. */
         @Volatile var playing = false
