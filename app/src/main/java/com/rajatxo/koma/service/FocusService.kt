@@ -175,7 +175,7 @@ class FocusService : Service() {
         private const val MusicVolume = 0.7f
         private const val FadeMillis = 1200L
         private const val FadeSteps = 60
-        private const val BarStepMillis = 10_000L
+        private const val BarStepMillis = 30_000L
 
         /** True while the service holds the track, so a rebuilt page shows the note in gold. */
         @Volatile var playing = false

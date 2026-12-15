@@ -26,12 +26,12 @@ class KomaAccessibilityService : AccessibilityService() {
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
-        if (event.packageName == packageName) return
-        if (!FocusService.running(this)) return
         // shortcut: force stop lives in Settings on every ROM seen so far, so other apps are
         // not walked at all; widen if an OEM hides that button somewhere else
         val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) return
         if (!pkg.contains("settings", ignoreCase = true)) return
+        if (!FocusService.running(this)) return
         // the window's text lands a frame or two after the state change: check once it settles
         handler.removeCallbacks(check)
         handler.postDelayed(check, CheckDelayMillis)

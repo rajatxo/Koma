@@ -30,8 +30,8 @@ private const val FogEnd = 0.68f
 private const val FogFadeFrom = 0.56f
 
 /** Fog is soft, so it is rendered small and stretched to the screen. */
-private const val FrameWidth = 180
-private const val FrameHeight = 400
+private const val FrameWidth = 120
+private const val FrameHeight = 267
 private const val Tile = 256
 
 /** Dense drifting fog, soft glows breaking through and slow shadows. */
@@ -50,8 +50,8 @@ fun TimerBackground() {
         var last = 0L
         while (true) {
             val now = withFrameNanos { it }
-            // First frame right away; then about 30 a second.
-            if (last != 0L && now - last < 32_000_000L) continue
+            // First frame right away; then about 25 a second (the fog drifts slowly).
+            if (last != 0L && now - last < 40_000_000L) continue
             last = now
             val seconds = (now - start) / 1_000_000_000f * FogSpeed
             withContext(Dispatchers.Default) { fog.render(seconds, pixels) }

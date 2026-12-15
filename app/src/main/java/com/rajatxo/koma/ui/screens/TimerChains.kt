@@ -81,7 +81,15 @@ fun rememberChainTime(ready: Boolean, startAt: Float = 0f): FloatState {
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { time.floatValue = startAt + (it - start) / 1_000_000_000f }
+        var last = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            val sinceStart = now - start
+            // Full rate through the opening move, then 30 fps for the slow idle drift.
+            if (sinceStart >= 2_500_000_000L && last != 0L && now - last < 33_000_000L) continue
+            last = now
+            time.floatValue = startAt + sinceStart / 1_000_000_000f
+        }
     }
     return time
 }
