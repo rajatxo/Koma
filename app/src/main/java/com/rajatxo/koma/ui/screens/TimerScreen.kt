@@ -680,7 +680,13 @@ private val TimerStops: List<Int> = buildList {
 
 
 /** The nav tab's black face. [glowHeight] is the height of one capsule, so a tall card keeps a slim glow. */
-private fun Modifier.premiumFace(corner: Dp, glowHeight: Dp): Modifier =
+private fun Modifier.premiumFace(
+    corner: Dp,
+    glowHeight: Dp,
+    top: Color = PremiumTop,
+    mid: Color = PremiumMid,
+    bottom: Color = PremiumBottom,
+): Modifier =
     this
         .clip(RoundedCornerShape(corner))
         .drawBehind {
@@ -689,7 +695,7 @@ private fun Modifier.premiumFace(corner: Dp, glowHeight: Dp): Modifier =
             if (w <= 0f || h <= 0f) return@drawBehind
             drawRect(
                 Brush.verticalGradient(
-                    0f to PremiumTop, 0.55f to PremiumMid, 1f to PremiumBottom,
+                    0f to top, 0.55f to mid, 1f to bottom,
                     startY = 0f, endY = h,
                 ),
             )
@@ -1611,6 +1617,9 @@ private val FocusGold = Color(0xFFE2B04A)             // the same gold as the du
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
 private val BreakGreyBottom = Color(0xFF6E7278)
 private val BreakInk = Color(0xFF141618)             // graphite ink, to match the grey capsule
+private val BreakBlueTop = Color(0xFF1F5BC2)         // Resume capsule in the onboarding blue
+private val BreakBlueMid = Color(0xFF2B74DB)
+private val BreakBlueBottom = Color(0xFF7CC8FF)
 
 /** 1 … 60 minutes, one notch each. */
 private val BreakStops: List<Int> = (1..60).toList()
@@ -1719,7 +1728,7 @@ private fun BreakDock(
     val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
     val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
     val shape = RoundedCornerShape(capsuleH / 2f)
-    val ink = if (done) Color.White else BreakInk
+    val ink = if (done || onBreak) Color.White else BreakInk
     val labelSize = (capsuleH.value * 0.36f).sp
     Box(Modifier.width(width).height(openH)) {
         Box(
@@ -1728,11 +1737,23 @@ private fun BreakDock(
                 .width(w)
                 .height(h)
                 .clip(shape)
-                .background(
-                    if (done) Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom))
-                    else Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom)),
+                .then(
+                    when {
+                        onBreak -> Modifier.premiumFace(
+                            capsuleH / 2f, capsuleH, BreakBlueTop, BreakBlueMid, BreakBlueBottom,
+                        )
+                        done -> Modifier.background(
+                            Brush.verticalGradient(listOf(HoldGreenTop, HoldGreenBottom)),
+                        )
+                        else -> Modifier.background(
+                            Brush.verticalGradient(listOf(BreakGreyTop, BreakGreyBottom)),
+                        )
+                    },
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
+                .then(
+                    if (onBreak) Modifier
+                    else Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), shape),
+                )
                 .clickable(
                     enabled = !expanded,
                     interactionSource = remember { MutableInteractionSource() },
