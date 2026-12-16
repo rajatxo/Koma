@@ -11,6 +11,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -228,6 +230,26 @@ fun TimerScreen() {
     var full by rememberSaveable { mutableStateOf(savedRun != null) }
     // the service owns the track, so the note stays gold after the page has been rebuilt
     var musicOn by remember { mutableStateOf(FocusService.playing) }
+    // once done the service is gone, so the note plays the track from the page itself
+    var funTrack by remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(Unit) { onDispose { runCatching { funTrack?.release() } } }
+    val toggleMusic = {
+        if (!done) {
+            musicOn = !musicOn
+        } else if (musicOn) {
+            runCatching { funTrack?.pause() }
+            musicOn = false
+        } else {
+            val p = funTrack ?: localTrack(context)?.also { funTrack = it }
+            if (p != null) {
+                runCatching { p.start() }
+                musicOn = true
+            }
+        }
+    }
+    LaunchedEffect(done) {
+        if (done) musicOn = false      // the track is already silent: the note goes grey
+    }
     val hasMusic = remember { runCatching { context.assets.open(FocusService.MusicAsset).close() }.isSuccess }
     // The music lives in the service, not here: it must not stop when the task is swiped away.
     var musicSettled by remember { mutableStateOf(false) }
@@ -298,6 +320,7 @@ fun TimerScreen() {
     }
     // the cross ends the focus and goes back to the timer page
     val leave = {
+        runCatching { funTrack?.pause() }
         full = false
         startedAt = 0L
         done = false
@@ -603,7 +626,7 @@ fun TimerScreen() {
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                ) { musicOn = !musicOn },
+                                ) { toggleMusic() },
                         )
                     }
                 }
@@ -1615,6 +1638,23 @@ private fun FocusQuote(line: String, size: Dp) {
 }
 
 private class FocusText(val stat: AnnotatedString, val line: String)
+
+/** The session's track, played from the page when no service owns it (after done). */
+private fun localTrack(context: Context): MediaPlayer? = runCatching {
+    val p = MediaPlayer()
+    p.setAudioAttributes(
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build(),
+    )
+    context.assets.openFd(FocusService.MusicAsset)
+        .use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+    p.isLooping = true
+    p.setVolume(0.7f, 0.7f)     // same level as the service
+    p.prepare()
+    p
+}.getOrNull()
 
 private fun humanTime(seconds: Float): String {
     val s = ceil(seconds.coerceAtLeast(0f)).toInt()

@@ -68,14 +68,15 @@ class FocusService : Service() {
         }
         val endAt = endOf(run.first, run.second)
         if (endAt > 0L && !ending) scope.launch {
-            // the bar in the shade creeps forward; when the time is up the music fades out first
+            // the bar in the shade creeps forward; the fade starts a touch early so the track is
+            // already silent the moment the page shows done
             while (true) {
                 val left = endAt - System.currentTimeMillis()
-                if (left <= 0L) {
+                if (left <= FadeMillis + 100L) {
                     fadeOutAndStop()
                     break
                 }
-                delay(minOf(BarStepMillis, left))
+                delay(minOf(BarStepMillis, left - FadeMillis))
                 if (System.currentTimeMillis() < endAt) {
                     getSystemService(NotificationManager::class.java).notify(Id, notification(run.first, run.second))
                 }
