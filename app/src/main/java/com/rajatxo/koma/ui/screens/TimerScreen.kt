@@ -250,7 +250,8 @@ fun TimerScreen() {
             FocusService.saveRun(
                 context, minutes, System.currentTimeMillis() - (SystemClock.elapsedRealtime() - startedAt),
             )
-            FocusService.start(context, musicOn)
+            // no music state here: the track is only changed by the note toggle or a new session
+            FocusService.start(context)
         } else {
             FocusService.clearRun(context)
             // when done, the service fades the music out and stops itself

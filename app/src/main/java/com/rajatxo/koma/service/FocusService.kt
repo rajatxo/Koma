@@ -60,7 +60,8 @@ class FocusService : Service() {
             ActionMusicOff -> music(false)
             ActionStart -> {
                 ending = false
-                music(intent.getBooleanExtra(ExtraMusic, false) == true)
+                // no extra means "leave the track alone" — the app reopening on a live session
+                if (intent.hasExtra(ExtraMusic)) music(intent.getBooleanExtra(ExtraMusic, false))
             }
             // the system brought the service back by itself: the track keeps its place too
             null -> if (loadMusic(this)) music(true)
@@ -209,9 +210,12 @@ class FocusService : Service() {
         private fun endOf(minutes: Int, startWall: Long): Long =
             if (minutes > 0) startWall + minutes * 60_000L else 0L
 
-        fun start(context: Context, music: Boolean = false) = ContextCompat.startForegroundService(
+        /** Omit [music] to leave the track as it is; pass true/false to set it. */
+        fun start(context: Context, music: Boolean? = null) = ContextCompat.startForegroundService(
             context,
-            Intent(context, FocusService::class.java).setAction(ActionStart).putExtra(ExtraMusic, music),
+            Intent(context, FocusService::class.java).setAction(ActionStart).apply {
+                if (music != null) putExtra(ExtraMusic, music)
+            },
         )
 
         fun stop(context: Context) = context.stopService(Intent(context, FocusService::class.java))
