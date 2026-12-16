@@ -1845,6 +1845,7 @@ private fun focusText(
 
 private val FocusGold = Color(0xFFE2B04A)             // the same gold as the dust in the chains scene
 private val QuoteCyan = Color(0xFF9EF9FF)             // the line under the session name
+private val PleaShine = Color(0xFFB39AFF)             // the shine that runs over the "Stop, ..." line
 
 
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
@@ -2432,7 +2433,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                         val x = -band + (size.width + 2f * band) * shimmer.value
                         drawRect(
                             Brush.linearGradient(
-                                listOf(Color.Transparent, Color.White, Color.Transparent),
+                                listOf(Color.Transparent, PleaShine, Color.Transparent),
                                 start = Offset(x - band / 2f, 0f),
                                 end = Offset(x + band / 2f, size.height * 0.5f),
                             ),
