@@ -641,7 +641,10 @@ fun TimerScreen() {
                     }
                     Text(
                         text = title,
-                        modifier = Modifier.align(Alignment.Center),
+                        // the leaving page has its own words up here
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .graphicsLayer { alpha = if (cancelOpen) 0f else 1f },
                         color = KomaColors.Cream,
                         fontFamily = CalSansFamily,
                         fontSize = (screenW.value * 0.085f).sp,   // same as the page title
@@ -669,7 +672,10 @@ fun TimerScreen() {
                     }
                 }
                 Spacer(Modifier.height(screenW * 0.04f))
-                FocusQuote(focus.line, screenW)
+                FocusQuote(
+                    focus.line, screenW,
+                    Modifier.graphicsLayer { alpha = if (cancelOpen) 0f else 1f },
+                )
             }
 
             // where the nav bar sits: Take a break, and Done when the time is up
@@ -1667,7 +1673,7 @@ private fun FocusButton(modifier: Modifier, fontSize: TextUnit, onClick: () -> U
 
 /** The line under the session name. Always the same block tall, so nothing under it jumps. */
 @Composable
-private fun FocusQuote(line: String, size: Dp) {
+private fun FocusQuote(line: String, size: Dp, modifier: Modifier = Modifier) {
     AnimatedContent(
         targetState = line,
         transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
@@ -1676,7 +1682,7 @@ private fun FocusQuote(line: String, size: Dp) {
         val special = text == MagicQuote || text == MuseumQuote
         Text(
             text = text,
-            modifier = Modifier.fillMaxWidth(0.84f),
+            modifier = modifier.fillMaxWidth(0.84f),
             color = if (special) Color.Unspecified else QuoteCyan,
             fontFamily = CalSansFamily,
             fontSize = (size.value * 0.046f).sp,
@@ -1748,6 +1754,7 @@ private fun humanTime(seconds: Float): String {
 
 /** The owner's own two lines: they are shown in gold-to-silver. */
 private const val MagicQuote = "The magic you are looking for is in the work you are avoiding."
+private const val LeaveQuote = "You came this far on purpose. Do not hand back the gold you have already earned."
 private const val MuseumQuote = "Museum of failure or gallery of trying..."
 
 private val BreakLines = listOf(
@@ -2390,6 +2397,37 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         // red light rising from the bottom edge
         Canvas(Modifier.fillMaxSize()) {
             redRise(progress(), drift.value, 1f - fly.value)
+        }
+
+        // where the session name and the quote were: the last word before leaving
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(top = 26.dp, start = 24.dp, end = 24.dp)
+                .graphicsLayer { alpha = (1f - fly.value * 2f).coerceIn(0f, 1f) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "Want to leave early?",
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = LeaveQuote,
+                color = QuoteCyan,
+                fontFamily = CalSansFamily,
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+            )
         }
 
         // three arrows, lit one after another from the bottom up
