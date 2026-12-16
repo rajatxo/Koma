@@ -1703,7 +1703,8 @@ private fun focusText(
                 when {
                     endless && toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
                     endless -> word("pure gold")
-                    toGold > 0f -> { num(humanTime(toGold)); word(" to pure gold") }
+                    // one countdown only: "to pure gold" used to run to 1 sec and then restart as
+                    // "left", so the last seconds played twice
                     else -> { num(humanTime(left)); word(" left") }
                 }
             }
