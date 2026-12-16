@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.SoundPool
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -247,8 +248,13 @@ fun TimerScreen() {
             }
         }
     }
+    val chime = remember { DoneChime(context) }
+    DisposableEffect(Unit) { onDispose { chime.release() } }
     LaunchedEffect(done) {
-        if (done) musicOn = false      // the track is already silent: the note goes grey
+        if (done) {
+            musicOn = false      // the track is already silent: the note goes grey
+            chime.play()         // the little reward
+        }
     }
     val hasMusic = remember { runCatching { context.assets.open(FocusService.MusicAsset).close() }.isSuccess }
     // The music lives in the service, not here: it must not stop when the task is swiped away.
@@ -1638,6 +1644,28 @@ private fun FocusQuote(line: String, size: Dp) {
 }
 
 private class FocusText(val stat: AnnotatedString, val line: String)
+
+/** The completion chime: loaded once, played the moment the session shows done. */
+private class DoneChime(context: Context) {
+    private val pool = SoundPool.Builder()
+        .setMaxStreams(1)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build(),
+        )
+        .build()
+    private val id = runCatching {
+        context.assets.openFd("sounds/done.wav").use { pool.load(it, 1) }
+    }.getOrDefault(0)
+
+    fun play() {
+        if (id != 0) runCatching { pool.play(id, 1f, 1f, 1, 0, 1f) }
+    }
+
+    fun release() = runCatching { pool.release() }
+}
 
 /** The session's track, played from the page when no service owns it (after done). */
 private fun localTrack(context: Context): MediaPlayer? = runCatching {

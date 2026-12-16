@@ -67,6 +67,7 @@ android {
     // The track in assets/music plays through AssetFileDescriptor, so it must stay uncompressed.
     androidResources {
         noCompress += "mp3"
+        noCompress += "wav"     // the done chime loads through AssetFileDescriptor too
     }
 
     compileOptions {
