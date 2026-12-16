@@ -32,14 +32,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
-import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.foundation.KomaTab
 import com.rajatxo.koma.ui.foundation.KomaTabCapsule
@@ -61,13 +59,10 @@ fun HomeScreen() {
             .fillMaxSize()
             .background(KomaColors.Canvas),
     ) {
-        val context = LocalContext.current
         val width = maxWidth
         val height = maxHeight
-        // a session still on the clock is where the app opens: the focus page, full screen
-        var activeTab by rememberSaveable {
-            mutableStateOf(if (FocusService.running(context)) KomaTab.Timer else KomaTab.Home)
-        }
+        // temporary: the Focus page opens by default on every launch
+        var activeTab by rememberSaveable { mutableStateOf(KomaTab.Timer) }
 
         // Build the fog's noise tables and the chains while Home is on screen,
         // so Timer opens with everything ready.
