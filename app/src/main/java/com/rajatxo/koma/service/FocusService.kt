@@ -62,8 +62,8 @@ class FocusService : Service() {
                 ending = false
                 music(intent.getBooleanExtra(ExtraMusic, false) == true)
             }
-            // the system brought the service back by itself: it comes back silent, like a new run
-            null -> Unit
+            // the system brought the service back by itself: the track keeps its place too
+            null -> if (loadMusic(this)) music(true)
         }
         val endAt = endOf(run.first, run.second)
         if (endAt > 0L && !ending) scope.launch {
@@ -113,6 +113,7 @@ class FocusService : Service() {
     }
 
     private fun music(on: Boolean) {
+        saveMusic(this, on)
         if (on) {
             val p = player ?: open() ?: return
             player = p
@@ -195,6 +196,7 @@ class FocusService : Service() {
         private const val ExtraMusic = "music"
 
         const val MusicAsset = "music/celestia.mp3"
+        private const val KeyMusic = "music"
         private const val MusicVolume = 0.7f
         private const val FadeMillis = 1200L
         private const val FadeSteps = 60
@@ -228,6 +230,15 @@ class FocusService : Service() {
                 .putLong(KeyStart, startWall)
                 .apply()
         }
+
+        private fun saveMusic(context: Context, on: Boolean) {
+            context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
+                .putBoolean(KeyMusic, on)
+                .apply()
+        }
+
+        private fun loadMusic(context: Context): Boolean =
+            context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).getBoolean(KeyMusic, false)
 
         fun loadRun(context: Context): Pair<Int, Long>? {
             val prefs = context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
