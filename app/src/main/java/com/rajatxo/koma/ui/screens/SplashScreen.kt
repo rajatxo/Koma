@@ -19,11 +19,11 @@ import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.delay
 
 /*
- * Temporary plain splash: the app mark centred on solid black for 1.3 s, no animation.
+ * Temporary plain splash: the app mark centred on solid black for 0.8 s, no animation.
  * The page behind is already composing while it holds.
  */
 
-private const val SplashMillis = 1_300L
+private const val SplashMillis = 800L
 private const val MarkSize = 0.30f   // mark width, fraction of the shorter screen side
 
 @Composable
