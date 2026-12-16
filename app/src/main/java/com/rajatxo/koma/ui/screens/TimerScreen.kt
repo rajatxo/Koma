@@ -119,7 +119,6 @@ import com.rajatxo.koma.service.FocusService
 import kotlin.math.*
 import kotlinx.coroutines.delay
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
@@ -725,7 +724,7 @@ fun TimerScreen() {
         AnimatedVisibility(
             visible = cancelOpen,
             enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(350)),
+            exit = fadeOut(tween(150)),
         ) {
             LiftToLeave(onLeave = leave, onCancel = { cancelOpen = false })
         }
@@ -2288,9 +2287,9 @@ private fun rememberBreakHaptics(): BreakHaptics {
 private val LeaveRed = Color(0xFFDC0000)
 private val LeaveRedDeep = Color(0xFF7A0010)
 private val LeaveRedHot = Color(0xFFFF5A3C)
-private val KnobSize = 88.dp          // the circle the thumb lifts
-private val KnobTouch = 120.dp        // touch area around it
-private val LiftDistance = 130.dp     // how far to lift before "let go" arms
+private val KnobSize = 60.dp          // the circle the thumb lifts
+private val KnobTouch = 80.dp         // touch area around it
+private val LiftDistance = 100.dp     // how far to lift before "let go" arms
 private const val ShimmerMillis = 1600
 private const val DragNotches = 8     // haptic ticks on the way up
 
@@ -2334,7 +2333,7 @@ internal fun LiftToLeave(onLeave: () -> Unit, onCancel: () -> Unit) {
         dragging = false
         haptics.leave()
         scope.launch {
-            fly.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+            fly.snapTo(1f)      // released: the circle is gone at once and the page just fades
             leaveNow()
         }
     }
@@ -2346,6 +2345,10 @@ internal fun LiftToLeave(onLeave: () -> Unit, onCancel: () -> Unit) {
     val drift = loop.animateFloat(
         0f, 1f, infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "drift",
     )
+    val sweep = loop.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "sweep",
+    )
+    val sweepPx = with(density) { 120.dp.toPx() }
 
     Box(
         Modifier
@@ -2353,11 +2356,18 @@ internal fun LiftToLeave(onLeave: () -> Unit, onCancel: () -> Unit) {
             // swallows taps, so nothing on the page behind can be pressed
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
-        // dim the watch and chains, darkest at the bottom
+        // the page behind is dimmed, and solid black over the bottom third
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.70f), Color.Black.copy(alpha = 0.94f)))),
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.55f),
+                        0.55f to Color.Black.copy(alpha = 0.88f),
+                        0.70f to Color.Black,
+                        1f to Color.Black,
+                    ),
+                ),
         )
         // red light rising from the bottom edge
         Canvas(Modifier.fillMaxSize()) {
@@ -2369,15 +2379,15 @@ internal fun LiftToLeave(onLeave: () -> Unit, onCancel: () -> Unit) {
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = 20.dp),
+                .padding(bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // three arrows, lit one after another from the bottom up
-            Canvas(Modifier.size(width = 28.dp, height = 40.dp)) {
+            Canvas(Modifier.size(width = 22.dp, height = 32.dp)) {
                 val fade = (1f - progress() * 2.5f).coerceIn(0f, 1f)
-                val half = 11.dp.toPx()
-                val rise = 9.dp.toPx()
-                val step = 13.dp.toPx()
+                val half = 9.dp.toPx()
+                val rise = 7.dp.toPx()
+                val step = 10.dp.toPx()
                 val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 for (i in 0..2) {                            // 0 = bottom arrow
                     val local = (shimmer.value - i * 0.14f + 1f) % 1f
@@ -2392,6 +2402,27 @@ internal fun LiftToLeave(onLeave: () -> Unit, onCancel: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(6.dp))
+
+            // the label sits above the circle, so the circle lands on the page's % / time-left line
+            Crossfade(
+                targetState = armed,
+                animationSpec = tween(160),
+                modifier = Modifier.graphicsLayer {
+                    translationY = shown() * 0.3f
+                    alpha = (if (raw >= threshold) 1f else 1f - 0.6f * progress()) *
+                        (1f - fly.value * 2f).coerceIn(0f, 1f)
+                },
+                label = "liftLabel",
+            ) { ready ->
+                Text(
+                    text = if (ready) "Let go to leave" else "Lift to leave",
+                    color = Color.White.copy(alpha = if (ready) 1f else 0.65f),
+                    fontFamily = CalSansFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
 
             // The touch area stays still; only the circle drawn inside it moves.
             Box(
@@ -2465,41 +2496,30 @@ internal fun LiftToLeave(onLeave: () -> Unit, onCancel: () -> Unit) {
                 }
             }
 
-            Crossfade(
-                targetState = armed,
-                animationSpec = tween(160),
-                modifier = Modifier.graphicsLayer {
-                    translationY = -shown() * 0.5f
-                    alpha = (if (raw >= threshold) 1f else 1f - 0.6f * progress()) *
-                        (1f - fly.value * 2f).coerceIn(0f, 1f)
-                },
-                label = "liftLabel",
-            ) { ready ->
-                Text(
-                    text = if (ready) "Let go to leave" else "Lift to leave",
-                    color = Color.White.copy(alpha = if (ready) 1f else 0.65f),
-                    fontFamily = CalSansFamily,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(10.dp))
 
+            // no capsule: gold letters with a white shine running across them
             Box(
                 Modifier
                     .graphicsLayer { alpha = (1f - fly.value * 2f).coerceIn(0f, 1f) }
-                    .size(width = 150.dp, height = 50.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
+                    .size(width = 132.dp, height = 40.dp)
                     .clickable(enabled = !committed) { onCancel() },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "Cancel",
-                    color = Color.White,
-                    fontFamily = CalSansFamily,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(
+                        fontFamily = CalSansFamily,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                FocusGold, Color(0xFFFFF0BE), Color.White, Color(0xFFFFF0BE), FocusGold,
+                            ),
+                            start = Offset(sweepPx * (sweep.value * 2f - 1.6f), 0f),
+                            end = Offset(sweepPx * (sweep.value * 2f - 0.4f), 0f),
+                        ),
+                    ),
                 )
             }
         }
