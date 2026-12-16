@@ -118,6 +118,19 @@ import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import kotlin.math.*
 import kotlinx.coroutines.delay
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.Job
 
 private const val CenterY = 0.33f      // watch centre, fraction of screen height
 internal const val WidthF = 0.72f      // case diameter, fraction of screen width
@@ -171,6 +184,7 @@ fun TimerScreen() {
     var breakStart by rememberSaveable { mutableLongStateOf(0L) }
     var breakEnd by rememberSaveable { mutableLongStateOf(0L) }
     var breakOpen by rememberSaveable { mutableStateOf(false) }  // break card open / closed
+    var cancelOpen by rememberSaveable { mutableStateOf(false) } // "lift to leave" page open / closed
     val breakPos = remember { Animatable(4f).apply { updateBounds(0f, BreakStops.lastIndex.toFloat()) } }  // starts on 5m
     val breakGoal = remember { mutableIntStateOf(4) }
     val lastStop = TimerStops.lastIndex
@@ -333,11 +347,19 @@ fun TimerScreen() {
         breakStart = 0L
         breakEnd = 0L
         breakOpen = false
+        cancelOpen = false
     }
 
     BackHandler(enabled = full) {
-        if (breakOpen) breakOpen = false else leave()
+        when {
+            cancelOpen -> cancelOpen = false
+            breakOpen -> breakOpen = false
+            done -> leave()
+            else -> cancelOpen = true
+        }
     }
+    // the time ran out while the page was open: nothing left to cancel, show Done
+    LaunchedEffect(done) { if (done) cancelOpen = false }
 
     val startOrStop = {
         if (startedAt > 0L) {
@@ -601,7 +623,14 @@ fun TimerScreen() {
                             .padding(start = screenW * 0.05f)
                             .size(screenW * 0.11f)
                             .clip(CircleShape)
-                            .clickable { leave() },
+                            .clickable {
+                                if (done) {
+                                    leave()
+                                } else {
+                                    breakOpen = false
+                                    cancelOpen = true
+                                }
+                            },
                     ) {
                         drawCircle(Color.White.copy(alpha = 0.10f))
                         val a = size.width * 0.36f
@@ -690,6 +719,15 @@ fun TimerScreen() {
                     onDone = { leave() },
                 )
             }
+        }
+
+        // last child of BoxWithConstraints, so it sits above everything
+        AnimatedVisibility(
+            visible = cancelOpen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(350)),
+        ) {
+            LiftToLeave(onLeave = leave, onCancel = { cancelOpen = false })
         }
     }
 }
@@ -2243,4 +2281,295 @@ private class BreakHaptics(context: Context) {
 private fun rememberBreakHaptics(): BreakHaptics {
     val context = LocalContext.current
     return remember(context) { BreakHaptics(context) }
+}
+
+// ───────────────────────── lift to leave ─────────────────────────
+
+private val LeaveRed = Color(0xFFDC0000)
+private val LeaveRedDeep = Color(0xFF7A0010)
+private val LeaveRedHot = Color(0xFFFF5A3C)
+private val KnobSize = 88.dp          // the circle the thumb lifts
+private val KnobTouch = 120.dp        // touch area around it
+private val LiftDistance = 130.dp     // how far to lift before "let go" arms
+private const val ShimmerMillis = 1600
+private const val DragNotches = 8     // haptic ticks on the way up
+
+/**
+ * The "lift to leave" page shown over the full screen after the cross is tapped.
+ * Lift the circle past [LiftDistance] and let go: [onLeave]. Cancel: [onCancel].
+ */
+@Composable
+internal fun LiftToLeave(onLeave: () -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val haptics = remember(context) { LiftHaptics(context) }
+    val leaveNow by rememberUpdatedState(onLeave)
+
+    val threshold = with(density) { LiftDistance.toPx() }
+    var raw by remember { mutableFloatStateOf(0f) }        // how far the finger has lifted, px
+    var notch by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
+    var committed by remember { mutableStateOf(false) }
+    var settle by remember { mutableStateOf<Job?>(null) }
+    val fly = remember { Animatable(0f) }                  // 0..1, the circle leaving
+    val armed by remember(threshold) { derivedStateOf { raw >= threshold } }
+
+    // follows the finger up to the threshold, then resists like rubber
+    fun shown() = if (raw <= threshold) raw else threshold + (raw - threshold) * 0.3f
+    fun progress() = (raw / threshold).coerceIn(0f, 1f)
+
+    fun springBack() {
+        dragging = false
+        notch = 0
+        settle?.cancel()
+        settle = scope.launch {
+            animate(raw, 0f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 320f)) { v, _ -> raw = v }
+        }
+    }
+
+    fun commit() {
+        if (committed) return
+        committed = true
+        dragging = false
+        haptics.leave()
+        scope.launch {
+            fly.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+            leaveNow()
+        }
+    }
+
+    val loop = rememberInfiniteTransition(label = "lift")
+    val shimmer = loop.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(ShimmerMillis, easing = LinearEasing), RepeatMode.Restart), label = "shimmer",
+    )
+    val drift = loop.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "drift",
+    )
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            // swallows taps, so nothing on the page behind can be pressed
+            .pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        // dim the watch and chains, darkest at the bottom
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.70f), Color.Black.copy(alpha = 0.94f)))),
+        )
+        // red light rising from the bottom edge
+        Canvas(Modifier.fillMaxSize()) {
+            redRise(progress(), drift.value, 1f - 0.3f * fly.value)
+        }
+
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // three arrows, lit one after another from the bottom up
+            Canvas(Modifier.size(width = 28.dp, height = 40.dp)) {
+                val fade = (1f - progress() * 2.5f).coerceIn(0f, 1f)
+                val half = 11.dp.toPx()
+                val rise = 9.dp.toPx()
+                val step = 13.dp.toPx()
+                val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                for (i in 0..2) {                            // 0 = bottom arrow
+                    val local = (shimmer.value - i * 0.14f + 1f) % 1f
+                    val pulse = if (local < 0.55f) sin(PI.toFloat() * local / 0.55f) else 0f
+                    val top = 3.dp.toPx() + (2 - i) * step
+                    val path = Path().apply {
+                        moveTo(center.x - half, top + rise)
+                        lineTo(center.x, top)
+                        lineTo(center.x + half, top + rise)
+                    }
+                    drawPath(path, Color.White.copy(alpha = (0.10f + 0.55f * pulse) * fade), style = stroke)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            // The touch area stays still; only the circle drawn inside it moves.
+            Box(
+                Modifier
+                    .size(KnobTouch)
+                    .semantics {
+                        contentDescription = "Lift up to leave focus"
+                        onClick(label = "Leave focus") { commit(); true }
+                    }
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                if (!committed) {
+                                    settle?.cancel()
+                                    dragging = true
+                                    notch = (progress() * DragNotches).toInt()
+                                    haptics.grab()
+                                }
+                            },
+                            onDragEnd = { if (!committed) { if (armed) commit() else springBack() } },
+                            onDragCancel = { if (!committed) springBack() },
+                        ) { change, dy ->
+                            change.consume()
+                            if (committed) return@detectVerticalDragGestures
+                            val wasArmed = raw >= threshold
+                            raw = (raw - dy).coerceIn(0f, threshold * 2f)
+                            val isArmed = raw >= threshold
+                            val n = (progress() * DragNotches).toInt()
+                            when {
+                                isArmed && !wasArmed -> haptics.armed()
+                                !isArmed && wasArmed -> haptics.disarmed()
+                                !isArmed && n != notch -> haptics.tick(progress())
+                            }
+                            notch = n
+                        }
+                    }
+                    // a plain tap gives a little hop, to show that it wants to be lifted
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            if (committed) return@detectTapGestures
+                            haptics.grab()
+                            settle?.cancel()
+                            settle = scope.launch {
+                                animate(raw, threshold * 0.25f, animationSpec = tween(140)) { v, _ -> raw = v }
+                                animate(raw, 0f, animationSpec = spring(dampingRatio = 0.5f, stiffness = 300f)) { v, _ -> raw = v }
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val press by animateFloatAsState(if (dragging) 1.08f else 1f, label = "press")
+                Canvas(
+                    Modifier
+                        .size(KnobSize)
+                        .graphicsLayer {
+                            val f = fly.value
+                            translationY = -(shown() + f * 240.dp.toPx())
+                            val s = press * (1f - 0.85f * f)
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - ((f - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                        },
+                ) {
+                    drawCircle(Brush.verticalGradient(listOf(Color.White, Color(0xFFE4E7EE))))
+                    val ink = Color(0xFF14161A).copy(alpha = (1f - fly.value * 3f).coerceIn(0f, 1f))
+                    val w = 3.dp.toPx()
+                    val tip = Offset(center.x, size.height * 0.33f)
+                    drawLine(ink, Offset(center.x, size.height * 0.67f), tip, w, StrokeCap.Round)
+                    drawLine(ink, tip, tip + Offset(-size.width * 0.13f, size.width * 0.13f), w, StrokeCap.Round)
+                    drawLine(ink, tip, tip + Offset(size.width * 0.13f, size.width * 0.13f), w, StrokeCap.Round)
+                }
+            }
+
+            Crossfade(
+                targetState = armed,
+                animationSpec = tween(160),
+                modifier = Modifier.graphicsLayer {
+                    translationY = -shown() * 0.5f
+                    alpha = (if (raw >= threshold) 1f else 1f - 0.6f * progress()) *
+                        (1f - fly.value * 2f).coerceIn(0f, 1f)
+                },
+                label = "liftLabel",
+            ) { ready ->
+                Text(
+                    text = if (ready) "Let go to leave" else "Lift to leave",
+                    color = Color.White.copy(alpha = if (ready) 1f else 0.65f),
+                    fontFamily = CalSansFamily,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+
+            Box(
+                Modifier
+                    .graphicsLayer { alpha = (1f - fly.value * 2f).coerceIn(0f, 1f) }
+                    .size(width = 150.dp, height = 50.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .clickable(enabled = !committed) { onCancel() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Cancel",
+                    color = Color.White,
+                    fontFamily = CalSansFamily,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+/** One soft column of light: where it stands, how wide and tall (screen fractions), and its colour. */
+private class Beam(val x: Float, val width: Float, val height: Float, val color: Color, val phase: Float)
+
+private val Beams = listOf(
+    Beam(0.04f, 0.30f, 0.34f, LeaveRedDeep, 0.0f),
+    Beam(0.27f, 0.22f, 0.48f, LeaveRed, 0.35f),
+    Beam(0.50f, 0.26f, 0.60f, LeaveRed, 0.7f),
+    Beam(0.50f, 0.13f, 0.30f, LeaveRedHot, 0.15f),
+    Beam(0.74f, 0.22f, 0.44f, LeaveRed, 0.55f),
+    Beam(0.96f, 0.30f, 0.36f, LeaveRedDeep, 0.85f),
+)
+
+/** A faint red glow at rest that climbs the screen as [lift] goes from 0 to 1. */
+private fun DrawScope.redRise(lift: Float, drift: Float, strength: Float) {
+    val g = (0.14f + 0.86f * lift) * strength
+    drawRect(
+        Brush.verticalGradient(
+            0f to Color.Transparent, 1f to LeaveRed.copy(alpha = 0.60f * g),
+            startY = size.height * (0.80f - 0.45f * lift), endY = size.height,
+        ),
+    )
+    for (b in Beams) {
+        val wave = sin(2f * PI.toFloat() * (drift + b.phase))
+        val radius = size.width * b.width
+        val tall = size.height * b.height * (0.30f + 0.70f * lift) * (1f + 0.08f * wave)
+        val at = Offset(size.width * (b.x + 0.02f * wave), size.height)
+        scale(scaleX = 1f, scaleY = tall / radius, pivot = at) {
+            drawCircle(
+                Brush.radialGradient(
+                    0f to b.color.copy(alpha = 0.75f * g),
+                    0.55f to b.color.copy(alpha = 0.28f * g),
+                    1f to Color.Transparent,
+                    center = at, radius = radius,
+                ),
+                radius, at, blendMode = BlendMode.Screen,
+            )
+        }
+    }
+}
+
+/** Ticks that grow stronger on the way up, a thud when armed, a double beat on leaving. */
+private class LiftHaptics(context: Context) {
+    private val vibrator: Vibrator? =
+        if (Build.VERSION.SDK_INT >= 31) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+
+    private fun buzz(millis: Long, amplitude: Int) {
+        runCatching { vibrator?.vibrate(VibrationEffect.createOneShot(millis, amplitude)) }
+    }
+
+    fun grab() = buzz(12L, 90)
+    fun tick(progress: Float) = buzz(10L, (50 + 150 * progress).toInt().coerceIn(1, 255))
+    fun armed() = buzz(32L, 255)
+    fun disarmed() = buzz(14L, 90)
+
+    fun leave() {
+        runCatching {
+            vibrator?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0, 30, 70, 60), intArrayOf(0, 180, 0, 255), -1),
+            )
+        }
+    }
 }
