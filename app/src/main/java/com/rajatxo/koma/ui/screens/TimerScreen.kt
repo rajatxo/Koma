@@ -1657,7 +1657,7 @@ private class DoneChime(context: Context) {
         )
         .build()
     private val id = runCatching {
-        context.assets.openFd("sounds/done.wav").use { pool.load(it, 1) }
+        context.assets.openFd("sounds/done.mp3").use { pool.load(it, 1) }
     }.getOrDefault(0)
 
     fun play() {
