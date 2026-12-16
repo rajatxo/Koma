@@ -34,6 +34,7 @@ class FocusService : Service() {
     private var volume = 0f
     private var fade: Job? = null
     private var ending = false
+    private var prepared = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -107,6 +108,7 @@ class FocusService : Service() {
         fade?.cancel()
         runCatching { player?.release() }
         player = null
+        prepared = false
         playing = false
         scope.cancel()
         super.onDestroy()
@@ -114,23 +116,29 @@ class FocusService : Service() {
 
     private fun music(on: Boolean) {
         saveMusic(this, on)
-        if (on) {
-            val p = player ?: open() ?: return
-            player = p
-            playing = true
-            fade?.cancel()
-            fade = scope.launch {
-                runCatching { if (!p.isPlaying) p.start() }
-                ramp(p, MusicVolume)
-            }
-        } else {
-            playing = false
+        playing = on
+        fade?.cancel()
+        if (!on) {
             val p = player ?: return
-            fade?.cancel()
             fade = scope.launch {
                 ramp(p, 0f)
                 runCatching { p.pause() }
             }
+            return
+        }
+        val p = player ?: open() ?: run {
+            playing = false
+            return
+        }
+        player = p
+        if (prepared) start(p)     // still opening: OnPrepared starts it
+    }
+
+    private fun start(p: MediaPlayer) {
+        fade?.cancel()
+        fade = scope.launch {
+            runCatching { if (!p.isPlaying) p.start() }
+            ramp(p, MusicVolume)
         }
     }
 
@@ -157,7 +165,13 @@ class FocusService : Service() {
         volume = 0f
         p.setVolume(0f, 0f)             // the ramp in music() sets the real level
         p.setOnErrorListener { _, _, _ -> true }
-        p.prepare()
+        prepared = false
+        p.setOnPreparedListener {
+            prepared = true
+            if (playing) start(p)
+        }
+        // prepareAsync, not prepare: parsing the mp3 on the main thread stutters the page opening
+        p.prepareAsync()
         p
     }.getOrNull()
 
