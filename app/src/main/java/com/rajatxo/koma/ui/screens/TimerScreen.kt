@@ -719,16 +719,11 @@ fun TimerScreen() {
                         Text(
                             text = text,
                             modifier = swapMod,
-                            color = if (leaving) Color.Unspecified else KomaColors.Cream,
+                            color = if (leaving) Color(0xFFFF453A) else KomaColors.Cream,
                             fontFamily = CalSansFamily,
                             fontSize = (screenW.value * 0.085f).sp,   // same as the page title
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            style = if (leaving) {
-                                TextStyle(brush = GoldSilverBrush)
-                            } else {
-                                TextStyle()
-                            },
                         )
                     }
                     // music on / off, top right (only once a track is in assets/music)
@@ -1694,6 +1689,7 @@ private fun BlurSwap(
     AnimatedContent(
         targetState = target,
         modifier = modifier,
+        contentAlignment = Alignment.Center,
         transitionSpec = {
             (fadeIn(tween(260)) togetherWith fadeOut(tween(220))) using SizeTransform(clip = false)
         },
@@ -2572,9 +2568,14 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     .then(if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier),
             ) {
                 val d = KnobSize.toPx()
+                // red at rest, white once lifted: the red fades as the swipe goes up
+                val t = progress()
                 drawCircle(
                     Brush.verticalGradient(
-                        listOf(Color.White, Color(0xFFE4E7EE)),
+                        listOf(
+                            lerp(LeaveRedHot, Color.White, t),
+                            lerp(LeaveRed, Color(0xFFE4E7EE), t),
+                        ),
                         startY = center.y - d / 2f, endY = center.y + d / 2f,
                     ),
                     radius = d / 2f,
@@ -2601,7 +2602,18 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     enabled = !committed,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                ) { onCancel() },
+                ) {
+                    if (!committed) {
+                        committed = true
+                        dragging = false
+                        settle?.cancel()
+                        // the circle melts away the same way as on a successful lift
+                        scope.launch {
+                            fly.animateTo(1f, tween(550, easing = CubicBezierEasing(0.35f, 0f, 0.35f, 1f)))
+                        }
+                        onCancel()
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Text(
