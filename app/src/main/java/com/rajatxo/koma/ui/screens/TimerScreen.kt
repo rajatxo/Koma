@@ -604,80 +604,6 @@ fun TimerScreen() {
                         ),
                     ),
             )
-            // the cross, the session name, the bar and the words under it
-            Column(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = screenW * 0.04f)
-                    .graphicsLayer { alpha = headFade.value },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.fillMaxWidth().height(screenW * 0.11f)) {
-                    // the cross ends the focus and goes back to the timer page
-                    Canvas(
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = screenW * 0.05f)
-                            .size(screenW * 0.11f)
-                            // the leaving page has its own Cancel: no second cross to poke at
-                            .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
-                            .clip(CircleShape)
-                            .clickable {
-                                if (done) {
-                                    leave()
-                                } else {
-                                    breakOpen = false
-                                    cancelOpen = true
-                                }
-                            },
-                    ) {
-                        drawCircle(Color.White.copy(alpha = 0.10f))
-                        val a = size.width * 0.36f
-                        val b = size.width * 0.64f
-                        drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
-                        drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
-                    }
-                    Text(
-                        text = title,
-                        // the leaving page has its own words up here
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .graphicsLayer { alpha = if (cancelOpen) 0f else 1f },
-                        color = KomaColors.Cream,
-                        fontFamily = CalSansFamily,
-                        fontSize = (screenW.value * 0.085f).sp,   // same as the page title
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    // music on / off, top right (only once a track is in assets/music)
-                    if (hasMusic) {
-                        SvgIcon(
-                            data = MusicPath,
-                            viewBox = 20f,
-                            box = screenW * 0.075f,
-                            color = if (musicOn) FocusGold else Color.White.copy(alpha = 0.45f),
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = screenW * 0.05f)
-                                // the leaving page hides it too, like the cross
-                                .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) { toggleMusic() },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(screenW * 0.04f))
-                FocusQuote(
-                    focus.line, screenW,
-                    Modifier.graphicsLayer { alpha = if (cancelOpen) 0f else 1f },
-                )
-            }
-
             // where the nav bar sits: Take a break, and Done when the time is up
             val navH = telegramNavMetrics(screenW, screenH).barHeight
             val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -747,6 +673,92 @@ fun TimerScreen() {
         ) {
             LiftToLeave(centre = statCentre, onLeave = leave, onCancel = { cancelOpen = false })
         }
+
+        // above the leaving page's dim: the name and quote blur into "Leave Early?" and its line in place
+        if (fullUi) {
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = screenW * 0.04f)
+                    .graphicsLayer { alpha = headFade.value },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.fillMaxWidth().height(screenW * 0.11f)) {
+                    // the cross ends the focus and goes back to the timer page
+                    Canvas(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = screenW * 0.05f)
+                            .size(screenW * 0.11f)
+                            // the leaving page has its own Cancel: no second cross to poke at
+                            .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
+                            .clip(CircleShape)
+                            .clickable {
+                                if (done) {
+                                    leave()
+                                } else {
+                                    breakOpen = false
+                                    cancelOpen = true
+                                }
+                            },
+                    ) {
+                        drawCircle(Color.White.copy(alpha = 0.10f))
+                        val a = size.width * 0.36f
+                        val b = size.width * 0.64f
+                        drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
+                        drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
+                    }
+                    BlurSwap(
+                        target = if (cancelOpen) LeaveEarly else title,
+                        modifier = Modifier.align(Alignment.Center),
+                        label = "sessionTitle",
+                    ) { text, swapMod ->
+                        val leaving = text == LeaveEarly
+                        Text(
+                            text = text,
+                            modifier = swapMod,
+                            color = if (leaving) Color.Unspecified else KomaColors.Cream,
+                            fontFamily = CalSansFamily,
+                            fontSize = (screenW.value * 0.085f).sp,   // same as the page title
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            style = if (leaving) {
+                                TextStyle(brush = GoldSilverBrush)
+                            } else {
+                                TextStyle()
+                            },
+                        )
+                    }
+                    // music on / off, top right (only once a track is in assets/music)
+                    if (hasMusic) {
+                        SvgIcon(
+                            data = MusicPath,
+                            viewBox = 20f,
+                            box = screenW * 0.075f,
+                            color = if (musicOn) FocusGold else Color.White.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = screenW * 0.05f)
+                                // the leaving page hides it too, like the cross
+                                .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { toggleMusic() },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(screenW * 0.04f))
+                FocusQuote(
+                    line = if (cancelOpen) LeaveQuote else focus.line,
+                    size = screenW,
+                )
+            }
+        }
+
     }
 }
 
@@ -1671,21 +1683,46 @@ private fun FocusButton(modifier: Modifier, fontSize: TextUnit, onClick: () -> U
 
 // ───────────────────────── full screen ─────────────────────────
 
+/** Crossfades [target] in place with a blur: the old text blurs out, the new one blurs in. */
+@Composable
+private fun BlurSwap(
+    target: String,
+    modifier: Modifier = Modifier,
+    label: String,
+    content: @Composable (text: String, modifier: Modifier) -> Unit,
+) {
+    AnimatedContent(
+        targetState = target,
+        modifier = modifier,
+        transitionSpec = {
+            (fadeIn(tween(260)) togetherWith fadeOut(tween(220))) using SizeTransform(clip = false)
+        },
+        label = label,
+    ) { text ->
+        val blur by transition.animateDp(
+            transitionSpec = { tween(260) },
+            label = "$label blur",
+        ) { if (it == EnterExitState.Visible) 0.dp else 10.dp }
+        content(
+            text,
+            if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
+        )
+    }
+}
+
 /** The line under the session name. Always the same block tall, so nothing under it jumps. */
 @Composable
-private fun FocusQuote(line: String, size: Dp, modifier: Modifier = Modifier) {
-    AnimatedContent(
-        targetState = line,
-        transitionSpec = { fadeIn(tween(500, delayMillis = 200)) togetherWith fadeOut(tween(250)) },
-        label = "focusLine",
-    ) { text ->
+private fun FocusQuote(line: String, size: Dp) {
+    BlurSwap(target = line, label = "focusLine") { text, swapMod ->
         val special = text == MagicQuote || text == MuseumQuote
+        val leaving = text == LeaveQuote
         Text(
             text = text,
-            modifier = modifier.fillMaxWidth(0.84f),
+            modifier = swapMod.fillMaxWidth(0.84f),
             color = if (special) Color.Unspecified else QuoteCyan,
             fontFamily = CalSansFamily,
-            fontSize = (size.value * 0.046f).sp,
+            // a fixed size for the leaving line: 3 lines on a small phone, 2 on a big one
+            fontSize = if (leaving) 16.sp else (size.value * 0.046f).sp,
             fontWeight = FontWeight.Medium,
             style = if (special) {
                 TextStyle(brush = Brush.linearGradient(listOf(FocusGold, Color(0xFFCBD0D6))))
@@ -1754,6 +1791,7 @@ private fun humanTime(seconds: Float): String {
 
 /** The owner's own two lines: they are shown in gold-to-silver. */
 private const val MagicQuote = "The magic you are looking for is in the work you are avoiding."
+private const val LeaveEarly = "Leave Early?"
 private const val LeaveQuote = "You came this far on purpose. Do not hand back the gold you have already earned."
 private const val MuseumQuote = "Museum of failure or gallery of trying..."
 
@@ -2397,37 +2435,6 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         // red light rising from the bottom edge
         Canvas(Modifier.fillMaxSize()) {
             redRise(progress(), drift.value, 1f - fly.value)
-        }
-
-        // where the session name and the quote were: the last word before leaving
-        Column(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(top = 26.dp, start = 24.dp, end = 24.dp)
-                .graphicsLayer { alpha = (1f - fly.value * 2f).coerceIn(0f, 1f) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "Want to leave early?",
-                color = KomaColors.Cream,
-                fontFamily = CalSansFamily,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = LeaveQuote,
-                color = QuoteCyan,
-                fontFamily = CalSansFamily,
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-            )
         }
 
         // three arrows, lit one after another from the bottom up
