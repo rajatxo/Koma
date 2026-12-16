@@ -2305,7 +2305,7 @@ private val LeaveRedHot = Color(0xFFFF5A3C)
 private val KnobSize = 64.dp          // the circle the thumb lifts
 private val KnobTouch = 88.dp         // touch area around it
 private val LiftDistance = 120.dp     // how far to lift before letting go leaves
-private val CancelDrop = 62.dp        // Cancel's centre, below the circle's centre
+private val CancelDrop = 72.dp        // Cancel's centre, below the circle's centre
 private const val ShimmerMillis = 1600
 private const val DragNotches = 12    // haptic ticks on the way up
 
@@ -2459,7 +2459,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = (centre - KnobTouch / 2).coerceAtLeast(0.dp))
+                .padding(bottom = (centre - KnobTouch / 2 + 14.dp).coerceAtLeast(0.dp))
                 .size(KnobTouch)
                 .semantics {
                     contentDescription = "Lift up to leave focus"
@@ -2578,7 +2578,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     },
                 color = FocusGold,
                 fontFamily = CalSansFamily,
-                fontSize = 18.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
