@@ -36,14 +36,15 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 /*
- * KOMA splash, "Split, Spin, Zoom", exactly 1500 ms. Logo only, no text.
+ * KOMA splash, "Split, Spin, Shrink", exactly 1500 ms. Logo only, no text.
  *
  *   0-110     the mark fades in, whole
  *   140-280   it tightens a touch (anticipation)
- *   280-1100  the three commas split apart along their own axes, spin on their own centres and
+ *   280-1300  the three commas split apart along their own axes, spin on their own centres and
  *             orbit the mark's pivot clockwise (the way the commas point), with a soft bloom
- *   820-1500  the camera "zooms" through: the commas scale up past the screen edges
- *   860-1500  the black canvas opens as a circular iris onto the page behind (already composed)
+ *   720-1320  they shrink toward the pivot, shrinking to a dot
+ *   960-1260  they fade out before they ever become that final dot
+ *   900-1500  the black canvas opens as a circular iris onto the page behind (already composed)
  *
  * One master clock (0..1 over TotalMillis) drives everything and is read in the draw phase only,
  * so nothing recomposes while it plays. All times are in ms.
@@ -59,23 +60,23 @@ private const val AnticipateUnits = 28f      // commas pull this far toward the 
 private const val SplitStart = 280f
 private const val SpreadDur = 480f
 private const val SpreadUnits = 420f         // how far each comma travels outward
-private const val SpinDur = 600f
-private const val SpinDeg = 220f             // each comma's own rotation about its centre
-private const val OrbitDur = 1000f
-private const val OrbitDeg = 300f            // all three orbit the pivot together
+private const val SpinDur = 800f
+private const val SpinDeg = 360f             // each comma's own rotation about its centre
+private const val OrbitDur = 1020f
+private const val OrbitDeg = 420f            // all three orbit the pivot together
 
 private const val BloomDur = 320f
 private const val BloomPeakAlpha = 0.14f
 
-private const val ZoomStart = 820f
-private const val ZoomDur = 680f
-private const val ZoomExtra = 13f            // scale goes 1 -> 1 + ZoomExtra
+private const val ShrinkStart = 720f
+private const val ShrinkDur = 600f
+private const val ShrinkTo = 0.08f           // scale it would reach (a dot), but the fade wins first
 
-private const val IrisStart = 860f
-private const val IrisDur = 640f             // ends exactly at TotalMillis
+private const val FadeOutStart = 960f        // fully gone at 1260, before the shrink finishes
+private const val FadeOutDur = 300f
 
-private const val FadeOutStart = 1250f       // commas are mostly off-screen; this cleans up the rest
-private const val FadeOutDur = 200f
+private const val IrisStart = 900f
+private const val IrisDur = 600f             // ends exactly at TotalMillis
 
 private const val HapticMillis = 280L
 private const val HapticOn = true
@@ -96,7 +97,7 @@ private val SpreadEase = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)
 private val SpinEase = CubicBezierEasing(0.2f, 0.8f, 0.3f, 1f)
 private val OutEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 private val AnticipateEase = CubicBezierEasing(0.4f, 0f, 0.4f, 1f)
-private val ZoomEase = CubicBezierEasing(0.65f, 0f, 0.9f, 0.55f)   // slow start, rushes at the end
+private val ShrinkEase = CubicBezierEasing(0.5f, 0f, 0.2f, 1f)
 private val IrisEase = CubicBezierEasing(0.55f, 0f, 0.25f, 1f)
 
 @Composable
@@ -191,7 +192,7 @@ private fun DrawScope.drawSplash(t: Float, comma: Path, shortSide: Float) {
 
     // 3. the three commas
     if (alpha <= 0f) return
-    val zoom = 1f + ZoomExtra * ZoomEase.transform(seg(t, ZoomStart, ZoomDur))
+    val shrink = 1f - (1f - ShrinkTo) * ShrinkEase.transform(seg(t, ShrinkStart, ShrinkDur))
     val orbit = OrbitDeg * InOutEase.transform(seg(t, SplitStart, OrbitDur))
     val spin = SpinDeg * SpinEase.transform(seg(t, SplitStart, SpinDur))
     val spread = if (t < SplitStart) {
@@ -202,7 +203,7 @@ private fun DrawScope.drawSplash(t: Float, comma: Path, shortSide: Float) {
     for (k in 0 until 3) {
         withTransform({
             translate(pivot.x, pivot.y)
-            scale(zoom * u, zoom * u, pivot = Offset.Zero)        // zoom + units -> px, about the pivot
+            scale(shrink * u, shrink * u, pivot = Offset.Zero)    // shrink + units -> px, about the pivot
             rotate(120f * k + orbit, pivot = Offset.Zero)          // which comma, plus the shared orbit
             translate(0f, -spread)                                 // outward along this comma's own axis
             translate(CommaCx, CommaCy)                            // spin about the comma's own centre
