@@ -658,6 +658,8 @@ fun TimerScreen() {
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(end = screenW * 0.05f)
+                                // the leaving page hides it too, like the cross
+                                .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
                                 .clip(CircleShape)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -2359,6 +2361,10 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
     val drift = loop.animateFloat(
         0f, 1f, infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "drift",
     )
+    // the plea's violet shine runs at half the speed of Cancel's
+    val plea = loop.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(ShimmerMillis * 2, easing = LinearEasing), RepeatMode.Restart), label = "plea",
+    )
 
     Box(
         Modifier
@@ -2430,7 +2436,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     .drawWithContent {
                         drawContent()
                         val band = size.width * 0.5f
-                        val x = -band + (size.width + 2f * band) * shimmer.value
+                        val x = -band + (size.width + 2f * band) * plea.value
                         drawRect(
                             Brush.linearGradient(
                                 listOf(Color.Transparent, PleaShine, Color.Transparent),
