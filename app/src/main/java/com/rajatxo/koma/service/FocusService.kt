@@ -34,7 +34,6 @@ class FocusService : Service() {
     private var volume = 0f
     private var fade: Job? = null
     private var ending = false
-    private var prepared = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -63,8 +62,8 @@ class FocusService : Service() {
                 ending = false
                 music(intent.getBooleanExtra(ExtraMusic, false) == true)
             }
-            // the system brought the service back by itself: the track keeps its place too
-            null -> if (loadMusic(this)) music(true)
+            // the system brought the service back by itself: it comes back silent, like a new run
+            null -> Unit
         }
         val endAt = endOf(run.first, run.second)
         if (endAt > 0L && !ending) scope.launch {
@@ -108,37 +107,29 @@ class FocusService : Service() {
         fade?.cancel()
         runCatching { player?.release() }
         player = null
-        prepared = false
         playing = false
         scope.cancel()
         super.onDestroy()
     }
 
     private fun music(on: Boolean) {
-        saveMusic(this, on)
-        playing = on
-        fade?.cancel()
-        if (!on) {
+        if (on) {
+            val p = player ?: open() ?: return
+            player = p
+            playing = true
+            fade?.cancel()
+            fade = scope.launch {
+                runCatching { if (!p.isPlaying) p.start() }
+                ramp(p, MusicVolume)
+            }
+        } else {
+            playing = false
             val p = player ?: return
+            fade?.cancel()
             fade = scope.launch {
                 ramp(p, 0f)
                 runCatching { p.pause() }
             }
-            return
-        }
-        val p = player ?: open() ?: run {
-            playing = false
-            return
-        }
-        player = p
-        if (prepared) start(p)     // still opening: OnPrepared starts it
-    }
-
-    private fun start(p: MediaPlayer) {
-        fade?.cancel()
-        fade = scope.launch {
-            runCatching { if (!p.isPlaying) p.start() }
-            ramp(p, MusicVolume)
         }
     }
 
@@ -165,13 +156,7 @@ class FocusService : Service() {
         volume = 0f
         p.setVolume(0f, 0f)             // the ramp in music() sets the real level
         p.setOnErrorListener { _, _, _ -> true }
-        prepared = false
-        p.setOnPreparedListener {
-            prepared = true
-            if (playing) start(p)
-        }
-        // prepareAsync, not prepare: parsing the mp3 on the main thread stutters the page opening
-        p.prepareAsync()
+        p.prepare()
         p
     }.getOrNull()
 
@@ -210,7 +195,6 @@ class FocusService : Service() {
         private const val ExtraMusic = "music"
 
         const val MusicAsset = "music/celestia.mp3"
-        private const val KeyMusic = "music"
         private const val MusicVolume = 0.7f
         private const val FadeMillis = 1200L
         private const val FadeSteps = 60
@@ -244,15 +228,6 @@ class FocusService : Service() {
                 .putLong(KeyStart, startWall)
                 .apply()
         }
-
-        private fun saveMusic(context: Context, on: Boolean) {
-            context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
-                .putBoolean(KeyMusic, on)
-                .apply()
-        }
-
-        private fun loadMusic(context: Context): Boolean =
-            context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).getBoolean(KeyMusic, false)
 
         fun loadRun(context: Context): Pair<Int, Long>? {
             val prefs = context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)

@@ -316,6 +316,7 @@ fun TimerScreen() {
         } else if (total > 0f) {
             full = true
             done = false
+            musicOn = false     // every session starts silent: the note is opt-in, never remembered
             now = SystemClock.elapsedRealtime()
             startedAt = now
         }
