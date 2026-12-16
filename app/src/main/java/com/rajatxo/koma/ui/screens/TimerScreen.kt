@@ -120,7 +120,6 @@ import com.rajatxo.koma.service.FocusService
 import kotlin.math.*
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.infiniteRepeatable
@@ -733,7 +732,8 @@ fun TimerScreen() {
         AnimatedVisibility(
             visible = cancelOpen,
             enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(350)),
+            // long and even after leaving, so the page melts into the timer page; quick on Cancel
+            exit = fadeOut(tween(if (full) 300 else 700, easing = LinearEasing)),
         ) {
             LiftToLeave(centre = statCentre, onLeave = leave, onCancel = { cancelOpen = false })
         }
@@ -2342,10 +2342,10 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         committed = true
         dragging = false
         haptics.leave()
-        scope.launch {
-            fly.animateTo(1f, tween(260, easing = LinearOutSlowInEasing))
-            leaveNow()
-        }
+        settle?.cancel()
+        // started first, then the page leaves at once: the circle melts while the page glides back
+        scope.launch { fly.animateTo(1f, tween(550, easing = CubicBezierEasing(0.35f, 0f, 0.35f, 1f))) }
+        leaveNow()
     }
 
     val loop = rememberInfiniteTransition(label = "lift")
@@ -2407,6 +2407,29 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
             }
         }
 
+        // stays put: the lift only makes it clearer, fully there at 90% of the way
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = (centre - 14.dp).coerceAtLeast(0.dp))
+                .fillMaxWidth(0.80f)
+                .height(60.dp)
+                .graphicsLayer {
+                    alpha = (progress() / 0.9f).coerceIn(0f, 1f) * (1f - fly.value * 2f).coerceIn(0f, 1f)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Stop, I believe in you.\nJust a few more minutes, please.",
+                color = Color.White,
+                fontFamily = CalSansFamily,
+                fontSize = 18.sp,
+                lineHeight = 25.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+        }
+
         // The touch area stays still; only the circle drawn inside it moves.
         Box(
             Modifier
@@ -2459,26 +2482,41 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
             contentAlignment = Alignment.Center,
         ) {
             val press by animateFloatAsState(if (dragging) 1.08f else 1f, label = "press")
+            // at the letting-go point the arrow turns to point down, toward Cancel
+            val flip by animateFloatAsState(
+                if (armed) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "flip",
+            )
+            val blur = 28.dp * fly.value      // Android 12 and up; older phones only fade
             Canvas(
                 Modifier
-                    .size(KnobSize)
+                    .requiredSize(KnobSize * 3)      // room around the circle, so the blur is not cut square
                     .graphicsLayer {
                         // on release it glides a little further up, shrinking and melting away
                         val f = fly.value
-                        translationY = -(shown() + f * 90.dp.toPx())
-                        val s = press * (1f - 0.35f * f)
+                        translationY = -(shown() + f * 70.dp.toPx())
+                        val s = press * (1f - 0.20f * f)
                         scaleX = s
                         scaleY = s
-                        alpha = (1f - f).coerceIn(0f, 1f)
-                    },
+                        alpha = (1f - f * f).coerceIn(0f, 1f)
+                    }
+                    .then(if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier),
             ) {
-                drawCircle(Brush.verticalGradient(listOf(Color.White, Color(0xFFE4E7EE))))
+                val d = KnobSize.toPx()
+                drawCircle(
+                    Brush.verticalGradient(
+                        listOf(Color.White, Color(0xFFE4E7EE)),
+                        startY = center.y - d / 2f, endY = center.y + d / 2f,
+                    ),
+                    radius = d / 2f,
+                )
                 val ink = Color(0xFF14161A)
                 val w = 2.5.dp.toPx()
-                val tip = Offset(center.x, size.height * 0.33f)
-                drawLine(ink, Offset(center.x, size.height * 0.67f), tip, w, StrokeCap.Round)
-                drawLine(ink, tip, tip + Offset(-size.width * 0.13f, size.width * 0.13f), w, StrokeCap.Round)
-                drawLine(ink, tip, tip + Offset(size.width * 0.13f, size.width * 0.13f), w, StrokeCap.Round)
+                val tip = center - Offset(0f, d * 0.17f)
+                rotate(flip) {
+                    drawLine(ink, center + Offset(0f, d * 0.17f), tip, w, StrokeCap.Round)
+                    drawLine(ink, tip, tip + Offset(-d * 0.13f, d * 0.13f), w, StrokeCap.Round)
+                    drawLine(ink, tip, tip + Offset(d * 0.13f, d * 0.13f), w, StrokeCap.Round)
+                }
             }
         }
 
