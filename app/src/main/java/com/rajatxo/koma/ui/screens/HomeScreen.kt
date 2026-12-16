@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,6 +69,7 @@ fun HomeScreen() {
         var activeTab by rememberSaveable {
             mutableStateOf(if (FocusService.running(context)) KomaTab.Timer else KomaTab.Home)
         }
+        var profileOpen by rememberSaveable { mutableStateOf(false) }
 
         // Build the fog's noise tables and the chains while Home is on screen,
         // so Timer opens with everything ready.
@@ -81,7 +83,7 @@ fun HomeScreen() {
         if (activeTab != KomaTab.Timer) Box(Modifier.fillMaxSize().glowBackground())
 
         // Wordmark and profile only belong on Home; other tabs own their own top.
-        if (activeTab == KomaTab.Home) Header(width = width, height = height)
+        if (activeTab == KomaTab.Home) Header(width = width, height = height, onProfile = { profileOpen = true })
 
         Crossfade(
             targetState = activeTab,
@@ -142,12 +144,20 @@ fun HomeScreen() {
                 )
             }
         }
+        // Profile opens over everything, nav capsule included.
+        AnimatedVisibility(
+            visible = profileOpen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(160)),
+        ) {
+            ProfileScreen(onClose = { profileOpen = false }, onSettings = {})
+        }
     }
 }
 
 /** Opal-style header: wordmark top-left, profile button top-right. */
 @Composable
-private fun Header(width: Dp, height: Dp) {
+private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -172,7 +182,9 @@ private fun Header(width: Dp, height: Dp) {
             painter = painterResource(R.drawable.ic_profile),
             contentDescription = "Profile",
             tint = KomaColors.Cream,
-            modifier = Modifier.size(width * 0.088f),
+            modifier = Modifier
+                .size(width * 0.088f)
+                .clickable { onProfile() },
         )
     }
 }
