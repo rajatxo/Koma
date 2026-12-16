@@ -621,6 +621,8 @@ fun TimerScreen() {
                             .align(Alignment.CenterStart)
                             .padding(start = screenW * 0.05f)
                             .size(screenW * 0.11f)
+                            // the leaving page has its own Cancel: no second cross to poke at
+                            .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
                             .clip(CircleShape)
                             .clickable {
                                 if (done) {
@@ -1673,7 +1675,7 @@ private fun FocusQuote(line: String, size: Dp) {
         Text(
             text = text,
             modifier = Modifier.fillMaxWidth(0.84f),
-            color = if (special) Color.Unspecified else Color(0xFF9EF9FF),
+            color = if (special) Color.Unspecified else QuoteCyan,
             fontFamily = CalSansFamily,
             fontSize = (size.value * 0.046f).sp,
             fontWeight = FontWeight.Medium,
@@ -1842,6 +1844,7 @@ private fun focusText(
 // ───────────────────────── take a break ─────────────────────────
 
 private val FocusGold = Color(0xFFE2B04A)             // the same gold as the dust in the chains scene
+private val QuoteCyan = Color(0xFF9EF9FF)             // the line under the session name
 
 
 private val BreakGreyTop = Color(0xFF9DA1A7)   // the clock's inner dial, top to bottom
@@ -2368,8 +2371,8 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.30f),
-                        0.40f to Color.Black.copy(alpha = 0.38f),
+                        0f to Color.Black.copy(alpha = 0.48f),
+                        0.40f to Color.Black.copy(alpha = 0.52f),
                         0.52f to Color.Black.copy(alpha = 0.62f),
                         0.62f to Color.Black.copy(alpha = 0.90f),
                         0.70f to Color.Black,
@@ -2421,7 +2424,22 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         ) {
             Text(
                 text = "Stop, I believe in you.\nJust a few more minutes, please.",
-                color = Color.White,
+                modifier = Modifier
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        val band = size.width * 0.5f
+                        val x = -band + (size.width + 2f * band) * shimmer.value
+                        drawRect(
+                            Brush.linearGradient(
+                                listOf(Color.Transparent, Color.White, Color.Transparent),
+                                start = Offset(x - band / 2f, 0f),
+                                end = Offset(x + band / 2f, size.height * 0.5f),
+                            ),
+                            blendMode = BlendMode.SrcAtop,   // the shine only lands on the letters
+                        )
+                    },
+                color = QuoteCyan,
                 fontFamily = CalSansFamily,
                 fontSize = 18.sp,
                 lineHeight = 25.sp,
@@ -2486,7 +2504,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
             val flip by animateFloatAsState(
                 if (armed) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "flip",
             )
-            val blur = 28.dp * fly.value      // Android 12 and up; older phones only fade
+            val blur = 46.dp * fly.value      // Android 12 and up; older phones only fade
             Canvas(
                 Modifier
                     .requiredSize(KnobSize * 3)      // room around the circle, so the blur is not cut square
