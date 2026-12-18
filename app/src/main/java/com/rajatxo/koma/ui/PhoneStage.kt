@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -72,7 +73,7 @@ private fun StageWindow(content: @Composable () -> Unit) {
         } else {
             val stageWidth = minOf(maxWidth, maxHeight * 0.47f)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(stageWidth).fillMaxHeight()) { content() }
+                Box(Modifier.width(stageWidth).fillMaxHeight().clipToBounds()) { content() }
             }
         }
     }
