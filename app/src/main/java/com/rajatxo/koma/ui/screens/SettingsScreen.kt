@@ -82,7 +82,7 @@ fun SettingsScreen(
                     text = "Settings",
                     color = KomaColors.Cream,
                     fontFamily = CalSansFamily,
-                    fontSize = (width * 0.085f).sp,
+                    fontSize = (width.value * 0.085f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
@@ -93,7 +93,7 @@ fun SettingsScreen(
                 text = "Display density",
                 color = KomaColors.Muted,
                 fontFamily = CalSansFamily,
-                fontSize = (width * 0.045f).sp,
+                fontSize = (width.value * 0.045f).sp,
                 fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(height * 0.018f))
@@ -103,7 +103,7 @@ fun SettingsScreen(
                     text = label,
                     color = if (selected) Color.Black else KomaColors.Cream,
                     fontFamily = CalSansFamily,
-                    fontSize = (width * 0.052f).sp,
+                    fontSize = (width.value * 0.052f).sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -119,7 +119,7 @@ fun SettingsScreen(
                 text = "Compact fits more on screen. Large is easier to tap.",
                 color = KomaColors.Muted,
                 fontFamily = CalSansFamily,
-                fontSize = (width * 0.038f).sp,
+                fontSize = (width.value * 0.038f).sp,
             )
         }
     }
