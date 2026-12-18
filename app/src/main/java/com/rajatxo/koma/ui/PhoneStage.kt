@@ -37,22 +37,22 @@ object WidePreview {
 @Composable
 fun PhoneStage(content: @Composable () -> Unit) {
     if (WidePreview.on) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF141414)), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF2A2A2A)), contentAlignment = Alignment.Center) {
             val stageW = 800.dp
             val stageH = 1280.dp
             val scale = minOf(maxWidth / stageW, maxHeight / stageH)
+            // Same stage logic a real tablet hits, inside a simulated 800x1280 dp window.
             Box(Modifier.requiredSize(stageW, stageH).graphicsLayer(scaleX = scale, scaleY = scale)) {
-                content()
+                StageWindow(content)
             }
-            // frame so the simulated screen edge is visible against the surround
-            Box(Modifier.size(stageW * scale, stageH * scale).border(1.dp, Color.White.copy(alpha = 0.5f)))
+            Box(Modifier.size(stageW * scale, stageH * scale).border(2.dp, Color.White.copy(alpha = 0.7f)))
             Text(
                 text = "800×1280 preview · Exit",
                 color = Color.White,
                 fontSize = 11.sp,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp)
+                    .align(Alignment.TopCenter)
+                    .padding(top = 32.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color(0xFF3A3A3A))
                     .clickable { WidePreview.on = false }
@@ -61,6 +61,11 @@ fun PhoneStage(content: @Composable () -> Unit) {
         }
         return
     }
+    StageWindow(content)
+}
+
+@Composable
+private fun StageWindow(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         if (maxWidth < 600.dp) {
             content()
