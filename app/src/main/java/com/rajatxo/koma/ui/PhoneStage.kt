@@ -38,7 +38,7 @@ object WidePreview {
 private val PreviewSizes = listOf(
     "Tablet" to (800.dp to 1280.dp),
     "Foldable" to (700.dp to 900.dp),
-    "Wide" to (1280.dp to 800.dp),
+    "Landscape" to (1280.dp to 800.dp),
 )
 
 /** Wide landscape windows (tablets/foldables, not phones) get a two-pane timer. */

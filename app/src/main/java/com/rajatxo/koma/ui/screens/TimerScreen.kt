@@ -690,7 +690,12 @@ fun TimerScreen() {
             // long and even after leaving, so the page melts into the timer page; quick on Cancel
             exit = fadeOut(tween(if (full) 300 else 700, easing = LinearEasing)),
         ) {
-            LiftToLeave(centre = statCentre, onLeave = leave, onCancel = { cancelOpen = false })
+            LiftToLeave(
+                centre = statCentre,
+                scale = if (screenW >= 600.dp) (uiW.value / 420f).coerceIn(1.15f, 1.5f) else 1f,
+                onLeave = leave,
+                onCancel = { cancelOpen = false },
+            )
         }
 
         // above the leaving page's dim: the name and quote blur into "Leave Early?" and its line in place
@@ -2374,7 +2379,7 @@ private const val DragNotches = 12    // haptic ticks on the way up
  * Lift the circle past [LiftDistance] and let go: [onLeave]. Cancel: [onCancel].
  */
 @Composable
-internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) {
+internal fun LiftToLeave(centre: Dp, scale: Float = 1f, onLeave: () -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -2382,6 +2387,9 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
     val leaveNow by rememberUpdatedState(onLeave)
 
     val threshold = with(density) { LiftDistance.toPx() }
+    val knob = KnobSize * scale
+    val knobTouch = KnobTouch * scale
+    val cancelDrop = CancelDrop * scale
     var raw by remember { mutableFloatStateOf(0f) }        // how far the finger has lifted, px
     var notch by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
@@ -2456,18 +2464,18 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         Canvas(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = centre + KnobSize / 2 + 12.dp)
-                .size(width = 24.dp, height = 32.dp),
+                .padding(bottom = centre + knob / 2 + 12.dp * scale)
+                .size(width = 24.dp * scale, height = 32.dp * scale),
         ) {
             val fade = (1f - progress() * 2.5f).coerceIn(0f, 1f)
-            val half = 9.dp.toPx()
-            val rise = 7.dp.toPx()
-            val step = 10.dp.toPx()
-            val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val half = 9.dp.toPx() * scale
+            val rise = 7.dp.toPx() * scale
+            val step = 10.dp.toPx() * scale
+            val stroke = Stroke(2.5.dp.toPx() * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
             for (i in 0..2) {                            // 0 = bottom arrow
                 val local = (shimmer.value - i * 0.14f + 1f) % 1f
                 val pulse = if (local < 0.55f) sin(PI.toFloat() * local / 0.55f) else 0f
-                val top = 2.dp.toPx() + (2 - i) * step
+                val top = 2.dp.toPx() * scale + (2 - i) * step
                 val path = Path().apply {
                     moveTo(center.x - half, top + rise)
                     lineTo(center.x, top)
@@ -2481,9 +2489,9 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = (centre - 14.dp).coerceAtLeast(0.dp))
+                .padding(bottom = (centre - 14.dp * scale).coerceAtLeast(0.dp))
                 .fillMaxWidth(0.80f)
-                .height(60.dp)
+                .height(60.dp * scale)
                 .graphicsLayer {
                     alpha = (progress() / 0.9f).coerceIn(0f, 1f) * (1f - fly.value * 2f).coerceIn(0f, 1f)
                 },
@@ -2508,8 +2516,8 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     },
                 color = QuoteCyan,
                 fontFamily = CalSansFamily,
-                fontSize = 18.sp,
-                lineHeight = 25.sp,
+                fontSize = (18f * scale).sp,
+                lineHeight = (25f * scale).sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             )
@@ -2519,8 +2527,8 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = (centre - KnobTouch / 2).coerceAtLeast(0.dp))
-                .size(KnobTouch)
+                .padding(bottom = (centre - knobTouch / 2).coerceAtLeast(0.dp))
+                .size(knobTouch)
                 .semantics {
                     contentDescription = "Lift up to leave focus"
                     onClick(label = "Leave focus") { commit(); true }
@@ -2571,10 +2579,10 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
             val flip by animateFloatAsState(
                 if (armed) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "flip",
             )
-            val blur = 46.dp * fly.value      // Android 12 and up; older phones only fade
+            val blur = 46.dp * scale * fly.value      // Android 12 and up; older phones only fade
             Canvas(
                 Modifier
-                    .requiredSize(KnobSize * 3)      // room around the circle, so the blur is not cut square
+                    .requiredSize(knob * 3)      // room around the circle, so the blur is not cut square
                     .graphicsLayer {
                         // on release it glides a little further up, shrinking and melting away
                         val f = fly.value
@@ -2586,7 +2594,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     }
                     .then(if (blur > 0.1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier),
             ) {
-                val d = KnobSize.toPx()
+                val d = knob.toPx()
                 // red at rest, white once lifted: the red fades as the swipe goes up
                 val t = progress()
                 drawCircle(
@@ -2600,7 +2608,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     radius = d / 2f,
                 )
                 val ink = Color(0xFF14161A)
-                val w = 2.5.dp.toPx()
+                val w = 2.5.dp.toPx() * scale
                 val tip = center - Offset(0f, d * 0.17f)
                 rotate(flip) {
                     drawLine(ink, center + Offset(0f, d * 0.17f), tip, w, StrokeCap.Round)
@@ -2614,9 +2622,9 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = (centre - CancelDrop - 20.dp).coerceAtLeast(0.dp))
+                .padding(bottom = (centre - cancelDrop - 20.dp * scale).coerceAtLeast(0.dp))
                 .graphicsLayer { alpha = (1f - fly.value * 2f).coerceIn(0f, 1f) }
-                .size(width = 120.dp, height = 40.dp)
+                .size(width = 120.dp * scale, height = 40.dp * scale)
                 .clickable(
                     enabled = !committed,
                     interactionSource = remember { MutableInteractionSource() },
@@ -2654,7 +2662,7 @@ internal fun LiftToLeave(centre: Dp, onLeave: () -> Unit, onCancel: () -> Unit) 
                     },
                 color = FocusGold,
                 fontFamily = CalSansFamily,
-                fontSize = 18.sp,
+                fontSize = (18f * scale).sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
