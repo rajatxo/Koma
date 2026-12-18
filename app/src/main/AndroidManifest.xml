@@ -33,6 +33,12 @@
         android:enableOnBackInvokedCallback="true"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|locale|layoutDirection|fontScale|density|uiMode">
 
+        <!-- Android 16 ignores screenOrientation on large screens unless this opt-out is set:
+             keep Koma portrait-only on tablets and foldables, like phones. -->
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE"
+            android:value="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
