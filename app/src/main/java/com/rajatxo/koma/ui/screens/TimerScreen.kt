@@ -386,10 +386,10 @@ fun TimerScreen() {
     val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val uiW = minOf(constraints.maxWidth, constraints.maxHeight * 0.60f)
+        val uiPx = minOf(constraints.maxWidth.toFloat(), constraints.maxHeight * 0.60f)
         val screenW = maxWidth
         val screenH = maxHeight
-        val r = uiW * WidthF / 2f
+        val r = uiPx * WidthF / 2f
         val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
 
         TimerBackground()
@@ -489,6 +489,7 @@ fun TimerScreen() {
         // The stack grows upward from Start, so opening the time card never moves Start.
         // Same width as the bottom nav bar, so every left and right edge lines up with it.
         // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
+        val uiW = minOf(screenW, screenH * 0.60f)
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
         val blockH = maxHeight * 0.0481f
         val gapChip = maxHeight * 0.0187f
