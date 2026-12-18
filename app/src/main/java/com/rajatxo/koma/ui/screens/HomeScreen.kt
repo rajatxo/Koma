@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.components.glowBackground
+import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.foundation.KomaTab
 import com.rajatxo.koma.ui.foundation.KomaTabCapsule
 import com.rajatxo.koma.ui.theme.CalSansFamily
@@ -64,7 +65,7 @@ fun HomeScreen() {
             .background(KomaColors.Canvas),
     ) {
         val context = LocalContext.current
-        val width = maxWidth
+        val width = komaDesignWidth(maxWidth, maxHeight)
         val height = maxHeight
         // a session still on the clock is where the app opens: the focus page, full screen
         var activeTab by rememberSaveable {

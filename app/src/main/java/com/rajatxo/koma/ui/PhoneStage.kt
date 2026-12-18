@@ -5,12 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -32,9 +29,13 @@ object WidePreview {
 }
 
 /**
- * Keeps Koma on a phone-proportioned stage centred on black when the window is
- * wider than a phone (unfolded foldables, tablets, landscape). Phones stay untouched.
+ * Width used for Koma's proportional sizing. On phones it is the screen width
+ * (unchanged); on short/wide windows it is capped by height so art and type
+ * scale with the shorter side instead of blowing out to the full width.
  */
+fun komaDesignWidth(w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp) =
+    minOf(w, h * 0.60f)
+
 @Composable
 fun PhoneStage(content: @Composable () -> Unit) {
     if (WidePreview.on) {
@@ -42,9 +43,9 @@ fun PhoneStage(content: @Composable () -> Unit) {
             val stageW = 800.dp
             val stageH = 1280.dp
             val scale = minOf(maxWidth / stageW, maxHeight / stageH)
-            // Same stage logic a real tablet hits, inside a simulated 800x1280 dp window.
+            // Simulated tablet window: the app gets the full 800x1280 dp screen.
             Box(Modifier.requiredSize(stageW, stageH).graphicsLayer(scaleX = scale, scaleY = scale)) {
-                StageWindow(content)
+                content()
             }
             Box(Modifier.size(stageW * scale, stageH * scale).border(2.dp, Color.White.copy(alpha = 0.7f)))
             Text(
@@ -62,19 +63,5 @@ fun PhoneStage(content: @Composable () -> Unit) {
         }
         return
     }
-    StageWindow(content)
-}
-
-@Composable
-private fun StageWindow(content: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        if (maxWidth < 600.dp) {
-            content()
-        } else {
-            val stageWidth = minOf(maxWidth, maxHeight * 0.47f)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(stageWidth).fillMaxHeight().clipToBounds()) { content() }
-            }
-        }
-    }
+    content()
 }

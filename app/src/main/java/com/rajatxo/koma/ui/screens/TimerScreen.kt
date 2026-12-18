@@ -386,7 +386,10 @@ fun TimerScreen() {
     val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val r = constraints.maxWidth * WidthF / 2f
+        val uiW = minOf(constraints.maxWidth, constraints.maxHeight * 0.60f)
+        val screenW = maxWidth
+        val screenH = maxHeight
+        val r = uiW * WidthF / 2f
         val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
 
         TimerBackground()
@@ -486,8 +489,6 @@ fun TimerScreen() {
         // The stack grows upward from Start, so opening the time card never moves Start.
         // Same width as the bottom nav bar, so every left and right edge lines up with it.
         // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
-        val screenW = maxWidth
-        val screenH = maxHeight
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
         val blockH = maxHeight * 0.0481f
         val gapChip = maxHeight * 0.0187f
@@ -618,10 +619,10 @@ fun TimerScreen() {
             ) {
                 Text(
                     text = focus.stat,
-                    modifier = Modifier.padding(bottom = breakH + screenW * 0.035f),
+                    modifier = Modifier.padding(bottom = breakH + uiW * 0.035f),
                     color = FocusGold,
                     fontFamily = CalSansFamily,
-                    fontSize = (screenW.value * 0.044f).sp,
+                    fontSize = (uiW.value * 0.044f).sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -662,7 +663,7 @@ fun TimerScreen() {
             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + screenH * 0.012f +
                 (telegramNavMetrics(screenW, screenH).barHeight - dockH) / 2f
             ).coerceAtLeast(0.dp)
-        val statCentre = dockBottom + dockH + screenW * 0.035f + 12.dp
+        val statCentre = dockBottom + dockH + uiW * 0.035f + 12.dp
 
         // last child of BoxWithConstraints, so it sits above everything
         AnimatedVisibility(
@@ -681,17 +682,17 @@ fun TimerScreen() {
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = screenW * 0.04f)
+                    .padding(top = uiW * 0.04f)
                     .graphicsLayer { alpha = headFade.value },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.fillMaxWidth().height(screenW * 0.11f)) {
+                Box(Modifier.fillMaxWidth().height(uiW * 0.11f)) {
                     // the cross ends the focus and goes back to the timer page
                     Canvas(
                         Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = screenW * 0.05f)
-                            .size(screenW * 0.11f)
+                            .padding(start = uiW * 0.05f)
+                            .size(uiW * 0.11f)
                             // the leaving page has its own Cancel: no second cross to poke at
                             .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
                             .clip(CircleShape)
@@ -721,7 +722,7 @@ fun TimerScreen() {
                             modifier = swapMod,
                             color = if (leaving) Color(0xFFFF453A) else KomaColors.Cream,
                             fontFamily = CalSansFamily,
-                            fontSize = (screenW.value * 0.085f).sp,   // same as the page title
+                            fontSize = (uiW.value * 0.085f).sp,   // same as the page title
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
@@ -731,11 +732,11 @@ fun TimerScreen() {
                         SvgIcon(
                             data = MusicPath,
                             viewBox = 20f,
-                            box = screenW * 0.075f,
+                            box = uiW * 0.075f,
                             color = if (musicOn) FocusGold else Color.White.copy(alpha = 0.45f),
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(end = screenW * 0.05f)
+                                .padding(end = uiW * 0.05f)
                                 // the leaving page hides it too, like the cross
                                 .graphicsLayer { alpha = if (cancelOpen) 0f else 1f }
                                 .clip(CircleShape)
@@ -746,10 +747,10 @@ fun TimerScreen() {
                         )
                     }
                 }
-                Spacer(Modifier.height(screenW * 0.04f))
+                Spacer(Modifier.height(uiW * 0.04f))
                 FocusQuote(
                     line = if (cancelOpen) LeaveQuote else focus.line,
-                    size = screenW,
+                    size = uiW,
                 )
             }
         }

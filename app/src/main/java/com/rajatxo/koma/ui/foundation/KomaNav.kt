@@ -245,7 +245,7 @@ fun telegramNavMetrics(
 
     // 15% of the width (the reference's proportion), never taller than 10.5% of the
     // height, and never wider than 92% of the width.
-    val bar = minOf(w * 0.150f, h * 0.105f, w * 0.92f / widthInBars).coerceIn(40.dp, 66.dp)
+    val bar = minOf(w * 0.150f, h * 0.105f, w * 0.92f / widthInBars).coerceIn(40.dp, 110.dp)
 
     return TelegramNavMetrics(
         barWidth = bar * widthInBars,
