@@ -86,6 +86,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.vector.PathParser
 import com.rajatxo.koma.ui.foundation.telegramNavMetrics
+import com.rajatxo.koma.ui.komaDesignWidth
+import com.rajatxo.koma.ui.komaIsLandscape
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
@@ -386,11 +388,16 @@ fun TimerScreen() {
     val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val uiPx = minOf(constraints.maxWidth.toFloat(), constraints.maxHeight * 0.60f)
         val screenW = maxWidth
         val screenH = maxHeight
+        val landscape = komaIsLandscape(screenW, screenH)
+        val uiW = komaDesignWidth(screenW, screenH)
+        val uiPx = with(LocalDensity.current) { uiW.toPx() }
         val r = uiPx * WidthF / 2f
-        val c = Offset(constraints.maxWidth / 2f, constraints.maxHeight * CenterY)
+        val c = Offset(
+            constraints.maxWidth * if (landscape) 0.26f else 0.5f,
+            constraints.maxHeight * if (landscape) 0.50f else CenterY,
+        )
 
         TimerBackground()
 
@@ -489,7 +496,6 @@ fun TimerScreen() {
         // The stack grows upward from Start, so opening the time card never moves Start.
         // Same width as the bottom nav bar, so every left and right edge lines up with it.
         // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
-        val uiW = minOf(screenW, screenH * 0.60f)
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
         val blockH = maxHeight * 0.0481f
         val gapChip = maxHeight * 0.0187f
@@ -506,6 +512,7 @@ fun TimerScreen() {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(
+                        start = if (landscape) screenW * 0.52f else 0.dp,
                         // Keep Start above the nav capsule even when the system nav inset is large.
                         bottom = maxOf(
                             maxHeight * 0.1551f,
@@ -621,7 +628,10 @@ fun TimerScreen() {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(bottom = (systemBottom + screenH * 0.012f + (navH - breakH) / 2f).coerceAtLeast(0.dp))
+                    .padding(
+                        start = if (landscape) screenW * 0.52f else 0.dp,
+                        bottom = (systemBottom + screenH * 0.012f + (navH - breakH) / 2f).coerceAtLeast(0.dp),
+                    )
                     .graphicsLayer { alpha = headFade.value },
                 contentAlignment = Alignment.BottomCenter,
             ) {

@@ -21,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -39,13 +41,17 @@ private val PreviewSizes = listOf(
     "Wide" to (1280.dp to 800.dp),
 )
 
+/** Wide landscape windows (tablets/foldables, not phones) get a two-pane timer. */
+fun komaIsLandscape(w: Dp, h: Dp) = w >= 600.dp && w > h * 1.2f
+
 /**
  * Width used for Koma's proportional sizing. On phones it is the screen width
  * (unchanged); on short/wide windows it is capped by height so art and type
  * scale with the shorter side instead of blowing out to the full width.
+ * In landscape it is sized to the left pane so the watch fills that pane.
  */
-fun komaDesignWidth(w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp) =
-    minOf(w, h * 0.60f)
+fun komaDesignWidth(w: Dp, h: Dp): Dp =
+    if (komaIsLandscape(w, h)) minOf(w * 0.52f, h * 0.86f) else minOf(w, h * 0.60f)
 
 @Composable
 fun PhoneStage(content: @Composable () -> Unit) {
@@ -60,7 +66,7 @@ fun PhoneStage(content: @Composable () -> Unit) {
             CompositionLocalProvider(
                 LocalDensity provides Density(base.density * scale, base.fontScale),
             ) {
-                Box(Modifier.requiredSize(stageW, stageH)) { content() }
+                Box(Modifier.requiredSize(stageW, stageH).clipToBounds()) { content() }
             }
             Box(Modifier.size(stageW * scale, stageH * scale).border(2.dp, Color.White.copy(alpha = 0.7f)))
             Row(

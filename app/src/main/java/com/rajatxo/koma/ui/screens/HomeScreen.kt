@@ -39,11 +39,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.komaDesignWidth
+import com.rajatxo.koma.ui.komaIsLandscape
 import com.rajatxo.koma.ui.foundation.KomaTab
 import com.rajatxo.koma.ui.foundation.KomaTabCapsule
 import com.rajatxo.koma.ui.theme.CalSansFamily
@@ -67,6 +69,7 @@ fun HomeScreen() {
         val context = LocalContext.current
         val width = komaDesignWidth(maxWidth, maxHeight)
         val height = maxHeight
+        val landscape = komaIsLandscape(maxWidth, maxHeight)
         // a session still on the clock is where the app opens: the focus page, full screen
         var activeTab by rememberSaveable {
             mutableStateOf(if (FocusService.running(context)) KomaTab.Timer else KomaTab.Home)
@@ -130,6 +133,7 @@ fun HomeScreen() {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
+                    start = if (landscape) maxWidth * 0.52f else 0.dp,
                     bottom = WindowInsets.navigationBars
                         .asPaddingValues()
                         .calculateBottomPadding() + height * 0.012f,
