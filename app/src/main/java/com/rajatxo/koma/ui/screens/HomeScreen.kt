@@ -58,7 +58,7 @@ import kotlinx.coroutines.withContext
  * tab capsule at the bottom. The page under the header switches with the tab.
  */
 @Composable
-fun HomeScreen(densityScale: Float = 1f, onDensity: (Float) -> Unit = {}) {
+fun HomeScreen() {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -72,7 +72,6 @@ fun HomeScreen(densityScale: Float = 1f, onDensity: (Float) -> Unit = {}) {
             mutableStateOf(if (FocusService.running(context)) KomaTab.Timer else KomaTab.Home)
         }
         var profileOpen by rememberSaveable { mutableStateOf(false) }
-        var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
         // Build the fog's noise tables and the chains while Home is on screen,
         // so Timer opens with everything ready.
@@ -153,18 +152,7 @@ fun HomeScreen(densityScale: Float = 1f, onDensity: (Float) -> Unit = {}) {
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(160)),
         ) {
-            ProfileScreen(onClose = { profileOpen = false }, onSettings = { settingsOpen = true })
-        }
-        AnimatedVisibility(
-            visible = settingsOpen,
-            enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(160)),
-        ) {
-            SettingsScreen(
-                densityScale = densityScale,
-                onDensity = onDensity,
-                onClose = { settingsOpen = false },
-            )
+            ProfileScreen(onClose = { profileOpen = false }, onSettings = {})
         }
     }
 }

@@ -2,14 +2,11 @@ package com.rajatxo.koma.ui
 
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import com.rajatxo.koma.data.KomaAccountStore
 import com.rajatxo.koma.ui.screens.HomeScreen
 import com.rajatxo.koma.ui.screens.OnboardingScreen
@@ -29,22 +26,9 @@ fun KomaRoot() {
     // the splash while the page behind it warms.
     var splashDone by remember { mutableStateOf(!onboardingComplete) }
 
-    // App-wide display density scale (Settings > Display density).
-    var densityScale by remember { mutableStateOf(prefs.getFloat("density_scale", 1f)) }
-    val baseDensity = LocalDensity.current
-
-    CompositionLocalProvider(
-        LocalDensity provides Density(baseDensity.density * densityScale, baseDensity.fontScale),
-    ) {
     PhoneStage {
         if (onboardingComplete) {
-            HomeScreen(
-                densityScale = densityScale,
-                onDensity = { scale ->
-                    densityScale = scale
-                    prefs.edit().putFloat("density_scale", scale).apply()
-                },
-            )
+            HomeScreen()
         } else {
             OnboardingScreen(
                 onComplete = {
@@ -71,6 +55,5 @@ fun KomaRoot() {
         }
 
         if (!splashDone) SplashScreen(onDone = { splashDone = true })
-    }
     }
 }
