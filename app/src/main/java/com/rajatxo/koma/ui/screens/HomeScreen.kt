@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -158,6 +159,8 @@ fun HomeScreen() {
 /** Opal-style header: wordmark top-left, profile button top-right. */
 @Composable
 private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
+    var komaTaps by remember { mutableStateOf(0) }
+    var komaLastTap by remember { mutableStateOf(0L) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -177,6 +180,16 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
             fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            modifier = Modifier.clickable {
+                // TEMPORARY: 5 quick taps preview wide-screen layout — remove after checking.
+                val now = System.currentTimeMillis()
+                komaTaps = if (now - komaLastTap > 600) 1 else komaTaps + 1
+                komaLastTap = now
+                if (komaTaps >= 5) {
+                    komaTaps = 0
+                    com.rajatxo.koma.ui.WidePreview.on = true
+                }
+            },
         )
         Icon(
             painter = painterResource(R.drawable.ic_profile),
