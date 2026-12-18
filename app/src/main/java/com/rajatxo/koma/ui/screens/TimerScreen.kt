@@ -505,7 +505,14 @@ fun TimerScreen() {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(bottom = maxHeight * 0.1551f)   // Start's bottom edge sits at 84.5% down
+                    .padding(
+                        // Keep Start above the nav capsule even when the system nav inset is large.
+                        bottom = maxOf(
+                            maxHeight * 0.1551f,
+                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                                maxHeight * 0.024f + telegramNavMetrics(maxWidth, maxHeight).barHeight,
+                        ),
+                    )   // Start's bottom edge sits at 84.5% down on phones
                     .graphicsLayer {
                         alpha = (1f - progress.value * 2f).coerceAtLeast(0f)
                         translationY = progress.value * 48.dp.toPx()

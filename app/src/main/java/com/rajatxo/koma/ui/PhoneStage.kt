@@ -3,8 +3,10 @@ package com.rajatxo.koma.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -28,7 +30,14 @@ import androidx.compose.ui.unit.sp
 // TEMPORARY: hidden wide-screen preview — remove after checking.
 object WidePreview {
     var on by mutableStateOf(false)
+    var mode by mutableStateOf(0)
 }
+
+private val PreviewSizes = listOf(
+    "Tablet" to (800.dp to 1280.dp),
+    "Foldable" to (700.dp to 900.dp),
+    "Wide" to (1280.dp to 800.dp),
+)
 
 /**
  * Width used for Koma's proportional sizing. On phones it is the screen width
@@ -41,32 +50,49 @@ fun komaDesignWidth(w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.
 @Composable
 fun PhoneStage(content: @Composable () -> Unit) {
     if (WidePreview.on) {
+        val (stageW, stageH) = PreviewSizes[WidePreview.mode.coerceIn(0, PreviewSizes.lastIndex)].second
         BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF2A2A2A)), contentAlignment = Alignment.Center) {
-            val stageW = 800.dp
-            val stageH = 1280.dp
             val base = LocalDensity.current
             val scale = minOf(maxWidth / stageW, maxHeight / stageH)
-            // Simulated tablet window: scale the density, not a bitmap layer, so the
-            // content really lays out at 800x1280 dp without allocating tablet-sized
-            // buffers at phone density.
+            // Simulated device window: scale the density, not a bitmap layer, so the
+            // content really lays out at the simulated dp size without allocating
+            // oversized buffers at phone density.
             CompositionLocalProvider(
                 LocalDensity provides Density(base.density * scale, base.fontScale),
             ) {
                 Box(Modifier.requiredSize(stageW, stageH)) { content() }
             }
             Box(Modifier.size(stageW * scale, stageH * scale).border(2.dp, Color.White.copy(alpha = 0.7f)))
-            Text(
-                text = "800×1280 preview · Exit",
-                color = Color.White,
-                fontSize = 11.sp,
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 32.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF3A3A3A))
-                    .clickable { WidePreview.on = false }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+                    .padding(top = 26.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PreviewSizes.forEachIndexed { i, (label, _) ->
+                    val selected = WidePreview.mode == i
+                    Text(
+                        text = label,
+                        color = if (selected) Color.Black else Color.White,
+                        fontSize = 10.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Color.White else Color(0xFF3A3A3A))
+                            .clickable { WidePreview.mode = i }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                Text(
+                    text = "Exit",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF3A3A3A))
+                        .clickable { WidePreview.on = false }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
         return
     }
