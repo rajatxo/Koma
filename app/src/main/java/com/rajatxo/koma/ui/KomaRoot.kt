@@ -1,14 +1,11 @@
 package com.rajatxo.koma.ui
 
 import android.content.Context
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.rajatxo.koma.data.KomaAccountStore
 import com.rajatxo.koma.ui.screens.HomeScreen
@@ -29,7 +26,7 @@ fun KomaRoot() {
     // the splash while the page behind it warms.
     var splashDone by remember { mutableStateOf(!onboardingComplete) }
 
-    Box(Modifier.fillMaxSize()) {
+    PhoneStage {
         if (onboardingComplete) {
             HomeScreen()
         } else {
