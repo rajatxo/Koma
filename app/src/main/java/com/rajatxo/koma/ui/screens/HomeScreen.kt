@@ -97,6 +97,7 @@ fun HomeScreen() {
         ) { tab ->
             when (tab) {
                 KomaTab.Timer -> TimerScreen()
+                KomaTab.Blocker -> BlockerScreen()
                 else -> TabPage(tab = tab, width = width)
             }
         }
@@ -226,15 +227,13 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
 private fun TabPage(tab: KomaTab, width: Dp) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (tab != KomaTab.Blocker) {
-                Text(
-                    text = tab.label,
-                    color = KomaColors.Cream,
-                    fontFamily = CalSansFamily,
-                    fontSize = (width.value * 0.115f).sp,
-                )
-                Spacer(Modifier.height(width * 0.02f))
-            }
+            Text(
+                text = tab.label,
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = (width.value * 0.115f).sp,
+            )
+            Spacer(Modifier.height(width * 0.02f))
             Text(
                 text = "Nothing here yet",
                 color = KomaColors.Muted,

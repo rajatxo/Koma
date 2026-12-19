@@ -49,7 +49,7 @@ Use the actual `constraints.maxWidth` / `constraints.maxHeight` pixel space for 
 
 ## Technical rules (important)
 
-- Return **exactly one Kotlin file**: `BlockerScreen.kt`.
+- Return **exactly one Kotlin file**: `BlockerScreen.kt` (replace the placeholder in our repo at `app/src/main/java/com/rajatxo/koma/ui/screens/BlockerScreen.kt`).
 - Package: `com.rajatxo.koma.ui.screens`
 - Public entry point:
 
