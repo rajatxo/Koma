@@ -125,6 +125,29 @@ fun HomeScreen() {
             )
         }
 
+        // Blocker has no header either; its page title sits top-left like Focus.
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Blocker,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    start = width * 0.065f,
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                        height * 0.012f,
+                ),
+        ) {
+            Text(
+                text = "Blocker",
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+
         // White nav capsule, centred at the bottom, nav inset owned here.
         AnimatedVisibility(
             visible = !watchFull,
@@ -203,13 +226,15 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
 private fun TabPage(tab: KomaTab, width: Dp) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = tab.label,
-                color = KomaColors.Cream,
-                fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.115f).sp,
-            )
-            Spacer(Modifier.height(width * 0.02f))
+            if (tab != KomaTab.Blocker) {
+                Text(
+                    text = tab.label,
+                    color = KomaColors.Cream,
+                    fontFamily = CalSansFamily,
+                    fontSize = (width.value * 0.115f).sp,
+                )
+                Spacer(Modifier.height(width * 0.02f))
+            }
             Text(
                 text = "Nothing here yet",
                 color = KomaColors.Muted,
