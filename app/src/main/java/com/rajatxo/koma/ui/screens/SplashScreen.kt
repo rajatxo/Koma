@@ -1,5 +1,7 @@
 package com.rajatxo.koma.ui.screens
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,15 +10,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.theme.KomaColors
-import kotlinx.coroutines.delay
 
 /*
  * Temporary plain splash: the app mark centred on solid black for 0.8 s, no animation.
@@ -28,9 +31,13 @@ private const val MarkSize = 0.30f   // mark width, fraction of the shorter scre
 
 @Composable
 fun SplashScreen(onDone: () -> Unit) {
-    LaunchedEffect(Unit) {
-        delay(SplashMillis)
-        onDone()
+    val finish by rememberUpdatedState(onDone)
+    // Main-looper timer instead of a composition coroutine, so dismissal can't stall with frames.
+    DisposableEffect(Unit) {
+        val handler = Handler(Looper.getMainLooper())
+        val runnable = Runnable { finish() }
+        handler.postDelayed(runnable, SplashMillis)
+        onDispose { handler.removeCallbacks(runnable) }
     }
 
     BoxWithConstraints(
@@ -41,7 +48,7 @@ fun SplashScreen(onDone: () -> Unit) {
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) {},
+            ) { finish() },
         contentAlignment = Alignment.Center,
     ) {
         val shortSide = minOf(maxWidth, maxHeight)
