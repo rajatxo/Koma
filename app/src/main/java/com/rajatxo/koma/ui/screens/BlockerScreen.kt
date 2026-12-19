@@ -152,7 +152,7 @@ private fun DrawScope.drawGlassOrb(c: Offset, r: Float) {
 /**
  * A reflection hugging the inside of a circle of radius r * outerFrac, between two angles.
  * Width follows sin(pi * t)^power, so both tips close smoothly to zero thickness, and the
- * brightness follows sin^2, so the tips are also invisible. Three stacked layers of
+ * brightness follows sin^2, so the tips are also invisible. Many stacked layers of
  * decreasing width give a soft, feathered cross-section instead of a hard edge.
  */
 private fun DrawScope.highlight(
@@ -184,22 +184,30 @@ private fun DrawScope.highlight(
         close()
     }
 
-    fun brush(alphaScale: Float): Brush {
-        val stops = ArrayList<Pair<Float, Color>>()
-        stops.add(0f to white(0f))
-        val n = 10
-        for (k in 0..n) {
-            val t = k / n.toFloat()
-            val a = peak * alphaScale * sin(PI * t).toFloat().pow(2)
-            stops.add(((startDeg + (endDeg - startDeg) * t) / 360f) to white(a))
-        }
-        stops.add(1f to white(0f))
-        return Brush.sweepGradient(colorStops = stops.toTypedArray(), center = c)
-    }
+    // Many thin, nearly invisible layers instead of a few strong ones: each layer only adds
+    // a sliver of light, so brightness builds up gradually from the inner edge towards the
+    // rim and no step between layers can be seen. Alpha per layer is chosen so that the
+    // layers stacked together reach `peak` at the rim.
+    val layers = 18
+    val layerAlpha = 1f - (1f - peak.coerceIn(0f, 0.95f)).pow(1f / layers)
 
-    drawPath(band(1.00f), brush(0.30f))
-    drawPath(band(0.62f), brush(0.42f))
-    drawPath(band(0.28f), brush(0.75f))
+    val stops = ArrayList<Pair<Float, Color>>()
+    stops.add(0f to white(0f))
+    val n = 16
+    for (k in 0..n) {
+        val t = k / n.toFloat()
+        // smooth bell along the arc: 0 at both tips, 1 in the middle
+        val bell = sin(PI * t).toFloat().pow(2)
+        stops.add(((startDeg + (endDeg - startDeg) * t) / 360f) to white(layerAlpha * bell))
+    }
+    stops.add(1f to white(0f))
+    val brush = Brush.sweepGradient(colorStops = stops.toTypedArray(), center = c)
+
+    for (i in 0 until layers) {
+        // widths shrink evenly from full width down to 1/layers of it
+        val widthScale = 1f - i / layers.toFloat()
+        drawPath(band(widthScale), brush)
+    }
 }
 
 private fun DrawScope.sparkle(at: Offset, radius: Float, strength: Float) {
