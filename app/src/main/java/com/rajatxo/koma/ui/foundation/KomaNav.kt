@@ -114,7 +114,7 @@ enum class KomaTab(val label: String) {
     Home("Home"),
     Apps("Apps"),
     Timer("Focus"),
-    Blocker("Blocker"),
+    Blocker("Detox"),
 }
 
 // ----------------------------- tunables --------------------------------------

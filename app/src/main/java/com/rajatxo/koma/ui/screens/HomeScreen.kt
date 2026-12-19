@@ -126,7 +126,7 @@ fun HomeScreen() {
             )
         }
 
-        // Blocker has no header either; its page title sits top-left like Focus.
+        // Detox has no header either; its page title sits top-left like Focus.
         AnimatedVisibility(
             visible = activeTab == KomaTab.Blocker,
             enter = fadeIn(tween(260)),
@@ -140,7 +140,7 @@ fun HomeScreen() {
                 ),
         ) {
             Text(
-                text = "Blocker",
+                text = "Detox",
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
                 fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
