@@ -26,8 +26,8 @@ android {
         applicationId = "com.rajatxo.koma"
         minSdk = 29
         targetSdk = 36
-        versionCode = 359
-        versionName = "0.1.259"
+        versionCode = 360
+        versionName = "0.1.260"
     }
 
     signingConfigs {
