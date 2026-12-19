@@ -26,34 +26,32 @@ fun KomaRoot() {
     // the splash while the page behind it warms.
     var splashDone by remember { mutableStateOf(!onboardingComplete) }
 
-    PhoneStage {
-        if (onboardingComplete) {
-            HomeScreen()
-        } else {
-            OnboardingScreen(
-                onComplete = {
-                    prefs.edit().putBoolean("onboarding_complete", true).apply()
-                    onboardingComplete = true
-                },
-                onGoogleIdToken = { token -> KomaAccountStore.signInWithGoogle(context, token) },
-                onEmailAuth = { _, _, _ ->
-                    Result.failure(
-                        IllegalStateException("Email accounts aren't live yet — use Google for now.")
-                    )
-                },
-                onProfile = { profile ->
-                    prefs.edit()
-                        .putString("profile_name", profile.name)
-                        .putString("profile_goal", profile.goal)
-                        .putInt("profile_age", profile.age)
-                        .putString("profile_role", profile.role)
-                        .putString("profile_screen_time", profile.screenTimeLabel)
-                        .putFloat("profile_screen_hours", profile.screenTimeHours)
-                        .apply()
-                },
-            )
-        }
-
-        if (!splashDone) SplashScreen(onDone = { splashDone = true })
+    if (onboardingComplete) {
+        HomeScreen()
+    } else {
+        OnboardingScreen(
+            onComplete = {
+                prefs.edit().putBoolean("onboarding_complete", true).apply()
+                onboardingComplete = true
+            },
+            onGoogleIdToken = { token -> KomaAccountStore.signInWithGoogle(context, token) },
+            onEmailAuth = { _, _, _ ->
+                Result.failure(
+                    IllegalStateException("Email accounts aren't live yet — use Google for now.")
+                )
+            },
+            onProfile = { profile ->
+                prefs.edit()
+                    .putString("profile_name", profile.name)
+                    .putString("profile_goal", profile.goal)
+                    .putInt("profile_age", profile.age)
+                    .putString("profile_role", profile.role)
+                    .putString("profile_screen_time", profile.screenTimeLabel)
+                    .putFloat("profile_screen_hours", profile.screenTimeHours)
+                    .apply()
+            },
+        )
     }
+
+    if (!splashDone) SplashScreen(onDone = { splashDone = true })
 }
