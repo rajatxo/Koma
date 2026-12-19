@@ -36,12 +36,20 @@ private const val Tile = 256
 
 /** Dense drifting fog, soft glows breaking through and slow shadows. */
 @Composable
-fun TimerBackground() {
+fun TimerBackground(animated: Boolean = true) {
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(animated) {
         val fog = withContext(Dispatchers.Default) { fogTiles }
         val pixels = IntArray(FrameWidth * FrameHeight)
+        if (!animated) {
+            // Reduce motion: one still frame, then no more fog redraws.
+            withContext(Dispatchers.Default) { fog.render(0f, pixels) }
+            val bitmap = Bitmap.createBitmap(FrameWidth, FrameHeight, Bitmap.Config.ARGB_8888)
+            bitmap.setPixels(pixels, 0, FrameWidth, 0, 0, FrameWidth, FrameHeight)
+            frame = bitmap.asImageBitmap()
+            return@LaunchedEffect
+        }
         // Two buffers: one is on screen while the other is being filled.
         val buffers = List(2) { Bitmap.createBitmap(FrameWidth, FrameHeight, Bitmap.Config.ARGB_8888) }
         val images = buffers.map { it.asImageBitmap() }

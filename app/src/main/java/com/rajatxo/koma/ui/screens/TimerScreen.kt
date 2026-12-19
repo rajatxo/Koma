@@ -177,6 +177,9 @@ fun TimerScreen() {
 
     // The tag (Study / Work / Others) is remembered between launches.
     val prefs = remember { context.getSharedPreferences(TimerPrefs, Context.MODE_PRIVATE) }
+    val reduceMotion = remember {
+        context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE).getBoolean(ReduceMotionKey, false)
+    }
     var tag by remember { mutableStateOf(prefs.getString(TagPref, null)?.takeIf { it in TimerTags } ?: TimerTags.first()) }
     var tagOpen by rememberSaveable { mutableStateOf(false) }    // tag card open / closed
     var mode by rememberSaveable { mutableIntStateOf(0) }        // 0 = Timer, 1 = Pomodoro
@@ -399,7 +402,7 @@ fun TimerScreen() {
             constraints.maxHeight * if (landscape) 0.50f else CenterY,
         )
 
-        TimerBackground()
+        TimerBackground(animated = !reduceMotion)
 
         val chains by rememberChainScene(r)
         // The watch and the chains are one picture: on a cold start the watch waits for them,
@@ -410,7 +413,7 @@ fun TimerScreen() {
         }
         // A session restored mid-run skips the opening camera move: re-entering the full screen
         // should not look like the watch is still settling.
-        val chainTime = rememberChainTime(chains != null, if (startedAt > 0L) 3f else 0f)
+        val chainTime = rememberChainTime(chains != null, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
             if (sceneIn.value <= 0.001f) return@Canvas

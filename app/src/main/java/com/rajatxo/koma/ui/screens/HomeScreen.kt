@@ -75,6 +75,7 @@ fun HomeScreen() {
             mutableStateOf(if (FocusService.running(context)) KomaTab.Timer else KomaTab.Home)
         }
         var profileOpen by rememberSaveable { mutableStateOf(false) }
+        var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
         // Build the fog's noise tables and the chains while Home is on screen,
         // so Timer opens with everything ready.
@@ -180,7 +181,14 @@ fun HomeScreen() {
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(160)),
         ) {
-            ProfileScreen(onClose = { profileOpen = false }, onSettings = {})
+            ProfileScreen(onClose = { profileOpen = false }, onSettings = { settingsOpen = true })
+        }
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(160)),
+        ) {
+            SettingsScreen(onClose = { settingsOpen = false })
         }
     }
 }

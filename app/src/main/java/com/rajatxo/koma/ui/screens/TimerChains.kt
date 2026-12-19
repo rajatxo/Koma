@@ -76,9 +76,9 @@ fun rememberChainScene(watchRadius: Float): State<ChainScene?> =
  * further along, which skips the opening camera move and the sway settling.
  */
 @Composable
-fun rememberChainTime(ready: Boolean, startAt: Float = 0f): FloatState {
+fun rememberChainTime(ready: Boolean, startAt: Float = 0f, motion: Boolean = true): FloatState {
     val time = remember { mutableFloatStateOf(startAt) }
-    LaunchedEffect(ready) {
+    LaunchedEffect(ready, motion) {
         if (!ready) return@LaunchedEffect
         val start = withFrameNanos { it }
         var last = 0L
@@ -88,7 +88,13 @@ fun rememberChainTime(ready: Boolean, startAt: Float = 0f): FloatState {
             // Full rate through the opening move, then 30 fps for the slow idle drift.
             if (sinceStart >= 2_500_000_000L && last != 0L && now - last < 33_000_000L) continue
             last = now
-            time.floatValue = startAt + sinceStart / 1_000_000_000f
+            val next = startAt + sinceStart / 1_000_000_000f
+            // Reduce motion: play the opening move once, then freeze sway and dust.
+            if (!motion && next >= IntroSeconds) {
+                time.floatValue = maxOf(startAt, IntroSeconds)
+                break
+            }
+            time.floatValue = next
         }
     }
     return time
