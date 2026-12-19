@@ -39,6 +39,8 @@ import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 
+import android.content.Context
+
 internal const val SettingsPrefs = "koma_prefs"
 internal const val ReduceMotionKey = "reduce_motion"
 
@@ -59,9 +61,10 @@ fun SettingsScreen(onClose: () -> Unit) {
             .fillMaxSize()
             .background(KomaColors.Canvas),
     ) {
-        val w = komaDesignWidth(maxWidth, maxHeight)
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + maxHeight * 0.012f
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + maxHeight * 0.012f
+        val h = maxHeight
+        val w = komaDesignWidth(maxWidth, h)
+        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + h * 0.012f
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + h * 0.012f
 
         Column(
             Modifier
@@ -77,7 +80,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                     .clip(CircleShape)
                     .clickable { onClose() },
             )
-            Spacer(Modifier.height(maxHeight * 0.035f))
+            Spacer(Modifier.height(h * 0.035f))
             Text(
                 text = "Settings",
                 color = KomaColors.Cream,
@@ -85,7 +88,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                 fontSize = (w.value * 0.085f).sp,
                 fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.height(maxHeight * 0.05f))
+            Spacer(Modifier.height(h * 0.05f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
