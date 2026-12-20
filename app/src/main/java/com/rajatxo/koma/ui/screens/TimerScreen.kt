@@ -55,6 +55,15 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import com.kyant.capsule.ContinuousRoundedRectangle
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
@@ -421,6 +430,7 @@ fun TimerScreen() {
 
     val backdropLayer = rememberGraphicsLayer()
     var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
+    val glasmioBackdrop = rememberLayerBackdrop()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = maxWidth
         val screenH = maxHeight
@@ -457,6 +467,8 @@ fun TimerScreen() {
         Box(
             Modifier
                 .fillMaxSize()
+                .glassBackdropSource(glasmioBackdrop)
+                .trackBackdropPosition(glasmioBackdrop)
                 .onGloballyPositioned { backdropOrigin = it.positionInRoot() }
                 .drawWithContent {
                     // only pay for the extra layer while the test card actually needs it
@@ -693,16 +705,26 @@ fun TimerScreen() {
                     transformOrigin = TransformOrigin(1f, 0f),
                 ),
             ) {
-                GlassTestCard(
-                    width = screenW * 0.60f,
-                    backdrop = if (liquidGlass && Build.VERSION.SDK_INT >= 31) backdropLayer else null,
-                    backdropOrigin = backdropOrigin,
-                    liquidEnabled = liquidGlass,
-                    onLiquidChange = {
-                        liquidGlass = it
-                        settingsPrefs.edit().putBoolean(LiquidGlassKey, it).apply()
-                    },
-                )
+                val onLiquidChange: (Boolean) -> Unit = {
+                    liquidGlass = it
+                    settingsPrefs.edit().putBoolean(LiquidGlassKey, it).apply()
+                }
+                if (liquidGlass) {
+                    GlasmioGlassCard(
+                        width = screenW * 0.60f,
+                        backdrop = glasmioBackdrop,
+                        liquidEnabled = liquidGlass,
+                        onLiquidChange = onLiquidChange,
+                    )
+                } else {
+                    GlassTestCard(
+                        width = screenW * 0.60f,
+                        backdrop = null,
+                        backdropOrigin = backdropOrigin,
+                        liquidEnabled = liquidGlass,
+                        onLiquidChange = onLiquidChange,
+                    )
+                }
             }
         }
 
@@ -1086,10 +1108,36 @@ private fun DotsButton(diameter: Dp, onClick: () -> Unit) {
     }
 }
 
+/** Glasmio's full liquid-glass surface over the recorded Focus backdrop (temporary trial). */
+@Composable
+private fun GlasmioGlassCard(
+    width: Dp,
+    backdrop: LayerBackdrop,
+    liquidEnabled: Boolean,
+    onLiquidChange: (Boolean) -> Unit,
+) {
+    val corner = 26.dp
+    GlasmioTheme(isDark = true) {
+        GlasmioBackdropProvider(backdrop = backdrop) {
+            GlassSurface(
+                modifier = Modifier.width(width),
+                shape = ContinuousRoundedRectangle(corner),
+                material = NavigationGlassMaterial.RegularMedium,
+                onClick = {},
+            ) {
+                GlassCardContent(
+                    width = width,
+                    status = "Glasmio liquid glass",
+                    checked = liquidEnabled,
+                    onCheckedChange = onLiquidChange,
+                )
+            }
+        }
+    }
+}
+
 /**
- * Small card under the three-dot. With Liquid glass on (Android 12+) the recorded Focus backdrop
- * is shown back inside blurred, saturation-pushed and tinted; a highlight follows the finger
- * across it so holding and dragging feels like a lens.
+ * Plain fallback card under the three-dot when Liquid glass is off.
  */
 @Composable
 private fun GlassTestCard(
@@ -1117,7 +1165,6 @@ private fun GlassTestCard(
             ) {
                 val off = backdropOrigin - origin
                 translate(left = off.x, top = off.y) { drawLayer(backdrop) }
-                // lift contrast/saturation the way iOS glass does
                 drawRect(Color.White.copy(alpha = 0.14f), blendMode = BlendMode.Overlay)
             }
         }
@@ -1127,54 +1174,65 @@ private fun GlassTestCard(
                 .glassFace(corner, width * 0.4f, bodyDark = if (backdrop != null) 0.16f else 0.42f),
         )
         LiquidTouchHighlight(Modifier.matchParentSize())
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = width * 0.075f, vertical = width * 0.06f),
+        GlassCardContent(
+            width = width,
+            status = if (backdrop != null) "Backdrop blurred live" else "Plain smoked glass",
+            checked = liquidEnabled,
+            onCheckedChange = onLiquidChange,
+        )
+    }
+}
+
+@Composable
+private fun GlassCardContent(
+    width: Dp,
+    status: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = width * 0.075f, vertical = width * 0.06f),
+    ) {
+        Text(
+            text = "Glass test",
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = (width.value * 0.085f).sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(width * 0.02f))
+        Text(
+            text = status,
+            color = KomaColors.Muted,
+            fontFamily = CalSansFamily,
+            fontSize = (width.value * 0.06f).sp,
+        )
+        Spacer(Modifier.height(width * 0.04f))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Glass test",
+                text = "Liquid glass",
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.085f).sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = (width.value * 0.07f).sp,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(width * 0.02f))
-            Text(
-                text = when {
-                    backdrop != null -> "Backdrop blurred live"
-                    liquidEnabled -> "Needs Android 12+"
-                    else -> "Plain smoked glass"
-                },
-                color = KomaColors.Muted,
-                fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.06f).sp,
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = KomaColors.Ink,
+                    checkedTrackColor = KomaColors.Sage,
+                    checkedBorderColor = KomaColors.Sage,
+                    uncheckedThumbColor = KomaColors.Muted,
+                    uncheckedTrackColor = KomaColors.CardRaised,
+                    uncheckedBorderColor = KomaColors.Line,
+                ),
             )
-            Spacer(Modifier.height(width * 0.04f))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Liquid glass",
-                    color = KomaColors.Cream,
-                    fontFamily = CalSansFamily,
-                    fontSize = (width.value * 0.07f).sp,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = liquidEnabled,
-                    onCheckedChange = onLiquidChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = KomaColors.Ink,
-                        checkedTrackColor = KomaColors.Sage,
-                        checkedBorderColor = KomaColors.Sage,
-                        uncheckedThumbColor = KomaColors.Muted,
-                        uncheckedTrackColor = KomaColors.CardRaised,
-                        uncheckedBorderColor = KomaColors.Line,
-                    ),
-                )
-            }
         }
     }
 }
