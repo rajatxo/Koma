@@ -1084,7 +1084,8 @@ private fun TopBlock(
     }
 
 
-    val areaH = tagH + rowH
+    val tagGap = tagH * 0.20f                 // breathing room between the tag and the mode row
+    val areaH = tagH + tagGap + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
             visible = !tagOpen && !showPresets,
