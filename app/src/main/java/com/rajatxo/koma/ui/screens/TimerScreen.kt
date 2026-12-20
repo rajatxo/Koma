@@ -527,8 +527,7 @@ fun TimerScreen() {
         val gapCapsule = maxHeight * 0.0149f
         val pillH = maxHeight * PillHeightF
         val openH = maxHeight * 0.138f
-        val gapBlock = maxHeight * 0.0149f
-        val blockW = contentW * 0.62f
+        val gapStart = maxHeight * 0.024f
         val startH = maxHeight * 0.0655f
         if (showControls) {
             Column(
@@ -591,9 +590,7 @@ fun TimerScreen() {
                     pillH = pillH,
                     openH = openH,
                 )
-                Spacer(Modifier.height(gapBlock))
-                BlockAppsCapsule(width = blockW, height = pillH * 0.70f)
-                Spacer(Modifier.height(gapBlock))
+                Spacer(Modifier.height(gapStart))
                 // One tap, one haptic, straight to full screen.
                 FocusButton(
                     modifier = Modifier
@@ -1245,50 +1242,6 @@ private fun TagCard(
                 }
             }
         }
-    }
-}
-
-/** The same shield as the old Block apps chip, filled pure white. */
-@Composable
-private fun ShieldIcon(box: Dp) {
-    Canvas(Modifier.size(box)) {
-        val w = size.width
-        val h = size.height
-        val shield = Path().apply {
-            moveTo(w * 0.50f, h * 0.05f)
-            cubicTo(w * 0.66f, h * 0.20f, w * 0.82f, h * 0.22f, w * 0.90f, h * 0.22f)
-            lineTo(w * 0.90f, h * 0.50f)
-            cubicTo(w * 0.90f, h * 0.74f, w * 0.70f, h * 0.90f, w * 0.50f, h * 0.97f)
-            cubicTo(w * 0.30f, h * 0.90f, w * 0.10f, h * 0.74f, w * 0.10f, h * 0.50f)
-            lineTo(w * 0.10f, h * 0.22f)
-            cubicTo(w * 0.18f, h * 0.22f, w * 0.34f, h * 0.20f, w * 0.50f, h * 0.05f)
-            close()
-        }
-        drawPath(shield, Color.White)
-    }
-}
-
-/** Block apps in the same premium capsule as the timer picker, a little shorter. */
-@Composable
-private fun BlockAppsCapsule(width: Dp, height: Dp) {
-    Row(
-        Modifier
-            .width(width)
-            .height(height)
-            .premiumFace(height / 2f, height),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ShieldIcon(height * 0.38f)
-        Spacer(Modifier.width(height * 0.18f))
-        Text(
-            text = "Block apps",
-            color = KomaColors.Cream,
-            fontFamily = CalSansFamily,
-            fontSize = (height.value * 0.40f).sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
     }
 }
 
