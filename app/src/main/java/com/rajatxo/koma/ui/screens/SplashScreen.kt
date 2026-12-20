@@ -42,19 +42,22 @@ import kotlin.math.roundToInt
 
 /*
  * Splash, 2.5 s total:
- *   0.00 – 0.40 s  the mark alone, centred
- *   0.40 – 1.30 s  the mark spins one full turn while "Koma" opens out beside it;
- *                  the mark slides left as the lockup re-centres
- *   1.30 – 2.50 s  hold on the finished lockup, then onDone()
+ *   0.0 – 1.3 s  the mark alone, centred
+ *   1.3 – 1.8 s  the mark turns one step (120 deg counter-clockwise: the top comma swings
+ *                down to the bottom-left; the mark is 3-fold symmetric, so it lands looking identical)
+ *   1.8 – 2.5 s  "Koma" opens out beside it while the mark slides left as the lockup re-centres,
+ *                then onDone()
  *
  * The page behind is already composing while it holds.
  */
 
 private const val SplashMillis = 2500L
 
-// Animation window, as fractions of SplashMillis.
-private const val RevealStart = 0.16f   // 400 ms
-private const val RevealEnd = 0.52f     // 1300 ms
+// Animation windows, in ms from the start.
+private const val SpinStartMs = 1300f
+private const val SpinEndMs = 1800f
+private const val TextStartMs = 1800f
+private const val TextEndMs = 2500f
 
 private const val MarkSize = 0.20f      // mark width, fraction of the shorter screen side
 private const val TextScale = 0.62f     // text size relative to the mark size
@@ -79,11 +82,12 @@ fun SplashScreen(onDone: () -> Unit) {
     }
     // Read only inside layout / graphicsLayer lambdas, so frames re-layout or redraw
     // without recomposing the screen.
-    val reveal: () -> Float = {
-        FastOutSlowInEasing.transform(
-            ((progress.value - RevealStart) / (RevealEnd - RevealStart)).coerceIn(0f, 1f)
-        )
+    fun phase(startMs: Float, endMs: Float): Float {
+        val ms = progress.value * SplashMillis
+        return FastOutSlowInEasing.transform(((ms - startMs) / (endMs - startMs)).coerceIn(0f, 1f))
     }
+    val spin: () -> Float = { phase(SpinStartMs, SpinEndMs) }
+    val reveal: () -> Float = { phase(TextStartMs, TextEndMs) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -106,7 +110,7 @@ fun SplashScreen(onDone: () -> Unit) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(markSize)
-                    .graphicsLayer { rotationZ = 360f * reveal() },
+                    .graphicsLayer { rotationZ = -120f * spin() },   // negative = counter-clockwise
             )
 
             // Text is laid out at full size but reports a growing width, so the Row (and the mark
