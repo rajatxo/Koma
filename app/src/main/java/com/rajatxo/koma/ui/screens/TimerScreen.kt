@@ -828,6 +828,148 @@ private val TimerStops: List<Int> = buildList {
 }
 
 
+private const val PlusIcon =
+    "M6 2a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 6 2"
+private const val MinusIcon = "M2 6a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 0 1 2 6"
+private const val TagIcon =
+    "M2 1a1 1 0 0 0-1 1v4.586a1 1 0 0 0 .293.707l7 7a1 1 0 0 0 1.414 0l4.586-4.586a1 1 0 0 0 0-1.414l-7-7A1 1 0 0 0 6.586 1zm4 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"
+
+/** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
+@Composable
+private fun SvgIcon(data: String, viewBox: Float, box: Dp, color: Color = Color.White, modifier: Modifier = Modifier) {
+    val path = remember(data) { PathParser().parsePathString(data).toPath() }
+    Canvas(modifier.size(box)) {
+        val k = size.minDimension / viewBox
+        withTransform({ scale(scaleX = k, scaleY = k, pivot = Offset.Zero) }) {
+            drawPath(path, color)
+        }
+    }
+}
+
+private val RulerLabels = mapOf(60 to "1h", 120 to "2h", 240 to "4h", 480 to "8h", 720 to "12h", 1440 to "24h", -1 to "∞")
+
+private fun stopLabel(minutes: Int): String = when {
+    minutes < 0 -> "∞"
+    minutes == 0 -> "0"
+    minutes < 60 -> "${minutes}m"
+    minutes % 60 == 0 -> "${minutes / 60}h"
+    else -> "${minutes / 60}h ${minutes % 60}m"
+}
+
+/** One grey capsule with dark text. Used for the presets, Timer / Pomodoro and the tags. */
+@Composable
+private fun GreyChip(label: String, selected: Boolean, height: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(height)
+            .clip(CircleShape)
+            .background(if (selected) ChipGreySelected else ChipGrey)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = ChipInk,
+            fontFamily = CalSansFamily,
+            fontSize = (height.value * 0.42f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 15m · 30m · 1h · 2h — shown under the tag while the time card is open. */
+@Composable
+private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
+    Row(
+        Modifier.width(width).height(height),
+        horizontalArrangement = Arrangement.spacedBy(width * 0.033f),
+    ) {
+        for (m in listOf(15, 30, 60, 120)) {
+            GreyChip(stopLabel(m), active == m, height, Modifier.weight(1f)) { onPick(m) }
+        }
+    }
+}
+
+/** Pomodoro · Timer · Stopwatch, left to right: 8 | 5 | 9 letters balances the three branches. */
+private val ModeLabels = listOf("Pomodoro", "Timer", "Stopwatch")
+private val ModeValues = listOf(1, 0, 2)                  // mode: 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
+private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not selected
+private val ModeBar = Color.White.copy(alpha = 0.30f)
+
+/**
+ * Pomodoro · Timer · Stopwatch, spread edge to edge with Timer held at the centre and a thin
+ * separator in each gap. Every label gets its measured width so the branches end over its centre.
+ */
+@Composable
+private fun ModeRow(
+    width: Dp,
+    height: Dp,
+    active: Int,
+    onPick: (Int) -> Unit,
+    textSize: TextUnit,
+    labelWidths: List<Dp>,
+    sepW: Dp,
+) {
+    val w0 = labelWidths.getOrElse(0) { width / 3f }
+    val w1 = labelWidths.getOrElse(1) { width / 3f }
+    val w2 = labelWidths.getOrElse(2) { width / 3f }
+    val x0 = 0.dp
+    val x1 = (width - w1) / 2f
+    val x2 = width - w2
+    val xs = listOf(x0, x1, x2)
+    val sep1X = (x0 + w0 + x1) / 2f - sepW / 2f
+    val sep2X = (x1 + w1 + x2) / 2f - sepW / 2f
+    val sepXs = listOf(sep1X, sep2X)
+
+    Box(Modifier.width(width).height(height)) {
+        sepXs.forEach { sx ->
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = sx)
+                    .width(sepW)
+                    .height(height * 0.46f)
+                    .clip(CircleShape)
+                    .background(ModeBar),
+            )
+        }
+        ModeLabels.forEachIndexed { i, label ->
+            val value = ModeValues.getOrElse(i) { i }
+            val selected = value == active
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = xs[i])
+                    .width(labelWidths.getOrElse(i) { width / 3f })
+                    .height(height)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        onPick(value)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) Color.Unspecified else ModeIdle,
+                    fontFamily = CalSansFamily,
+                    fontSize = textSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = if (selected) {
+                        TextStyle(brush = Brush.linearGradient(listOf(FocusGold, Color(0xFFFFF8E7))))
+                    } else {
+                        TextStyle()
+                    },
+                )
+            }
+        }
+    }
+}
+
 /** A small filled triangle pointing down, with softened corners. */
 private fun DrawScope.tagCaret(color: Color) {
     val w = size.width
