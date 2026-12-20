@@ -134,16 +134,16 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Job
 
-private const val CenterY = 0.33f      // watch centre, fraction of screen height
+private const val CenterY = 0.30f      // watch centre, fraction of screen height
 internal const val WidthF = 0.72f      // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
 
 // The controls stack, as fractions of the screen height (top to bottom).
-private const val TagHeightF = 0.044f      // the "Tag" word
+private const val TagHeightF = 0.052f      // the "Tag" word
 private const val TreeHeightF = 0.054f     // the trunk and the three branches
-private const val ModeHeightF = 0.038f     // Timer | Pomodoro | Stopwatch, and the presets in their place
+private const val ModeHeightF = 0.042f     // Timer | Pomodoro | Stopwatch, and the presets in their place
 private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
 
 private val Green = Color(0xFFE3EF26)
@@ -957,22 +957,37 @@ private val BranchWidth = 1.5.dp
 private val TagShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 14f))
 
 /**
- * Timer · Pomodoro · Stopwatch, hung from three branches. Every label gets the same share of the
- * width, so each branch can end exactly over the centre of its label (see [ModeBranches]).
+ * Timer · Pomodoro · Stopwatch, combined in one centred row with thin gaps between them.
+ * Each label gets its measured width so the branches can end over its exact centre.
  */
 @Composable
-private fun ModeRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
-    Row(Modifier.width(width).height(height), verticalAlignment = Alignment.CenterVertically) {
+private fun ModeRow(
+    width: Dp,
+    height: Dp,
+    active: Int,
+    onPick: (Int) -> Unit,
+    textSize: TextUnit,
+    labelWidths: List<Dp>,
+    gap: Dp,
+    sepW: Dp,
+) {
+    Row(
+        Modifier.width(width).height(height),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ModeLabels.forEachIndexed { i, label ->
             if (i > 0) {
-                Box(Modifier.width(ModeSep).height(height * 0.46f).clip(CircleShape).background(ModeBar))
+                Spacer(Modifier.width(gap))
+                Box(Modifier.width(sepW).height(height * 0.46f).clip(CircleShape).background(ModeBar))
+                Spacer(Modifier.width(gap))
             }
             val color by animateColorAsState(
                 if (i == active) KomaColors.Cream else ModeIdle, tween(160), label = "mode$i",
             )
             Box(
                 Modifier
-                    .weight(1f)
+                    .width(labelWidths.getOrElse(i) { width / 3f })
                     .fillMaxHeight()
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         onPick(i)
@@ -983,7 +998,7 @@ private fun ModeRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
                     text = label,
                     color = color,
                     fontFamily = CalSansFamily,
-                    fontSize = (height.value * 0.48f).sp,
+                    fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
@@ -994,29 +1009,40 @@ private fun ModeRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
 }
 
 /**
- * One trunk that splits into three separate solid branches (no dots, no dashes). The outer two
- * sweep out, run flat and turn down through a rounded corner; the middle one drops straight.
- * Each ends above the centre of its label in [ModeRow].
+ * One trunk that splits into three separate solid branches (no dots, no dashes). Each branch ends
+ * above the centre of its label in [ModeRow] (passed in as fractions of the width).
  */
 @Composable
-private fun ModeBranches(width: Dp, height: Dp) {
+private fun ModeBranches(width: Dp, height: Dp, centers: List<Float>) {
     Canvas(Modifier.width(width).height(height)) {
+        if (centers.size < 3) return@Canvas
         val cx = size.width / 2f
+        val leftX = size.width * centers[0]
+        val midX = size.width * centers[1]
+        val rightX = size.width * centers[2]
         val top = 2.dp.toPx()
         val end = size.height
         val join = top + (end - top) * 0.26f                // where the trunk splits
         val level = join + (end - join) * 0.40f             // height of the flat run
-        val reach = (size.width + ModeSep.toPx()) / 3f      // middle label centre to an outer label centre
-        val run = reach * 0.34f                             // sideways travel of the first sweep
         val corner = (end - level) * 0.55f                  // radius of the turn downward
         val handle = corner * (1f - 0.5523f)                // bezier handle that makes a quarter circle
         val stroke = Stroke(BranchWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val drop = (end - join).coerceAtLeast(1f)
 
-        // the trunk and the middle branch are one straight line
-        drawLine(BranchColor, Offset(cx, top), Offset(cx, end), stroke.width, StrokeCap.Round)
+        // the trunk down to the split
+        drawLine(BranchColor, Offset(cx, top), Offset(cx, join), stroke.width, StrokeCap.Round)
 
-        for (side in floatArrayOf(-1f, 1f)) {
-            val outer = cx + side * reach
+        // the middle branch
+        val middle = Path().apply {
+            moveTo(cx, join)
+            cubicTo(cx, join + drop * 0.45f, midX, join + drop * 0.45f, midX, end)
+        }
+        drawPath(middle, BranchColor, style = stroke)
+
+        for (target in floatArrayOf(leftX, rightX)) {
+            val side = if (target < cx) -1f else 1f
+            val reach = abs(target - cx)
+            val run = reach * 0.34f                         // sideways travel of the first sweep
             val branch = Path().apply {
                 moveTo(cx, join)
                 cubicTo(
@@ -1024,9 +1050,9 @@ private fun ModeBranches(width: Dp, height: Dp) {
                     cx + side * run * 0.55f, level,
                     cx + side * run, level,
                 )
-                lineTo(outer - side * corner, level)
-                cubicTo(outer - side * handle, level, outer, level + handle, outer, level + corner)
-                lineTo(outer, end)
+                lineTo(target - side * corner, level)
+                cubicTo(target - side * handle, level, target, level + handle, target, level + corner)
+                lineTo(target, end)
             }
             drawPath(branch, BranchColor, style = stroke)
         }
@@ -1035,10 +1061,21 @@ private fun ModeBranches(width: Dp, height: Dp) {
 
 /** The tree under the tag: the three branches, then the three mode labels they end on. */
 @Composable
-private fun ModeTree(width: Dp, treeH: Dp, rowH: Dp, active: Int, onPick: (Int) -> Unit) {
+private fun ModeTree(
+    width: Dp,
+    treeH: Dp,
+    rowH: Dp,
+    active: Int,
+    onPick: (Int) -> Unit,
+    textSize: TextUnit,
+    labelWidths: List<Dp>,
+    gap: Dp,
+    sepW: Dp,
+    centers: List<Float>,
+) {
     Column(Modifier.width(width)) {
-        ModeBranches(width, treeH)
-        ModeRow(width, rowH, active, onPick)
+        ModeBranches(width, treeH, centers)
+        ModeRow(width, rowH, active, onPick, textSize, labelWidths, gap, sepW)
     }
 }
 
@@ -1079,6 +1116,42 @@ private fun TopBlock(
     activeMinutes: Int,
     onPreset: (Int) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val gap = width * 0.018f
+    val sepW = 1.dp
+    val desiredSp = tagH.value * 0.58f
+    val baseStyle = TextStyle(
+        fontFamily = CalSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = desiredSp.sp,
+    )
+    // One shared size for the tag and the three mode labels: the tag's larger look,
+    // shrunk only as much as needed so Timer | Pomodoro | Stopwatch still fit the screen.
+    val textSize = remember(width, desiredSp, density) {
+        val widths = ModeLabels.sumOf { measurer.measure(it, baseStyle).size.width }.toFloat()
+        val avail = with(density) {
+            (width - gap * 4f - sepW * 2f - 0.5.dp).coerceAtLeast(1.dp).toPx()
+        }
+        val scale = if (widths > 0f && widths > avail) (avail / widths).coerceAtLeast(0.1f) else 1f
+        (desiredSp * scale).sp
+    }
+    val labelWidths = ModeLabels.map { label ->
+        with(density) {
+            measurer.measure(label, baseStyle.copy(fontSize = textSize)).size.width.toDp()
+        }
+    }
+    val between = gap * 2 + sepW
+    val rowTotal = labelWidths.fold(0.dp) { acc, w -> acc + w } + between * 2f
+    val startX = (width - rowTotal) / 2
+    val centers = buildList {
+        var x = startX
+        labelWidths.forEachIndexed { i, w ->
+            add((x + w / 2).value / width.value)
+            x += w + (if (i < labelWidths.lastIndex) between else 0.dp)
+        }
+    }
+
     val areaH = tagH + treeH + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
@@ -1086,7 +1159,7 @@ private fun TopBlock(
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeTree(width, treeH, rowH, mode, onMode) }
+        ) { ModeTree(width, treeH, rowH, mode, onMode, textSize, labelWidths, gap, sepW, centers) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
@@ -1104,6 +1177,7 @@ private fun TopBlock(
             labelH = tagH,
             openH = areaH,
             chipH = rowH * 0.9f,
+            textSize = textSize,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
@@ -1123,16 +1197,16 @@ private fun TagCard(
     labelH: Dp,
     openH: Dp,
     chipH: Dp,
+    textSize: TextUnit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val labelSize = (labelH.value * 0.60f).sp       // the headline word of the page
     val titleSize = (labelH.value * 0.44f).sp       // "Select tags" inside the open card
-    val labelPx = remember(tag, labelSize) {
+    val labelPx = remember(tag, textSize) {
         measurer.measure(
             tag,
-            TextStyle(fontFamily = CalSansFamily, fontWeight = FontWeight.SemiBold, fontSize = labelSize),
+            TextStyle(fontFamily = CalSansFamily, fontWeight = FontWeight.SemiBold, fontSize = textSize),
         ).size.width
     }
     val caret = labelH * 0.30f
@@ -1186,7 +1260,7 @@ private fun TagCard(
                     text = tag,
                     color = KomaColors.Cream,
                     fontFamily = CalSansFamily,
-                    fontSize = labelSize,
+                    fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     style = TagShadow,
