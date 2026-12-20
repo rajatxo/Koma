@@ -1138,10 +1138,12 @@ private fun TagCard(
     val titleSize = (labelH.value * 0.44f).sp       // "Select tags" inside the open card
     val label = if (tag == TagPlaceholder) "Session" else "Session : $tag"
     val sessionInk = remember {
+        // Opal-style smooth vertical wash: near-white top, gold settling in over the lower half.
         Brush.verticalGradient(
-            0f to Color.White,
-            0.42f to Color.White,
-            0.58f to FocusGold,
+            0f to Color(0xFFFFFEFB),
+            0.38f to Color(0xFFFFF9EA),
+            0.52f to Color(0xFFF9E3B0),
+            0.70f to Color(0xFFEFCC7E),
             1f to FocusGold,
         )
     }
