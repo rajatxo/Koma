@@ -92,6 +92,7 @@ fun HomeScreen() {
         }
 
         // Nav bar backdrop: the page content only, recorded while Liquid glass is on.
+        val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
         val liquid = LiquidGlass.on
         val navBackdrop = if (liquid && Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
         Box(
@@ -126,7 +127,6 @@ fun HomeScreen() {
         }
 
         // Timer has no header, just its page title top-left.
-        val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
         AnimatedVisibility(
             visible = activeTab == KomaTab.Timer && !watchFull,
             enter = fadeIn(tween(260)),

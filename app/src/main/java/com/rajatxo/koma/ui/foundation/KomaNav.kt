@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rajatxo.koma.ui.components.GlassPanel
 import com.rajatxo.koma.ui.components.LiquidGlass
-import io.github.neoruaa.glasmio.glass.Backdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
