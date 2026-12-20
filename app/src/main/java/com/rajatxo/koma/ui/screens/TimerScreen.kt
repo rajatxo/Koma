@@ -28,6 +28,8 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -73,12 +76,15 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -670,12 +676,24 @@ fun TimerScreen() {
                     },
                 )
             }
-            if (menuOpen) {
+            AnimatedVisibility(
+                visible = menuOpen,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = topPad + dotSize + screenH * 0.010f, end = edgePad),
+                enter = fadeIn(tween(140)) + scaleIn(
+                    initialScale = 0.86f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                    transformOrigin = TransformOrigin(1f, 0f),
+                ),
+                exit = fadeOut(tween(110)) + scaleOut(
+                    targetScale = 0.92f,
+                    animationSpec = tween(110),
+                    transformOrigin = TransformOrigin(1f, 0f),
+                ),
+            ) {
                 GlassTestCard(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = topPad + dotSize + screenH * 0.010f, end = edgePad),
                     width = screenW * 0.60f,
                     backdrop = if (liquidGlass && Build.VERSION.SDK_INT >= 31) backdropLayer else null,
                     backdropOrigin = backdropOrigin,
@@ -1069,12 +1087,12 @@ private fun DotsButton(diameter: Dp, onClick: () -> Unit) {
 }
 
 /**
- * Small card under the three-dot. When [backdrop] is non-null (Liquid glass on, Android 12+)
- * the recorded Focus backdrop is drawn back inside the card, blurred; otherwise plain smoked glass.
+ * Small card under the three-dot. With Liquid glass on (Android 12+) the recorded Focus backdrop
+ * is shown back inside blurred, saturation-pushed and tinted; a highlight follows the finger
+ * across it so holding and dragging feels like a lens.
  */
 @Composable
 private fun GlassTestCard(
-    modifier: Modifier,
     width: Dp,
     backdrop: GraphicsLayer?,
     backdropOrigin: Offset,
@@ -1082,27 +1100,36 @@ private fun GlassTestCard(
     onLiquidChange: (Boolean) -> Unit,
 ) {
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val corner = 22.dp
+    val corner = 26.dp
+    val shape = RoundedCornerShape(corner)
     Box(
-        modifier
+        Modifier
             .width(width)
+            .shadow(22.dp, shape, clip = false)
             .onGloballyPositioned { origin = it.positionInRoot() }
-            .clip(RoundedCornerShape(corner)),
+            .clip(shape),
     ) {
         if (backdrop != null) {
             Canvas(
                 Modifier
                     .matchParentSize()
-                    .blur(22.dp, BlurredEdgeTreatment.Unbounded),
+                    .blur(32.dp, BlurredEdgeTreatment.Unbounded),
             ) {
                 val off = backdropOrigin - origin
                 translate(left = off.x, top = off.y) { drawLayer(backdrop) }
+                // lift contrast/saturation the way iOS glass does
+                drawRect(Color.White.copy(alpha = 0.14f), blendMode = BlendMode.Overlay)
             }
         }
+        Box(
+            Modifier
+                .matchParentSize()
+                .glassFace(corner, width * 0.4f, bodyDark = if (backdrop != null) 0.16f else 0.42f),
+        )
+        LiquidTouchHighlight(Modifier.matchParentSize())
         Column(
             Modifier
                 .fillMaxWidth()
-                .glassFace(corner, width * 0.4f, bodyDark = if (backdrop != null) 0.18f else 0.42f)
                 .padding(horizontal = width * 0.075f, vertical = width * 0.06f),
         ) {
             Text(
@@ -1152,7 +1179,59 @@ private fun GlassTestCard(
     }
 }
 
-/** A small filled triangle pointing down, with softened corners. */
+/**
+ * A soft glass highlight that springs in under a finger and follows it while held, then fades.
+ * Observes pointer events on the initial pass without consuming, so switches and rows still click.
+ */
+@Composable
+private fun LiquidTouchHighlight(modifier: Modifier) {
+    var pos by remember { mutableStateOf(Offset.Zero) }
+    val alpha = remember { Animatable(0f) }
+    val scale = remember { Animatable(0.6f) }
+    val scope = rememberCoroutineScope()
+    Canvas(
+        modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                pos = down.position
+                scope.launch { scale.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 500f)) }
+                scope.launch { alpha.animateTo(1f, tween(90)) }
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    pos = ch.position
+                }
+                scope.launch { alpha.animateTo(0f, tween(280)) }
+                scope.launch { scale.animateTo(0.6f, spring(dampingRatio = 0.7f, stiffness = 300f)) }
+            }
+        },
+    ) {
+        val a = alpha.value
+        if (a <= 0.01f) return@Canvas
+        val r = 74.dp.toPx() * scale.value
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color.White.copy(alpha = 0.30f * a),
+                0.55f to Color.White.copy(alpha = 0.12f * a),
+                1f to Color.Transparent,
+                center = pos, radius = r,
+            ),
+            radius = r, center = pos,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                0.82f to Color.Transparent,
+                0.93f to Color.White.copy(alpha = 0.20f * a),
+                1f to Color.Transparent,
+                center = pos, radius = r,
+            ),
+            radius = r, center = pos,
+        )
+    }
+}
+
+/** A small filled triangle pointing down, with softened corners. *//** A small filled triangle pointing down, with softened corners. */
 private fun DrawScope.tagCaret(color: Color) {
     val w = size.width
     val h = size.height
