@@ -57,7 +57,7 @@ fun SettingsScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE) }
     var reduceMotion by remember { mutableStateOf(prefs.getBoolean(ReduceMotionKey, false)) }
-    var liquidGlass by remember { mutableStateOf(prefs.getBoolean(LiquidGlassKey, false)) }
+    val liquidGlass = com.rajatxo.koma.ui.components.LiquidGlass.on
 
     BoxWithConstraints(
         Modifier
@@ -107,12 +107,11 @@ fun SettingsScreen(onClose: () -> Unit) {
             SettingRow(
                 width = w,
                 title = "Liquid glass",
-                description = "Apple-style liquid glass on the Focus menu card. " +
-                    "Needs Android 12+; older phones keep the plain dark glass.",
+                description = "Apple-style liquid glass on the Focus menu, timer picker and nav bar. " +
+                    "Needs Android 12+; older phones show the plain dark UI.",
                 checked = liquidGlass,
                 onCheckedChange = {
-                    liquidGlass = it
-                    prefs.edit().putBoolean(LiquidGlassKey, it).apply()
+                    com.rajatxo.koma.ui.components.LiquidGlass.set(prefs, it)
                 },
             )
         }

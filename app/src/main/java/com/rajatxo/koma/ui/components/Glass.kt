@@ -1,110 +1,104 @@
 package com.rajatxo.koma.ui.components
 
+import android.content.SharedPreferences
+import android.os.Build
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousRoundedRectangle
+import com.rajatxo.koma.ui.screens.LiquidGlassKey
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.Backdrop
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 
-private const val GlassBodyDark = 0.42f       // smoke over the art behind the panel
-private const val GlassWashTop = 0.16f        // milky light at the top
-private const val GlassWashBottom = 0.03f
-private const val GlassRimTop = 0.55f         // hairline rim, brightest along the top edge
-private const val GlassRimBottom = 0.30f
-private const val GlassGlowAlpha = 0.14f
+private val PlainFill = Color(0xFF111114)
+private val PlainRim = Color(0x24FFFFFF)
 
 /**
- * Liquid-glass face: translucent dark body, milky top wash, top-left specular leak, soft bottom
- * glow, bottom shading, hairline rim plus a faint inner rim — the layers that stop it reading as
- * a plain blur. In-repo only: no Glasmio, minSdk stays 29.
- * [glowHeight] is the height of one capsule, so a tall card keeps a slim glow.
+ * The one Liquid glass switch, mirrored in koma_prefs.
+ * On = Glasmio glass wherever the phone can draw it (Android 12+).
+ * Off = plain solid cards: no blur, no translucency, no backdrop recording.
  */
-fun Modifier.glassFace(corner: Dp, glowHeight: Dp, bodyDark: Float = GlassBodyDark): Modifier =
-    this
-        .clip(RoundedCornerShape(corner))
-        .drawBehind {
-            val w = size.width
-            val h = size.height
-            if (w <= 0f || h <= 0f) return@drawBehind
-            // smoked body
-            drawRect(Color.Black.copy(alpha = bodyDark))
-            // milky top wash
-            drawRect(
-                Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = GlassWashTop),
-                    0.55f to Color.White.copy(alpha = (GlassWashTop + GlassWashBottom) / 2f),
-                    1f to Color.White.copy(alpha = GlassWashBottom),
-                    startY = 0f, endY = h,
-                ),
-            )
-            // specular leak from the top-left corner
-            drawRect(
-                Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.16f),
-                    1f to Color.Transparent,
-                    center = Offset(w * 0.16f, 0f),
-                    radius = maxOf(w, h) * 0.75f,
-                ),
-            )
-            // soft light rising from the bottom centre
-            val rx = w * 0.5f
-            val ry = glowHeight.toPx() * 0.6f
-            val r = 100f
-            withTransform({ scale(scaleX = rx / r, scaleY = ry / r, pivot = Offset(w / 2f, h)) }) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to Color.White.copy(alpha = GlassGlowAlpha), 1f to Color.Transparent,
-                        center = Offset(w / 2f, h), radius = r,
-                    ),
-                    radius = r, center = Offset(w / 2f, h),
-                )
-            }
-            // darker foot so the top edge reads as the lit face
-            drawRect(
-                Brush.verticalGradient(
-                    0.62f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.20f),
-                    startY = 0f, endY = h,
-                ),
-            )
-            // hairline rim, brightest along the top edge
-            val stroke = 0.9.dp.toPx()
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = GlassRimTop),
-                    0.5f to Color.White.copy(alpha = 0.10f),
-                    1f to Color.White.copy(alpha = GlassRimBottom),
-                    startY = 0f, endY = h,
-                ),
-                topLeft = Offset(stroke / 2f, stroke / 2f),
-                size = Size(w - stroke, h - stroke),
-                cornerRadius = CornerRadius(corner.toPx() - stroke / 2f),
-                style = Stroke(width = stroke),
-            )
-            // faint inner rim: the glass edge catching light just inside the outline
-            val inset = 3.5.dp.toPx()
-            val innerW = w - inset * 2f
-            val innerH = h - inset * 2f
-            if (innerW > 0f && innerH > 0f) {
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = 0.16f),
-                        0.45f to Color.Transparent,
-                        1f to Color.White.copy(alpha = 0.08f),
-                        startY = 0f, endY = h,
-                    ),
-                    topLeft = Offset(inset, inset),
-                    size = Size(innerW, innerH),
-                    cornerRadius = CornerRadius((corner.toPx() - inset).coerceAtLeast(0f)),
-                    style = Stroke(width = 1.5.dp.toPx()),
+object LiquidGlass {
+    var on by mutableStateOf(false)
+        private set
+
+    fun load(prefs: SharedPreferences) {
+        on = prefs.getBoolean(LiquidGlassKey, false)
+    }
+
+    fun set(prefs: SharedPreferences, value: Boolean) {
+        on = value
+        prefs.edit().putBoolean(LiquidGlassKey, value).apply()
+    }
+}
+
+/**
+ * Every glass element goes through here. Liquid glass on + Android 12+ = a Glasmio GlassSurface
+ * sampling [backdrop]; otherwise a plain opaque card with a 1dp hairline rim.
+ */
+@Composable
+fun GlassPanel(
+    corner: Dp,
+    backdrop: Backdrop?,
+    modifier: Modifier = Modifier,
+    material: NavigationGlassMaterial = NavigationGlassMaterial.RegularMedium,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit = {},
+) {
+    if (backdrop != null && LiquidGlass.on && Build.VERSION.SDK_INT >= 31) {
+        GlasmioBackdropProvider(backdrop) {
+            GlasmioTheme(isDark = true) {
+                GlassSurface(
+                    modifier = modifier,
+                    shape = ContinuousRoundedRectangle(corner),
+                    material = material,
+                    contentAlignment = contentAlignment,
+                    content = content,
                 )
             }
         }
+    } else {
+        Box(
+            modifier
+                .clip(RoundedCornerShape(corner))
+                .plainFace(corner),
+            contentAlignment = contentAlignment,
+            content = content,
+        )
+    }
+}
+
+/** Plain face: opaque fill and one hairline rim. No blur, no translucency. */
+fun Modifier.plainFace(corner: Dp): Modifier = drawBehind {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return@drawBehind
+    val r = corner.toPx()
+    drawRoundRect(PlainFill, cornerRadius = CornerRadius(r))
+    val stroke = 1.dp.toPx()
+    drawRoundRect(
+        color = PlainRim,
+        topLeft = Offset(stroke / 2f, stroke / 2f),
+        size = Size(w - stroke, h - stroke),
+        cornerRadius = CornerRadius((r - stroke / 2f).coerceAtLeast(0f)),
+        style = Stroke(width = stroke),
+    )
+}

@@ -51,20 +51,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import com.kyant.capsule.ContinuousRoundedRectangle
-import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
-import io.github.neoruaa.glasmio.glass.GlassSurface
-import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
+import io.github.neoruaa.glasmio.glass.Backdrop
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -110,7 +103,8 @@ import androidx.compose.ui.graphics.vector.PathParser
 import com.rajatxo.koma.ui.foundation.telegramNavMetrics
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.komaIsLandscape
-import com.rajatxo.koma.ui.components.glassFace
+import com.rajatxo.koma.ui.components.GlassPanel
+import com.rajatxo.koma.ui.components.LiquidGlass
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
@@ -211,7 +205,7 @@ fun TimerScreen() {
     val prefs = remember { context.getSharedPreferences(TimerPrefs, Context.MODE_PRIVATE) }
     val settingsPrefs = remember { context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE) }
     val reduceMotion = remember { settingsPrefs.getBoolean(ReduceMotionKey, false) }
-    var liquidGlass by remember { mutableStateOf(settingsPrefs.getBoolean(LiquidGlassKey, false)) }
+    val liquidGlass = LiquidGlass.on
     var menuOpen by rememberSaveable { mutableStateOf(false) }   // top-right three-dot card
     var tag by remember { mutableStateOf(prefs.getString(TagPref, null)?.takeIf { it in TimerTags } ?: TagPlaceholder) }
     var tagOpen by rememberSaveable { mutableStateOf(false) }    // tag card open / closed
@@ -428,9 +422,8 @@ fun TimerScreen() {
     val title = if (tag == TagPlaceholder || tag == "Others") "Focus Session" else "$tag Session"
     val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
-    val backdropLayer = rememberGraphicsLayer()
-    var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
-    val glasmioBackdrop = if (Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
+    val liquidBackdrop = if (Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
+    CompositionLocalProvider(LocalLiquidBackdrop provides liquidBackdrop) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = maxWidth
         val screenH = maxHeight
@@ -463,29 +456,19 @@ fun TimerScreen() {
         // should not look like the watch is still settling.
         val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
-        // The backdrop is recorded each frame so the three-dot card can show it back, blurred.
+        // Recorded only while Liquid glass is on: off pays nothing and draws nothing extra.
         Box(
             Modifier
                 .fillMaxSize()
                 .then(
-                    if (glasmioBackdrop != null) {
+                    if (liquidBackdrop != null && liquidGlass) {
                         Modifier
-                            .glassBackdropSource(glasmioBackdrop)
-                            .trackBackdropPosition(glasmioBackdrop)
+                            .glassBackdropSource(liquidBackdrop)
+                            .trackBackdropPosition(liquidBackdrop)
                     } else {
                         Modifier
                     },
-                )
-                .onGloballyPositioned { backdropOrigin = it.positionInRoot() }
-                .drawWithContent {
-                    // only pay for the extra layer while the test card actually needs it
-                    if (menuOpen && liquidGlass && Build.VERSION.SDK_INT >= 31) {
-                        backdropLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(backdropLayer)
-                    } else {
-                        drawContent()
-                    }
-                },
+                ),
         ) {
         TimerBackground(animated = !reduceMotion, visible = ready)
 
@@ -712,28 +695,12 @@ fun TimerScreen() {
                     transformOrigin = TransformOrigin(1f, 0f),
                 ),
             ) {
-                val onLiquidChange: (Boolean) -> Unit = {
-                    liquidGlass = it
-                    settingsPrefs.edit().putBoolean(LiquidGlassKey, it).apply()
-                }
-                // Glasmio needs Android 12+; older phones keep the plain card and the app works.
-                val glassBackdrop = glasmioBackdrop
-                if (liquidGlass && glassBackdrop != null) {
-                    GlasmioGlassCard(
-                        width = screenW * 0.60f,
-                        backdrop = glassBackdrop,
-                        liquidEnabled = liquidGlass,
-                        onLiquidChange = onLiquidChange,
-                    )
-                } else {
-                    GlassTestCard(
-                        width = screenW * 0.60f,
-                        backdrop = null,
-                        backdropOrigin = backdropOrigin,
-                        liquidEnabled = liquidGlass,
-                        onLiquidChange = onLiquidChange,
-                    )
-                }
+                GlassTestCard(
+                    width = screenW * 0.60f,
+                    backdrop = LocalLiquidBackdrop.current,
+                    liquidEnabled = liquidGlass,
+                    onLiquidChange = { LiquidGlass.set(settingsPrefs, it) },
+                )
             }
         }
 
@@ -927,9 +894,13 @@ fun TimerScreen() {
         }
 
     }
+    }
 }
 
 // ───────────────────────── controls ─────────────────────────
+
+/** The Focus page backdrop, provided once and read by every GlassPanel on the screen. */
+private val LocalLiquidBackdrop = compositionLocalOf<Backdrop?> { null }
 
 private val ChipGrey = Color(0xFFAEAEAE)       // same grey as the Subscribe button
 private val ChipGreySelected = Color(0xFFE6E6E6)
@@ -1097,15 +1068,15 @@ private fun ModeRow(
 /** Top-right three-dot button that opens the glass test card. */
 @Composable
 private fun DotsButton(diameter: Dp, onClick: () -> Unit) {
-    Box(
-        Modifier
+    GlassPanel(
+        corner = diameter / 2f,
+        backdrop = LocalLiquidBackdrop.current,
+        modifier = Modifier
             .size(diameter)
-            .glassFace(diameter / 2f, diameter)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { onClick() },
-        contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(diameter * 0.44f)) {
             val r = size.minDimension * 0.13f
@@ -1117,75 +1088,29 @@ private fun DotsButton(diameter: Dp, onClick: () -> Unit) {
     }
 }
 
-/** Glasmio's full liquid-glass surface over the recorded Focus backdrop (temporary trial). */
-@Composable
-private fun GlasmioGlassCard(
-    width: Dp,
-    backdrop: LayerBackdrop,
-    liquidEnabled: Boolean,
-    onLiquidChange: (Boolean) -> Unit,
-) {
-    val corner = 26.dp
-    GlasmioTheme(isDark = true) {
-        GlasmioBackdropProvider(backdrop = backdrop) {
-            GlassSurface(
-                modifier = Modifier.width(width),
-                shape = ContinuousRoundedRectangle(corner),
-                material = NavigationGlassMaterial.RegularMedium,
-                onClick = {},
-            ) {
-                GlassCardContent(
-                    width = width,
-                    status = "Glasmio liquid glass",
-                    checked = liquidEnabled,
-                    onCheckedChange = onLiquidChange,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Plain fallback card under the three-dot when Liquid glass is off.
- */
+/** Card under the three-dot: Glasmio glass when Liquid glass is on, plain card when off. */
 @Composable
 private fun GlassTestCard(
     width: Dp,
-    backdrop: GraphicsLayer?,
-    backdropOrigin: Offset,
+    backdrop: Backdrop?,
     liquidEnabled: Boolean,
     onLiquidChange: (Boolean) -> Unit,
 ) {
-    var origin by remember { mutableStateOf(Offset.Zero) }
     val corner = 26.dp
-    val shape = RoundedCornerShape(corner)
-    Box(
-        Modifier
-            .width(width)
-            .shadow(22.dp, shape, clip = false)
-            .onGloballyPositioned { origin = it.positionInRoot() }
-            .clip(shape),
+    val liquid = backdrop != null && liquidEnabled && Build.VERSION.SDK_INT >= 31
+    GlassPanel(
+        corner = corner,
+        backdrop = backdrop,
+        modifier = Modifier.width(width),
     ) {
-        if (backdrop != null) {
-            Canvas(
-                Modifier
-                    .matchParentSize()
-                    .blur(32.dp, BlurredEdgeTreatment.Unbounded),
-            ) {
-                val off = backdropOrigin - origin
-                translate(left = off.x, top = off.y) { drawLayer(backdrop) }
-                drawRect(Color.White.copy(alpha = 0.14f), blendMode = BlendMode.Overlay)
-            }
-        }
-        Box(
-            Modifier
-                .matchParentSize()
-                .glassFace(corner, width * 0.4f, bodyDark = if (backdrop != null) 0.16f else 0.42f),
-        )
-        LiquidTouchHighlight(Modifier.matchParentSize())
+        if (liquid) LiquidTouchHighlight(Modifier.matchParentSize())
         GlassCardContent(
             width = width,
-            status = if (liquidEnabled) "Needs Android 12+" else "Plain smoked glass",
+            status = when {
+                liquid -> "Glasmio liquid glass"
+                liquidEnabled -> "Needs Android 12+"
+                else -> "Plain card"
+            },
             checked = liquidEnabled,
             onCheckedChange = onLiquidChange,
         )
@@ -1453,11 +1378,12 @@ private fun TagCard(
             ) { onToggle() },
     ) {
         // the black face is not there for the plain word: it appears as the word opens into the card
-        Box(
-            Modifier
+        GlassPanel(
+            corner = labelH / 2f,
+            backdrop = LocalLiquidBackdrop.current,
+            modifier = Modifier
                 .matchParentSize()
-                .graphicsLayer { alpha = o }
-                .glassFace(labelH / 2f, labelH),
+                .graphicsLayer { alpha = o },
         )
 
         // closed: the word and its caret
@@ -1591,12 +1517,13 @@ private fun TimerCapsule(
         )
 
         // the capsule, growing into the card
-        Box(
-            Modifier
+        GlassPanel(
+            corner = pillH / 2f,
+            backdrop = LocalLiquidBackdrop.current,
+            modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .width(w)
-                .fillMaxHeight()
-                .glassFace(pillH / 2f, pillH),
+                .fillMaxHeight(),
         ) {
             // closed: the time, as before
             if (open < 0.4f) {
@@ -1787,11 +1714,11 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
     var pressed by remember { mutableStateOf(false) }
     val fill by animateFloatAsState(if (pressed) 1f else 0f, tween(120), label = "fill")
 
-    Box(
-        modifier
+    GlassPanel(
+        corner = diameter / 2f,
+        backdrop = LocalLiquidBackdrop.current,
+        modifier = modifier
             .size(diameter)
-            .glassFace(diameter / 2f, diameter)
-            .background(Color.White.copy(alpha = 0.12f * fill))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -1815,8 +1742,8 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
                     },
                 )
             },
-        contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.12f * fill)))
         SvgIcon(
             data = if (plus) PlusIcon else MinusIcon,
             viewBox = 12f,
