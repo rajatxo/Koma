@@ -142,7 +142,6 @@ private const val Speed = 1f           // testing: 60f makes one minute pass eac
 // The controls stack, as fractions of the screen height (top to bottom).
 private const val TagHeightF = 0.056f      // the "Tag" word
 private const val ModeHeightF = 0.039f     // Pomodoro | Timer | Stopwatch, and the presets in their place
-private const val BlockAppsHeightF = 0.037f  // the thin Block apps capsule
 private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
 
 private val Green = Color(0xFFE3EF26)
@@ -528,8 +527,7 @@ fun TimerScreen() {
         val gapCapsule = maxHeight * 0.0149f
         val pillH = maxHeight * PillHeightF
         val openH = maxHeight * 0.138f
-        val blockH = maxHeight * BlockAppsHeightF
-        val gapBlock = maxHeight * 0.018f
+        val gapStart = maxHeight * 0.024f
         val startH = maxHeight * 0.0655f
         if (showControls) {
             Column(
@@ -592,9 +590,7 @@ fun TimerScreen() {
                     pillH = pillH,
                     openH = openH,
                 )
-                Spacer(Modifier.height(gapBlock))
-                BlockAppsChip(height = blockH)
-                Spacer(Modifier.height(gapBlock))
+                Spacer(Modifier.height(gapStart))
                 // One tap, one haptic, straight to full screen.
                 FocusButton(
                     modifier = Modifier
@@ -1246,51 +1242,6 @@ private fun TagCard(
                 }
             }
         }
-    }
-}
-
-/** A drawn shield, filled with the same gold and silver. */
-@Composable
-private fun ShieldIcon(box: Dp) {
-    Canvas(Modifier.size(box)) {
-        val w = size.width
-        val h = size.height
-        val shield = Path().apply {
-            moveTo(w * 0.50f, h * 0.05f)
-            cubicTo(w * 0.66f, h * 0.20f, w * 0.82f, h * 0.22f, w * 0.90f, h * 0.22f)
-            lineTo(w * 0.90f, h * 0.50f)
-            cubicTo(w * 0.90f, h * 0.74f, w * 0.70f, h * 0.90f, w * 0.50f, h * 0.97f)
-            cubicTo(w * 0.30f, h * 0.90f, w * 0.10f, h * 0.74f, w * 0.10f, h * 0.50f)
-            lineTo(w * 0.10f, h * 0.22f)
-            cubicTo(w * 0.18f, h * 0.22f, w * 0.34f, h * 0.20f, w * 0.50f, h * 0.05f)
-            close()
-        }
-        drawPath(shield, Brush.horizontalGradient(*GoldSilverStops, startX = 0f, endX = w))
-    }
-}
-
-/** Small thin capsule between the timer picker and Focus: a shield and "Block apps". Not clickable yet. */
-@Composable
-private fun BlockAppsChip(height: Dp) {
-    Row(
-        Modifier
-            .height(height)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-            .padding(horizontal = height * 0.42f),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ShieldIcon(height * 0.52f)
-        Spacer(Modifier.width(height * 0.26f))
-        Text(
-            text = "Block apps",
-            color = KomaColors.Cream,
-            fontFamily = CalSansFamily,
-            fontSize = (height.value * 0.40f).sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
     }
 }
 
