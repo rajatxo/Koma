@@ -2,6 +2,7 @@ package com.rajatxo.koma.ui.screens
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.TextUnit
@@ -139,6 +140,12 @@ private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
 
+// The controls stack, as fractions of the screen height (top to bottom).
+private const val TagHeightF = 0.044f      // the "Tag" word
+private const val TreeHeightF = 0.054f     // the trunk and the three branches
+private const val ModeHeightF = 0.038f     // Timer | Pomodoro | Stopwatch, and the presets in their place
+private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
+
 private val Green = Color(0xFFE3EF26)
 private val Red = Color(0xFFDC0000)
 private val Yellow = Color(0xFFF9D65C)
@@ -183,9 +190,9 @@ fun TimerScreen() {
     val reduceMotion = remember {
         context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE).getBoolean(ReduceMotionKey, false)
     }
-    var tag by remember { mutableStateOf(prefs.getString(TagPref, null)?.takeIf { it in TimerTags } ?: TimerTags.first()) }
+    var tag by remember { mutableStateOf(prefs.getString(TagPref, null)?.takeIf { it in TimerTags } ?: TagPlaceholder) }
     var tagOpen by rememberSaveable { mutableStateOf(false) }    // tag card open / closed
-    var mode by rememberSaveable { mutableIntStateOf(0) }        // 0 = Timer, 1 = Pomodoro
+    var mode by rememberSaveable { mutableIntStateOf(0) }        // 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
 
     // A break pauses the focus clock. breakEnd is 0 when no break is running.
     var breakStart by rememberSaveable { mutableLongStateOf(0L) }
@@ -395,7 +402,7 @@ fun TimerScreen() {
     val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
 
     // The words on the full screen page.
-    val title = if (tag == "Others") "Focus Session" else "$tag Session"
+    val title = if (tag == TagPlaceholder || tag == "Others") "Focus Session" else "$tag Session"
     val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -517,13 +524,12 @@ fun TimerScreen() {
         // Same width as the bottom nav bar, so every left and right edge lines up with it.
         // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
-        val blockH = maxHeight * 0.0481f
-        val gapChip = maxHeight * 0.0187f
-        val presetH = maxHeight * 0.041f
+        val tagH = maxHeight * TagHeightF          // the top block: the tag word,
+        val treeH = maxHeight * TreeHeightF        // the three branches under it,
+        val modeH = maxHeight * ModeHeightF        // and the labels they end on
         val gapCapsule = maxHeight * 0.0149f
-        val pillH = maxHeight * 0.0742f
+        val pillH = maxHeight * PillHeightF
         val openH = maxHeight * 0.138f
-        val areaH = blockH + gapChip + presetH     // the top block: the tag capsule and the row under it
         val gapStart = maxHeight * 0.024f
         val startH = maxHeight * 0.0655f
         if (showControls) {
@@ -548,9 +554,9 @@ fun TimerScreen() {
             ) {
                 TopBlock(
                     width = contentW,
-                    capsuleH = blockH,
-                    areaH = areaH,
-                    rowH = presetH,
+                    tagH = tagH,
+                    treeH = treeH,
+                    rowH = modeH,
                     tag = tag,
                     tagOpen = tagOpen,
                     onTagToggle = {
@@ -811,10 +817,14 @@ private val PremiumBottom = Color(0xFF1A1A1A)
 private const val PremiumGlowAlpha = 0.15f
 private const val PremiumRimTop = 0.12f
 private const val PremiumRimBottom = 0.28f
+private val ChipGrey = Color(0xFFAEAEAE)       // same grey as the Subscribe button
+private val ChipGreySelected = Color(0xFFE6E6E6)
+private val ChipInk = Color(0xFF1D1D1D)        // near-black text on the chips
 
 private const val TimerPrefs = "koma_timer"
 private const val TagPref = "tag"
 private val TimerTags = listOf("Study", "Work", "Others")
+private const val TagPlaceholder = "Tag"     // shown until a tag is picked
 
 /** Every stop the timer can land on, in minutes. -1 is ∞. Steps get coarser the longer it gets. */
 private val TimerStops: List<Int> = buildList {
@@ -874,6 +884,8 @@ private fun Modifier.premiumFace(corner: Dp, glowHeight: Dp): Modifier =
 private const val PlusIcon =
     "M6 2a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 6 2"
 private const val MinusIcon = "M2 6a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 0 1 2 6"
+private const val TagIcon =
+    "M2 1a1 1 0 0 0-1 1v4.586a1 1 0 0 0 .293.707l7 7a1 1 0 0 0 1.414 0l4.586-4.586a1 1 0 0 0 0-1.414l-7-7A1 1 0 0 0 6.586 1zm4 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"
 
 /** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
 @Composable
@@ -897,89 +909,165 @@ private fun stopLabel(minutes: Int): String = when {
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
 
-/** Plain text choices separated by the same thin vertical rule as the onboarding speed row. */
+/** One grey capsule with dark text. Used for the presets, Timer / Pomodoro and the tags. */
 @Composable
-private fun TextChoices(
-    labels: List<String>,
-    active: Int,
-    height: Dp,
-    modifier: Modifier = Modifier,
-    onPick: (Int) -> Unit,
-) {
-    val pad = height * 0.30f
-    Row(
-        modifier.height(height),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+private fun GreyChip(label: String, selected: Boolean, height: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(height)
+            .clip(CircleShape)
+            .background(if (selected) ChipGreySelected else ChipGrey)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onClick() },
+        contentAlignment = Alignment.Center,
     ) {
-        labels.forEachIndexed { i, label ->
+        Text(
+            text = label,
+            color = ChipInk,
+            fontFamily = CalSansFamily,
+            fontSize = (height.value * 0.42f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 15m · 30m · 1h · 2h — shown under the tag while the time card is open. */
+@Composable
+private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
+    Row(
+        Modifier.width(width).height(height),
+        horizontalArrangement = Arrangement.spacedBy(width * 0.033f),
+    ) {
+        for (m in listOf(15, 30, 60, 120)) {
+            GreyChip(stopLabel(m), active == m, height, Modifier.weight(1f)) { onPick(m) }
+        }
+    }
+}
+
+/** Timer · Pomodoro · Stopwatch, left to right: the order the three branches reach them. */
+private val ModeLabels = listOf("Timer", "Pomodoro", "Stopwatch")
+private val ModeSep = 1.dp                                // the bar between two labels
+private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not selected
+private val ModeBar = Color.White.copy(alpha = 0.30f)
+private val BranchColor = Color.White.copy(alpha = 0.40f)
+private val BranchWidth = 1.5.dp
+private val TagShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 14f))
+
+/**
+ * Timer · Pomodoro · Stopwatch, hung from three branches. Every label gets the same share of the
+ * width, so each branch can end exactly over the centre of its label (see [ModeBranches]).
+ */
+@Composable
+private fun ModeRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.width(width).height(height), verticalAlignment = Alignment.CenterVertically) {
+        ModeLabels.forEachIndexed { i, label ->
             if (i > 0) {
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .height(height * 0.55f)
-                        .background(Color.White.copy(alpha = 0.22f)),
-                )
+                Box(Modifier.width(ModeSep).height(height * 0.46f).clip(CircleShape).background(ModeBar))
             }
+            val color by animateColorAsState(
+                if (i == active) KomaColors.Cream else ModeIdle, tween(160), label = "mode$i",
+            )
             Box(
                 Modifier
+                    .weight(1f)
                     .fillMaxHeight()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onPick(i) }
-                    .padding(horizontal = pad),
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        onPick(i)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    color = if (i == active) KomaColors.Cream else KomaColors.Muted,
+                    color = color,
                     fontFamily = CalSansFamily,
-                    fontSize = (height.value * 0.42f).sp,
+                    fontSize = (height.value * 0.48f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
     }
 }
 
-/** 15m | 30m | 1h | 2h — shown under the tag while the time card is open. */
+/**
+ * One trunk that splits into three separate solid branches (no dots, no dashes). The outer two
+ * sweep out, run flat and turn down through a rounded corner; the middle one drops straight.
+ * Each ends above the centre of its label in [ModeRow].
+ */
 @Composable
-private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
-    val presets = listOf(15, 30, 60, 120)
-    TextChoices(
-        labels = presets.map { stopLabel(it) },
-        active = presets.indexOf(active),
-        height = height,
-        modifier = Modifier.width(width),
-        onPick = { onPick(presets[it]) },
-    )
+private fun ModeBranches(width: Dp, height: Dp) {
+    Canvas(Modifier.width(width).height(height)) {
+        val cx = size.width / 2f
+        val top = 2.dp.toPx()
+        val end = size.height
+        val join = top + (end - top) * 0.26f                // where the trunk splits
+        val level = join + (end - join) * 0.40f             // height of the flat run
+        val reach = (size.width + ModeSep.toPx()) / 3f      // middle label centre to an outer label centre
+        val run = reach * 0.34f                             // sideways travel of the first sweep
+        val corner = (end - level) * 0.55f                  // radius of the turn downward
+        val handle = corner * (1f - 0.5523f)                // bezier handle that makes a quarter circle
+        val stroke = Stroke(BranchWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        // the trunk and the middle branch are one straight line
+        drawLine(BranchColor, Offset(cx, top), Offset(cx, end), stroke.width, StrokeCap.Round)
+
+        for (side in floatArrayOf(-1f, 1f)) {
+            val outer = cx + side * reach
+            val branch = Path().apply {
+                moveTo(cx, join)
+                cubicTo(
+                    cx + side * run * 0.30f, join + (level - join) * 0.30f,
+                    cx + side * run * 0.55f, level,
+                    cx + side * run, level,
+                )
+                lineTo(outer - side * corner, level)
+                cubicTo(outer - side * handle, level, outer, level + handle, outer, level + corner)
+                lineTo(outer, end)
+            }
+            drawPath(branch, BranchColor, style = stroke)
+        }
+    }
 }
 
-/** Timer | Pomodoro — the default row under the tag. */
+/** The tree under the tag: the three branches, then the three mode labels they end on. */
 @Composable
-private fun ModeRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
-    TextChoices(
-        labels = listOf("Timer", "Pomodoro"),
-        active = active,
-        height = height,
-        modifier = Modifier.width(width),
-        onPick = onPick,
-    )
+private fun ModeTree(width: Dp, treeH: Dp, rowH: Dp, active: Int, onPick: (Int) -> Unit) {
+    Column(Modifier.width(width)) {
+        ModeBranches(width, treeH)
+        ModeRow(width, rowH, active, onPick)
+    }
+}
+
+/** A small filled triangle pointing down, with softened corners. */
+private fun DrawScope.tagCaret(color: Color) {
+    val w = size.width
+    val h = size.height
+    val triangle = Path().apply {
+        moveTo(w * 0.08f, h * 0.28f)
+        lineTo(w * 0.92f, h * 0.28f)
+        lineTo(w * 0.50f, h * 0.78f)
+        close()
+    }
+    drawPath(triangle, color)
+    drawPath(triangle, color, style = Stroke(w * 0.12f, join = StrokeJoin.Round))
 }
 
 /**
- * The top block, always the same height so nothing below it moves.
- *  - the tag selector sits at the top, with the second row under it;
- *  - the second row is Timer / Pomodoro, or the presets while the time card is open;
- *  - tapping the tag grows it into a card that fills the whole block, and the second row fades out.
+ * The top block, always the same height so nothing below it moves, top to bottom:
+ *  - the tag word ("Tag" until one is picked), with the tree hanging from it;
+ *  - the tree: a trunk, three branches, and Timer | Pomodoro | Stopwatch where they end;
+ *  - while the time card is open the tree gives way to the presets (15m · 30m · 1h · 2h);
+ *  - tapping the tag grows it into a card that fills the whole block, and the tree fades out.
  */
 @Composable
 private fun TopBlock(
     width: Dp,
-    capsuleH: Dp,
-    areaH: Dp,
+    tagH: Dp,
+    treeH: Dp,
     rowH: Dp,
     tag: String,
     tagOpen: Boolean,
@@ -991,13 +1079,14 @@ private fun TopBlock(
     activeMinutes: Int,
     onPreset: (Int) -> Unit,
 ) {
+    val areaH = tagH + treeH + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
             visible = !tagOpen && !showPresets,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeRow(width, rowH, mode, onMode) }
+        ) { ModeTree(width, treeH, rowH, mode, onMode) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
@@ -1012,7 +1101,7 @@ private fun TopBlock(
             onToggle = onTagToggle,
             onPick = onTagPick,
             width = width,
-            capsuleH = capsuleH,
+            labelH = tagH,
             openH = areaH,
             chipH = rowH * 0.9f,
             modifier = Modifier.align(Alignment.TopCenter),
@@ -1021,8 +1110,8 @@ private fun TopBlock(
 }
 
 /**
- * Study ▾. Tap it: the plain label opens downward into "Select tags" with
- * Study | Work | Others. Picking one closes it back to the small label.
+ * Tag ▾  — a plain, big word. Tap it: it grows downward into a card that says "Select tags", with
+ * Study · Work · Others under it. Picking one closes the card back to the word.
  */
 @Composable
 private fun TagCard(
@@ -1031,23 +1120,43 @@ private fun TagCard(
     onToggle: () -> Unit,
     onPick: (String) -> Unit,
     width: Dp,
-    capsuleH: Dp,
+    labelH: Dp,
     openH: Dp,
     chipH: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val labelSize = (capsuleH.value * 0.40f).sp
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val labelSize = (labelH.value * 0.60f).sp       // the headline word of the page
+    val titleSize = (labelH.value * 0.44f).sp       // "Select tags" inside the open card
+    val labelPx = remember(tag, labelSize) {
+        measurer.measure(
+            tag,
+            TextStyle(fontFamily = CalSansFamily, fontWeight = FontWeight.SemiBold, fontSize = labelSize),
+        ).size.width
+    }
+    val caret = labelH * 0.30f
+    val caretGap = labelH * 0.16f
+    val padH = labelH * 0.50f
+    // the closed word is only as wide as the word and its caret, and glides when the tag changes
+    val closedW by animateDpAsState(
+        padH * 2 + with(density) { labelPx.toDp() } + caretGap + caret,
+        tween(200),
+        label = "tagWidth",
+    )
+
     val transition = updateTransition(open, label = "tag")
     val grow by transition.animateFloat(
         transitionSpec = { spring(dampingRatio = 0.86f, stiffness = 360f) },
         label = "tagOpen",
     ) { if (it) 1f else 0f }
     val o = grow.coerceIn(0f, 1f)
-    val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
+    val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
+    val h = labelH + (openH - labelH) * grow.coerceAtLeast(0f)
 
     Box(
         modifier
-            .width(width)
+            .width(w)
             .height(h)
             .clickable(
                 enabled = !open,
@@ -1055,12 +1164,20 @@ private fun TagCard(
                 indication = null,
             ) { onToggle() },
     ) {
-        // closed: the chosen tag and a small down arrow, plain text with no capsule behind it
+        // the black face is not there for the plain word: it appears as the word opens into the card
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { alpha = o }
+                .premiumFace(labelH / 2f, labelH),
+        )
+
+        // closed: the word and its caret
         if (o < 0.5f) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(capsuleH)
+                    .height(labelH)
                     .graphicsLayer { alpha = (1f - o * 3f).coerceIn(0f, 1f) },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
@@ -1072,56 +1189,47 @@ private fun TagCard(
                     fontSize = labelSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    style = TagShadow,
                 )
-                Spacer(Modifier.width(capsuleH * 0.18f))
-                Canvas(Modifier.size(capsuleH * 0.18f)) {
-                    val path = Path().apply {
-                        moveTo(size.width * 0.10f, size.height * 0.28f)
-                        lineTo(size.width * 0.90f, size.height * 0.28f)
-                        lineTo(size.width * 0.50f, size.height * 0.74f)
-                        close()
-                    }
-                    drawPath(path, KomaColors.Cream)
-                }
+                Spacer(Modifier.width(caretGap))
+                Canvas(Modifier.size(caret)) { tagCaret(KomaColors.Cream) }
             }
         }
 
-        // open: the title and the three plain-text tag choices
+        // open: the title and the three options
         if (grow > 0.02f) {
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .requiredSize(width, openH)
                     .graphicsLayer { alpha = ((o - 0.4f) / 0.6f).coerceIn(0f, 1f) }
-                    .padding(horizontal = capsuleH * 0.35f)
-                    .padding(bottom = openH * 0.06f),
+                    .padding(horizontal = labelH * 0.5f)
+                    .padding(bottom = openH * 0.09f),
             ) {
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onToggle() },
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onToggle() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "Select tags",
                         color = Color(0xFF8E8E8E),
                         fontFamily = CalSansFamily,
-                        fontSize = labelSize,
+                        fontSize = titleSize,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                     )
                 }
-                TextChoices(
-                    labels = TimerTags,
-                    active = TimerTags.indexOf(tag),
-                    height = chipH,
-                    modifier = Modifier.fillMaxWidth(),
-                    onPick = { onPick(TimerTags[it]) },
-                )
+                Row(
+                    Modifier.fillMaxWidth().height(chipH),
+                    horizontalArrangement = Arrangement.spacedBy(width * 0.033f),
+                ) {
+                    for (t in TimerTags) {
+                        GreyChip(t, t == tag, chipH, Modifier.weight(1f)) { onPick(t) }
+                    }
+                }
             }
         }
     }
@@ -1268,7 +1376,7 @@ private fun TimeText(index: Int, pillH: Dp, modifier: Modifier = Modifier, color
         text = stopLabel(TimerStops[index]),
         color = color,
         fontFamily = CalSansFamily,
-        fontSize = (pillH.value * 0.42f).sp,
+        fontSize = (pillH.value * 0.46f).sp,     // a little larger share, so the thinner capsule keeps a readable time
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = modifier,
