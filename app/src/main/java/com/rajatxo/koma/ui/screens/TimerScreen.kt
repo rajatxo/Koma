@@ -1029,13 +1029,14 @@ private fun ModeRow(
 
 /**
  * Trunk from the tag → smooth Y → flat run with rounded ends turning down → drops over the labels,
- * plus one straight drop in the middle. Looks like the top edge of a rounded rectangle.
+ * plus one straight drop in the middle. Every endpoint tapers to a point.
  */
 @Composable
 private fun ModeBranches(
     width: Dp,
     height: Dp,
-    reach: Dp = (width + ModeSep) / 3,     // middle label centre to an outer label centre
+    reachLeft: Dp,
+    reachRight: Dp,
 ) {
     Canvas(
         Modifier
@@ -1045,29 +1046,47 @@ private fun ModeBranches(
             .graphicsLayer { alpha = BranchAlpha },
     ) {
         val cx = size.width / 2f
-        val top = 2.dp.toPx()
+        val top = 8.dp.toPx()                         // gap below the tag
         val end = size.height
         val spine = top + (end - top) * 0.46f         // height of the flat run
-        val out = reach.toPx()
         val fillet = (spine - top) * 0.5f             // radius of the Y where the trunk meets the run
-        val corner = (end - spine) * 0.55f            // radius of the rounded end
+        val taper = minOf(7.dp.toPx(), (end - spine) * 0.35f)
+        val corner = (end - taper - spine).coerceAtLeast(1f) * 0.55f
         val kf = fillet * Quarter
         val kc = corner * Quarter
-        val stroke = Stroke(BranchWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val lineW = BranchWidth.toPx()
+        val half = lineW / 2f
+        val stroke = Stroke(lineW, cap = StrokeCap.Butt, join = StrokeJoin.Round)
 
-        // trunk and middle drop: one straight line
-        drawLine(Color.White, Offset(cx, top), Offset(cx, end), stroke.width, StrokeCap.Round)
+        fun tip(x: Float, baseY: Float, tipY: Float) {
+            val p = Path().apply {
+                moveTo(x - half, baseY)
+                lineTo(x + half, baseY)
+                lineTo(x, tipY)
+                close()
+            }
+            drawPath(p, Color.White)
+        }
 
-        for (s in floatArrayOf(-1f, 1f)) {
-            val edge = cx + s * out
+        // top endpoint tapers upward under the tag
+        val topBase = top + taper
+        tip(cx, topBase - 0.5f, top)
+
+        // trunk and middle drop: one straight line, tapering at the bottom
+        drawLine(Color.White, Offset(cx, topBase), Offset(cx, end - taper), lineW, StrokeCap.Butt)
+        tip(cx, end - taper + 0.5f, end)
+
+        for ((s, reach) in listOf(-1f to reachLeft, 1f to reachRight)) {
+            val edge = cx + s * reach.toPx()
             val branch = Path().apply {
                 moveTo(cx, spine - fillet)
                 cubicTo(cx, spine - kf, cx + s * kf, spine, cx + s * fillet, spine)         // the Y
                 lineTo(edge - s * corner, spine)                                              // flat run
                 cubicTo(edge - s * kc, spine, edge, spine + kc, edge, spine + corner)       // rounded end
-                lineTo(edge, end)                                                             // drop to the label
+                lineTo(edge, end - taper)                                                     // drop to the label
             }
             drawPath(branch, Color.White, style = stroke)
+            tip(edge, end - taper + 0.5f, end)
         }
     }
 }
@@ -1084,8 +1103,15 @@ private fun ModeTree(
     labelWidths: List<Dp>,
     sepW: Dp,
 ) {
+    val w0 = labelWidths.getOrElse(0) { width / 3f }
+    val w2 = labelWidths.getOrElse(2) { width / 3f }
     Column(Modifier.width(width)) {
-        ModeBranches(width, treeH)
+        ModeBranches(
+            width = width,
+            height = treeH,
+            reachLeft = (width - w0) / 2f,
+            reachRight = (width - w2) / 2f,
+        )
         ModeRow(width, rowH, active, onPick, textSize, labelWidths, sepW)
     }
 }
@@ -1212,12 +1238,14 @@ private fun TagCard(
             TextStyle(fontFamily = CalSansFamily, fontWeight = FontWeight.SemiBold, fontSize = textSize),
         ).size.width
     }
+    val icon = labelH * 0.42f
+    val iconGap = labelH * 0.14f
     val caret = labelH * 0.30f
     val caretGap = labelH * 0.16f
     val padH = labelH * 0.50f
-    // the closed word is only as wide as the word and its caret, and glides when the tag changes
+    // the closed word is only as wide as its icon, word and caret, and glides when the tag changes
     val closedW by animateDpAsState(
-        padH * 2 + with(density) { labelPx.toDp() } + caretGap + caret,
+        padH * 2 + icon + iconGap + with(density) { labelPx.toDp() } + caretGap + caret,
         tween(200),
         label = "tagWidth",
     )
@@ -1259,6 +1287,8 @@ private fun TagCard(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                SvgIcon(TagIcon, 16f, icon, KomaColors.Cream)
+                Spacer(Modifier.width(iconGap))
                 Text(
                     text = tag,
                     color = KomaColors.Cream,
