@@ -107,8 +107,8 @@ fun SettingsScreen(onClose: () -> Unit) {
             SettingRow(
                 width = w,
                 title = "Liquid glass",
-                description = "Full Glasmio liquid glass on the Focus menu card. " +
-                    "Off keeps the plain smoked glass.",
+                description = "Apple-style liquid glass on the Focus menu card. " +
+                    "Needs Android 12+; older phones keep the plain dark glass.",
                 checked = liquidGlass,
                 onCheckedChange = {
                     liquidGlass = it

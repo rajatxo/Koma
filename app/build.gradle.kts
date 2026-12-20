@@ -27,7 +27,7 @@ android {
 
     defaultConfig {
         applicationId = "com.rajatxo.koma"
-        minSdk = 31   // temporary: Glasmio liquid glass trial; revert to 29 when removed
+        minSdk = 29   // Android 10+. Glasmio declares 31; guarded at runtime, see AndroidManifest.
         targetSdk = 36
         versionCode = 403
         versionName = "0.1.303"

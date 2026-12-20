@@ -709,7 +709,8 @@ fun TimerScreen() {
                     liquidGlass = it
                     settingsPrefs.edit().putBoolean(LiquidGlassKey, it).apply()
                 }
-                if (liquidGlass) {
+                // Glasmio needs Android 12+; older phones keep the plain card and the app works.
+                if (liquidGlass && Build.VERSION.SDK_INT >= 31) {
                     GlasmioGlassCard(
                         width = screenW * 0.60f,
                         backdrop = glasmioBackdrop,
@@ -1176,7 +1177,7 @@ private fun GlassTestCard(
         LiquidTouchHighlight(Modifier.matchParentSize())
         GlassCardContent(
             width = width,
-            status = if (backdrop != null) "Backdrop blurred live" else "Plain smoked glass",
+            status = if (liquidEnabled) "Needs Android 12+" else "Plain smoked glass",
             checked = liquidEnabled,
             onCheckedChange = onLiquidChange,
         )
