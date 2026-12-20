@@ -39,12 +39,12 @@ val CalSansFamily = FontFamily(
     Font(R.font.cal_sans_semibold, FontWeight.Bold),
 )
 
-/** Poppins Medium, bundled in res/font/poppins_medium.ttf. Splash wordmark. */
-val PoppinsFamily = FontFamily(
-    Font(R.font.poppins_medium, FontWeight.Medium),
-    Font(R.font.poppins_medium, FontWeight.Normal),
-    Font(R.font.poppins_medium, FontWeight.SemiBold),
-    Font(R.font.poppins_medium, FontWeight.Bold),
+/** Cakra, bundled in res/font/cakra_normal.otf (SIL OFL 1.1). Splash wordmark. */
+val CakraFamily = FontFamily(
+    Font(R.font.cakra_normal, FontWeight.Normal),
+    Font(R.font.cakra_normal, FontWeight.Medium),
+    Font(R.font.cakra_normal, FontWeight.SemiBold),
+    Font(R.font.cakra_normal, FontWeight.Bold),
 )
 
 private val KomaScheme = darkColorScheme(
