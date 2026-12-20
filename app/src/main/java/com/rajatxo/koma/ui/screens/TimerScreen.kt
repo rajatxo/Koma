@@ -1090,7 +1090,8 @@ private fun GlassTestCard(
                     .matchParentSize()
                     .blur(22.dp, BlurredEdgeTreatment.Unbounded),
             ) {
-                drawLayer(backdrop, topLeft = backdropOrigin - origin)
+                val off = backdropOrigin - origin
+                translate(left = off.x, top = off.y) { drawLayer(backdrop) }
             }
         }
         Column(
