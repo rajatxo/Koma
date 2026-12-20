@@ -954,6 +954,7 @@ private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not
 private val ModeBar = Color.White.copy(alpha = 0.30f)
 private val BranchWidth = 1.5.dp
 private const val BranchAlpha = 0.45f
+private const val Quarter = 1f - 0.5523f      // bezier handle share that makes a quarter circle
 private val TagShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 14f))
 
 /**
@@ -1026,32 +1027,45 @@ private fun ModeRow(
     }
 }
 
-/** One trunk, three branches: smooth S-curves with vertical tangents at both ends. */
+/**
+ * Trunk from the tag → smooth Y → flat run with rounded ends turning down → drops over the labels,
+ * plus one straight drop in the middle. Looks like the top edge of a rounded rectangle.
+ */
 @Composable
-private fun ModeBranches(width: Dp, height: Dp) {
+private fun ModeBranches(
+    width: Dp,
+    height: Dp,
+    reach: Dp = (width + ModeSep) / 3,     // middle label centre to an outer label centre
+) {
     Canvas(
         Modifier
             .width(width)
             .height(height)
-            // alpha on the layer, not the colour: the strokes overlap near the junction and would brighten there
+            // alpha on the layer, so overlapping strokes at the Y do not brighten
             .graphicsLayer { alpha = BranchAlpha },
     ) {
         val cx = size.width / 2f
         val top = 2.dp.toPx()
         val end = size.height
-        val join = top + (end - top) * 0.20f                 // where the three lines part
-        val reach = (size.width + ModeSep.toPx()) / 3f       // middle label centre to an outer label centre
-        val pull = (end - join) * 0.5f                       // 0.5 = classic S; higher = longer straight start and end
+        val spine = top + (end - top) * 0.46f         // height of the flat run
+        val out = reach.toPx()
+        val fillet = (spine - top) * 0.5f             // radius of the Y where the trunk meets the run
+        val corner = (end - spine) * 0.55f            // radius of the rounded end
+        val kf = fillet * Quarter
+        val kc = corner * Quarter
         val stroke = Stroke(BranchWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-        // trunk + middle branch: one straight line
+        // trunk and middle drop: one straight line
         drawLine(Color.White, Offset(cx, top), Offset(cx, end), stroke.width, StrokeCap.Round)
 
-        for (side in floatArrayOf(-1f, 1f)) {
-            val outer = cx + side * reach
+        for (s in floatArrayOf(-1f, 1f)) {
+            val edge = cx + s * out
             val branch = Path().apply {
-                moveTo(cx, join)
-                cubicTo(cx, join + pull, outer, end - pull, outer, end)
+                moveTo(cx, spine - fillet)
+                cubicTo(cx, spine - kf, cx + s * kf, spine, cx + s * fillet, spine)         // the Y
+                lineTo(edge - s * corner, spine)                                              // flat run
+                cubicTo(edge - s * kc, spine, edge, spine + kc, edge, spine + corner)       // rounded end
+                lineTo(edge, end)                                                             // drop to the label
             }
             drawPath(branch, Color.White, style = stroke)
         }
