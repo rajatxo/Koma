@@ -38,20 +38,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.theme.KomaColors
+import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlin.math.roundToInt
 
 /*
- * Splash, 2.5 s total (kept long so the page behind finishes loading):
+ * Splash, 1.7 s total, no hold at the end (background warm-up still runs behind it):
  *   0.0 – 0.45 s  the mark alone, centred
  *   0.45 – 0.9 s  the mark turns one step (120 deg counter-clockwise: the top comma swings
  *                 down to the bottom-left; the mark is 3-fold symmetric, so it lands looking identical)
- *   0.9 – 1.7 s   "Koma" opens out beside it while the mark slides left as the lockup re-centres
- *   1.7 – 2.5 s   hold on the finished lockup, then onDone()
+ *   0.9 – 1.7 s   "Koma" opens out beside it while the mark slides left as the lockup re-centres,
+ *                 then onDone() right as the reveal finishes
  *
- * The page behind is already composing while it holds.
+ * The page behind is already composing while it plays.
  */
 
-private const val SplashMillis = 2500L
+private const val SplashMillis = 1700L
 
 // Animation windows, in ms from the start.
 private const val SpinStartMs = 450f
@@ -122,7 +123,8 @@ fun SplashScreen(onDone: () -> Unit) {
                 style = TextStyle(
                     color = Color.White,
                     fontSize = fontSize,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = PoppinsFamily,
+                    fontWeight = FontWeight.Medium,
                     letterSpacing = 0.5.sp,
                 ),
                 modifier = Modifier
