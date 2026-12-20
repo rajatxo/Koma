@@ -87,6 +87,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation:1.12.1")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     // Temporary trial: Glasmio liquid glass (full renderer)
     implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
     // Kyant liquid glass — frosted-glass nav (LuteaTabCapsule pattern)
