@@ -1084,7 +1084,7 @@ private fun TopBlock(
     }
 
 
-    val tagGap = tagH * 0.20f                 // breathing room between the tag and the mode row
+    val tagGap = tagH * 0.30f                 // breathing room between the tag and the mode row
     val areaH = tagH + tagGap + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
@@ -1136,9 +1136,18 @@ private fun TagCard(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val titleSize = (labelH.value * 0.44f).sp       // "Select tags" inside the open card
-    val labelPx = remember(tag, textSize) {
+    val label = if (tag == TagPlaceholder) "Session" else "Session : $tag"
+    val sessionInk = remember {
+        Brush.verticalGradient(
+            0f to Color.White,
+            0.42f to Color.White,
+            0.58f to FocusGold,
+            1f to FocusGold,
+        )
+    }
+    val labelPx = remember(label, textSize) {
         measurer.measure(
-            tag,
+            label,
             TextStyle(fontFamily = CalSansFamily, fontWeight = FontWeight.SemiBold, fontSize = textSize),
         ).size.width
     }
@@ -1194,13 +1203,13 @@ private fun TagCard(
                 SvgIcon(TagIcon, 16f, icon, KomaColors.Cream)
                 Spacer(Modifier.width(iconGap))
                 Text(
-                    text = tag,
-                    color = KomaColors.Cream,
+                    text = label,
+                    color = Color.Unspecified,
                     fontFamily = CalSansFamily,
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    style = TagShadow,
+                    style = TagShadow.copy(brush = sessionInk),
                 )
                 Spacer(Modifier.width(caretGap))
                 Canvas(Modifier.size(caret)) { tagCaret(KomaColors.Cream) }
