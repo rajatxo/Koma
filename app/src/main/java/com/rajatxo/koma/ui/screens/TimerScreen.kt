@@ -140,7 +140,7 @@ private const val ColorRadius = 0.73f  // colour ends where the minute hand tip 
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
 
 // The controls stack, as fractions of the screen height (top to bottom).
-private const val TagHeightF = 0.048f      // the "Tag" word
+private const val TagHeightF = 0.056f      // the "Tag" word
 private const val TreeHeightF = 0.054f     // the trunk and the three branches
 private const val ModeHeightF = 0.039f     // Pomodoro | Timer | Stopwatch, and the presets in their place
 private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
@@ -957,8 +957,8 @@ private val BranchWidth = 1.5.dp
 private val TagShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 14f))
 
 /**
- * Timer · Pomodoro · Stopwatch, combined in one centred row with thin gaps between them.
- * Each label gets its measured width so the branches can end over its exact centre.
+ * Pomodoro · Timer · Stopwatch, spread edge to edge with Timer held at the centre and a thin
+ * separator in each gap. Every label gets its measured width so the branches end over its centre.
  */
 @Composable
 private fun ModeRow(
@@ -968,26 +968,40 @@ private fun ModeRow(
     onPick: (Int) -> Unit,
     textSize: TextUnit,
     labelWidths: List<Dp>,
-    gap: Dp,
     sepW: Dp,
 ) {
-    Row(
-        Modifier.width(width).height(height),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val w0 = labelWidths.getOrElse(0) { width / 3f }
+    val w1 = labelWidths.getOrElse(1) { width / 3f }
+    val w2 = labelWidths.getOrElse(2) { width / 3f }
+    val x0 = 0.dp
+    val x1 = (width - w1) / 2f
+    val x2 = width - w2
+    val xs = listOf(x0, x1, x2)
+    val sep1X = (x0 + w0 + x1) / 2f - sepW / 2f
+    val sep2X = (x1 + w1 + x2) / 2f - sepW / 2f
+    val sepXs = listOf(sep1X, sep2X)
+
+    Box(Modifier.width(width).height(height)) {
+        sepXs.forEach { sx ->
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = sx)
+                    .width(sepW)
+                    .height(height * 0.46f)
+                    .clip(CircleShape)
+                    .background(ModeBar),
+            )
+        }
         ModeLabels.forEachIndexed { i, label ->
-            if (i > 0) {
-                Spacer(Modifier.width(gap))
-                Box(Modifier.width(sepW).height(height * 0.46f).clip(CircleShape).background(ModeBar))
-                Spacer(Modifier.width(gap))
-            }
             val value = ModeValues.getOrElse(i) { i }
             val selected = value == active
             Box(
                 Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = xs[i])
                     .width(labelWidths.getOrElse(i) { width / 3f })
-                    .fillMaxHeight()
+                    .height(height)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         onPick(value)
                     },
@@ -1073,13 +1087,12 @@ private fun ModeTree(
     onPick: (Int) -> Unit,
     textSize: TextUnit,
     labelWidths: List<Dp>,
-    gap: Dp,
     sepW: Dp,
     centers: List<Float>,
 ) {
     Column(Modifier.width(width)) {
         ModeBranches(width, treeH, centers)
-        ModeRow(width, rowH, active, onPick, textSize, labelWidths, gap, sepW)
+        ModeRow(width, rowH, active, onPick, textSize, labelWidths, sepW)
     }
 }
 
@@ -1122,22 +1135,23 @@ private fun TopBlock(
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val gap = width * 0.018f
     val sepW = 1.dp
+    val minGap = width * 0.03f
     val tagStyle = TextStyle(
         fontFamily = CalSansFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = (tagH.value * 0.62f).sp,
+        fontSize = (tagH.value * 0.53f).sp,
     )
     // The three mode labels are smaller than the tag so the branches stay balanced and the row fits.
     val desiredModeSp = tagStyle.fontSize.value * 0.78f
     val modeBase = tagStyle.copy(fontSize = desiredModeSp.sp)
     val modeSize = remember(width, desiredModeSp, density) {
-        val widths = ModeLabels.sumOf { measurer.measure(it, modeBase).size.width }.toFloat()
+        val widths = ModeLabels.map { measurer.measure(it, modeBase).size.width.toFloat() }
+        val need = widths.getOrElse(1) { 0f } + 2f * maxOf(widths.getOrElse(0) { 0f }, widths.getOrElse(2) { 0f })
         val avail = with(density) {
-            (width - gap * 4f - sepW * 2f - 0.5.dp).coerceAtLeast(1.dp).toPx()
+            (width - minGap * 2f - 1.dp).coerceAtLeast(1.dp).toPx()
         }
-        val scale = if (widths > 0f && widths > avail) (avail / widths).coerceAtLeast(0.1f) else 1f
+        val scale = if (need > 0f && need > avail) (avail / need).coerceAtLeast(0.1f) else 1f
         (desiredModeSp * scale).sp
     }
     val labelWidths = ModeLabels.map { label ->
@@ -1145,16 +1159,14 @@ private fun TopBlock(
             measurer.measure(label, modeBase.copy(fontSize = modeSize)).size.width.toDp()
         }
     }
-    val between = gap * 2 + sepW
-    val rowTotal = labelWidths.fold(0.dp) { acc, w -> acc + w } + between * 2f
-    val startX = (width - rowTotal) / 2
-    val centers = buildList {
-        var x = startX
-        labelWidths.forEachIndexed { i, w ->
-            add((x + w / 2).value / width.value)
-            x += w + (if (i < labelWidths.lastIndex) between else 0.dp)
-        }
-    }
+    val w0 = labelWidths.getOrElse(0) { width / 3f }
+    val w1 = labelWidths.getOrElse(1) { width / 3f }
+    val w2 = labelWidths.getOrElse(2) { width / 3f }
+    val centers = listOf(
+        (w0 / 2f).value / width.value,
+        0.5f,
+        (width - w2 / 2f).value / width.value,
+    )
 
     val areaH = tagH + treeH + rowH
     Box(Modifier.width(width).height(areaH)) {
@@ -1163,7 +1175,7 @@ private fun TopBlock(
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeTree(width, treeH, rowH, mode, onMode, modeSize, labelWidths, gap, sepW, centers) }
+        ) { ModeTree(width, treeH, rowH, mode, onMode, modeSize, labelWidths, sepW, centers) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
