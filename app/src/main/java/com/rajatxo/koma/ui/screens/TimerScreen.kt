@@ -91,6 +91,7 @@ import com.rajatxo.koma.ui.komaIsLandscape
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import android.graphics.BitmapFactory
 import android.graphics.Paint
@@ -1512,7 +1513,6 @@ private fun widestTextWidth(text: String, measurer: TextMeasurer, style: TextSty
 /** Round − / + button. Press and hold to keep stepping. */
 @Composable
 private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () -> Unit, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
     val stepNow by rememberUpdatedState(onStep)
     var pressed by remember { mutableStateOf(false) }
     val fill by animateFloatAsState(if (pressed) 1f else 0f, tween(120), label = "fill")
@@ -1525,16 +1525,23 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
+                    // The hold runs inside the gesture's own scope, so it dies with the gesture:
+                    // a button that turns itself off mid-hold (minus at 2m) must not keep stepping.
                     onPress = {
                         pressed = true
                         stepNow()
-                        val repeat = scope.launch {
-                            delay(380)
-                            while (true) { stepNow(); delay(110) }
+                        try {
+                            coroutineScope {
+                                val hold = launch {
+                                    delay(380)
+                                    while (true) { stepNow(); delay(110) }
+                                }
+                                tryAwaitRelease()
+                                hold.cancel()
+                            }
+                        } finally {
+                            pressed = false
                         }
-                        tryAwaitRelease()
-                        repeat.cancel()
-                        pressed = false
                     },
                 )
             },
