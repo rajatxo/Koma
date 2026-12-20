@@ -72,7 +72,8 @@ fun HomeScreen() {
         val landscape = komaIsLandscape(maxWidth, maxHeight)
         // a session still on the clock is where the app opens: the focus page, full screen
         var activeTab by rememberSaveable {
-            mutableStateOf(if (FocusService.running(context)) KomaTab.Timer else KomaTab.Home)
+            // TEMP: open on the timer page to watch the background loading.
+            mutableStateOf(KomaTab.Timer)
         }
         var profileOpen by rememberSaveable { mutableStateOf(false) }
         var settingsOpen by rememberSaveable { mutableStateOf(false) }

@@ -60,8 +60,8 @@ private const val SpinEndMs = 900f
 private const val TextStartMs = 900f
 private const val TextEndMs = 1700f
 
-private const val MarkSize = 0.20f      // mark width, fraction of the shorter screen side
-private const val TextScale = 0.62f     // text size relative to the mark size
+private const val MarkSize = 0.17f      // mark width, fraction of the shorter screen side (a little smaller)
+private const val TextScale = 0.73f     // text size relative to mark size (keeps the wordmark size)
 private const val GapScale = 0.14f      // gap between mark and text, relative to the mark size
 
 @Composable
