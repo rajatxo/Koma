@@ -99,7 +99,7 @@ fun HomeScreen() {
             when (tab) {
                 KomaTab.Timer -> TimerScreen()
                 KomaTab.Blocker -> BlockerScreen()
-                else -> TabPage(tab = tab, width = width)
+                else -> TabPage(width = width)
             }
         }
 
@@ -119,6 +119,29 @@ fun HomeScreen() {
         ) {
             Text(
                 text = "Focus",
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+
+        // Apps has no header either; its page title sits top-left like Focus.
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Apps,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    start = width * 0.065f,
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                        height * 0.012f,
+                ),
+        ) {
+            Text(
+                text = "Apps",
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
                 fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
@@ -228,26 +251,17 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
 }
 
 /**
- * The page under the tab capsule. Placeholder for now — one per tab, so the
- * bar change is visible while the screens are being built.
+ * The page under the tab capsule. Placeholder for now — the tab's title sits
+ * top-left (Home has the wordmark header), so only the placeholder is centred.
  */
 @Composable
-private fun TabPage(tab: KomaTab, width: Dp) {
+private fun TabPage(width: Dp) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = tab.label,
-                color = KomaColors.Cream,
-                fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.115f).sp,
-            )
-            Spacer(Modifier.height(width * 0.02f))
-            Text(
-                text = "Nothing here yet",
-                color = KomaColors.Muted,
-                fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.042f).sp,
-            )
-        }
+        Text(
+            text = "Nothing here yet",
+            color = KomaColors.Muted,
+            fontFamily = CalSansFamily,
+            fontSize = (width.value * 0.042f).sp,
+        )
     }
 }

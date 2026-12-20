@@ -41,12 +41,12 @@ import com.rajatxo.koma.ui.theme.KomaColors
 import kotlin.math.roundToInt
 
 /*
- * Splash, 2.5 s total:
- *   0.0 – 1.3 s  the mark alone, centred
- *   1.3 – 1.8 s  the mark turns one step (120 deg counter-clockwise: the top comma swings
- *                down to the bottom-left; the mark is 3-fold symmetric, so it lands looking identical)
- *   1.8 – 2.5 s  "Koma" opens out beside it while the mark slides left as the lockup re-centres,
- *                then onDone()
+ * Splash, 2.5 s total (kept long so the page behind finishes loading):
+ *   0.0 – 0.45 s  the mark alone, centred
+ *   0.45 – 0.9 s  the mark turns one step (120 deg counter-clockwise: the top comma swings
+ *                 down to the bottom-left; the mark is 3-fold symmetric, so it lands looking identical)
+ *   0.9 – 1.7 s   "Koma" opens out beside it while the mark slides left as the lockup re-centres
+ *   1.7 – 2.5 s   hold on the finished lockup, then onDone()
  *
  * The page behind is already composing while it holds.
  */
@@ -54,10 +54,10 @@ import kotlin.math.roundToInt
 private const val SplashMillis = 2500L
 
 // Animation windows, in ms from the start.
-private const val SpinStartMs = 1300f
-private const val SpinEndMs = 1800f
-private const val TextStartMs = 1800f
-private const val TextEndMs = 2500f
+private const val SpinStartMs = 450f
+private const val SpinEndMs = 900f
+private const val TextStartMs = 900f
+private const val TextEndMs = 1700f
 
 private const val MarkSize = 0.20f      // mark width, fraction of the shorter screen side
 private const val TextScale = 0.62f     // text size relative to the mark size
