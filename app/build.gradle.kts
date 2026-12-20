@@ -29,8 +29,8 @@ android {
         applicationId = "com.rajatxo.koma"
         minSdk = 31   // temporary: Glasmio liquid glass trial; revert to 29 when removed
         targetSdk = 36
-        versionCode = 400
-        versionName = "0.1.300"
+        versionCode = 401
+        versionName = "0.1.301"
     }
 
     signingConfigs {
