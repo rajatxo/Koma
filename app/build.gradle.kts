@@ -70,6 +70,8 @@ android {
     // The track in assets/music plays through AssetFileDescriptor, so it must stay uncompressed.
     androidResources {
         noCompress += "mp3"
+        // Drop Glasmio's 75 MB SF Symbols catalog: Koma uses none of its SfIcon glyphs.
+        ignoreAssetsPatterns += "*.sfc"
     }
 
     compileOptions {
