@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.komaDesignWidth
@@ -43,6 +44,7 @@ import android.content.Context
 
 internal const val SettingsPrefs = "koma_prefs"
 internal const val ReduceMotionKey = "reduce_motion"
+internal const val LiquidGlassKey = "liquid_glass"
 
 /**
  * Settings page, opened from the gear on Profile. Back returns to Profile.
@@ -55,6 +57,7 @@ fun SettingsScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE) }
     var reduceMotion by remember { mutableStateOf(prefs.getBoolean(ReduceMotionKey, false)) }
+    var liquidGlass by remember { mutableStateOf(prefs.getBoolean(LiquidGlassKey, false)) }
 
     BoxWithConstraints(
         Modifier
@@ -89,48 +92,77 @@ fun SettingsScreen(onClose: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(h * 0.05f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(w * 0.05f))
-                    .background(KomaColors.Card)
-                    .padding(horizontal = w * 0.05f, vertical = w * 0.042f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Reduce motion",
-                        color = KomaColors.Cream,
-                        fontFamily = CalSansFamily,
-                        fontSize = (w.value * 0.05f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(w * 0.012f))
-                    Text(
-                        text = "Stops fog, chains and dust drifting on Focus to save battery. " +
-                            "The opening and full-screen transitions still play.",
-                        color = KomaColors.Muted,
-                        fontFamily = CalSansFamily,
-                        fontSize = (w.value * 0.036f).sp,
-                    )
-                }
-                Spacer(Modifier.size(w * 0.03f))
-                Switch(
-                    checked = reduceMotion,
-                    onCheckedChange = {
-                        reduceMotion = it
-                        prefs.edit().putBoolean(ReduceMotionKey, it).apply()
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = KomaColors.Ink,
-                        checkedTrackColor = KomaColors.Sage,
-                        checkedBorderColor = KomaColors.Sage,
-                        uncheckedThumbColor = KomaColors.Muted,
-                        uncheckedTrackColor = KomaColors.CardRaised,
-                        uncheckedBorderColor = KomaColors.Line,
-                    ),
-                )
-            }
+            SettingRow(
+                width = w,
+                title = "Reduce motion",
+                description = "Stops fog, chains and dust drifting on Focus to save battery. " +
+                    "The opening and full-screen transitions still play.",
+                checked = reduceMotion,
+                onCheckedChange = {
+                    reduceMotion = it
+                    prefs.edit().putBoolean(ReduceMotionKey, it).apply()
+                },
+            )
+            Spacer(Modifier.height(w * 0.035f))
+            SettingRow(
+                width = w,
+                title = "Liquid glass",
+                description = "Blurs the background behind the Focus menu card on Android 12+. " +
+                    "Older phones keep the plain smoked glass.",
+                checked = liquidGlass,
+                onCheckedChange = {
+                    liquidGlass = it
+                    prefs.edit().putBoolean(LiquidGlassKey, it).apply()
+                },
+            )
         }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    width: Dp,
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(width * 0.05f))
+            .background(KomaColors.Card)
+            .padding(horizontal = width * 0.05f, vertical = width * 0.042f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = (width.value * 0.05f).sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(width * 0.012f))
+            Text(
+                text = description,
+                color = KomaColors.Muted,
+                fontFamily = CalSansFamily,
+                fontSize = (width.value * 0.036f).sp,
+            )
+        }
+        Spacer(Modifier.size(width * 0.03f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = KomaColors.Ink,
+                checkedTrackColor = KomaColors.Sage,
+                checkedBorderColor = KomaColors.Sage,
+                uncheckedThumbColor = KomaColors.Muted,
+                uncheckedTrackColor = KomaColors.CardRaised,
+                uncheckedBorderColor = KomaColors.Line,
+            ),
+        )
     }
 }

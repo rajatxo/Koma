@@ -26,14 +26,14 @@ private const val GlassGlowAlpha = 0.14f
  * In-repo replacement for the old opaque premium face — no Glasmio, minSdk stays 29.
  * [glowHeight] is the height of one capsule, so a tall card keeps a slim glow.
  */
-fun Modifier.glassFace(corner: Dp, glowHeight: Dp): Modifier =
+fun Modifier.glassFace(corner: Dp, glowHeight: Dp, bodyDark: Float = GlassBodyDark): Modifier =
     this
         .clip(RoundedCornerShape(corner))
         .drawBehind {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@drawBehind
-            drawRect(Color.Black.copy(alpha = GlassBodyDark))
+            drawRect(Color.Black.copy(alpha = bodyDark))
             drawRect(
                 Brush.verticalGradient(
                     0f to Color.White.copy(alpha = GlassWashTop),
