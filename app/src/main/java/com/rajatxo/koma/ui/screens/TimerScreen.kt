@@ -453,8 +453,13 @@ fun TimerScreen() {
                 .fillMaxSize()
                 .onGloballyPositioned { backdropOrigin = it.positionInRoot() }
                 .drawWithContent {
-                    backdropLayer.record { this@drawWithContent.drawContent() }
-                    drawLayer(backdropLayer)
+                    // only pay for the extra layer while the test card actually needs it
+                    if (menuOpen && liquidGlass && Build.VERSION.SDK_INT >= 31) {
+                        backdropLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(backdropLayer)
+                    } else {
+                        drawContent()
+                    }
                 },
         ) {
         TimerBackground(animated = !reduceMotion, visible = ready)
