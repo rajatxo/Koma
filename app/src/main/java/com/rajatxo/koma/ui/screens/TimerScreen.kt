@@ -952,8 +952,8 @@ private val ModeValues = listOf(1, 0, 2)                  // mode: 0 = Timer, 1 
 private val ModeSep = 1.dp                                // the bar between two labels
 private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not selected
 private val ModeBar = Color.White.copy(alpha = 0.30f)
-private val BranchColor = Color.White.copy(alpha = 0.40f)
 private val BranchWidth = 1.5.dp
+private const val BranchAlpha = 0.45f
 private val TagShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 14f))
 
 /**
@@ -1026,53 +1026,34 @@ private fun ModeRow(
     }
 }
 
-/**
- * One trunk that splits into three separate solid branches (no dots, no dashes). Each branch ends
- * above the centre of its label in [ModeRow] (passed in as fractions of the width).
- */
+/** One trunk, three branches: smooth S-curves with vertical tangents at both ends. */
 @Composable
-private fun ModeBranches(width: Dp, height: Dp, centers: List<Float>) {
-    Canvas(Modifier.width(width).height(height)) {
-        if (centers.size < 3) return@Canvas
+private fun ModeBranches(width: Dp, height: Dp) {
+    Canvas(
+        Modifier
+            .width(width)
+            .height(height)
+            // alpha on the layer, not the colour: the strokes overlap near the junction and would brighten there
+            .graphicsLayer { alpha = BranchAlpha },
+    ) {
         val cx = size.width / 2f
-        val leftX = size.width * centers[0]
-        val midX = size.width * centers[1]
-        val rightX = size.width * centers[2]
         val top = 2.dp.toPx()
         val end = size.height
-        val join = top + (end - top) * 0.26f                // where the trunk splits
-        val level = join + (end - join) * 0.40f             // height of the flat run
-        val corner = (end - level) * 0.55f                  // radius of the turn downward
-        val handle = corner * (1f - 0.5523f)                // bezier handle that makes a quarter circle
+        val join = top + (end - top) * 0.20f                 // where the three lines part
+        val reach = (size.width + ModeSep.toPx()) / 3f       // middle label centre to an outer label centre
+        val pull = (end - join) * 0.5f                       // 0.5 = classic S; higher = longer straight start and end
         val stroke = Stroke(BranchWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val drop = (end - join).coerceAtLeast(1f)
 
-        // the trunk down to the split
-        drawLine(BranchColor, Offset(cx, top), Offset(cx, join), stroke.width, StrokeCap.Round)
+        // trunk + middle branch: one straight line
+        drawLine(Color.White, Offset(cx, top), Offset(cx, end), stroke.width, StrokeCap.Round)
 
-        // the middle branch
-        val middle = Path().apply {
-            moveTo(cx, join)
-            cubicTo(cx, join + drop * 0.45f, midX, join + drop * 0.45f, midX, end)
-        }
-        drawPath(middle, BranchColor, style = stroke)
-
-        for (target in floatArrayOf(leftX, rightX)) {
-            val side = if (target < cx) -1f else 1f
-            val reach = abs(target - cx)
-            val run = reach * 0.34f                         // sideways travel of the first sweep
+        for (side in floatArrayOf(-1f, 1f)) {
+            val outer = cx + side * reach
             val branch = Path().apply {
                 moveTo(cx, join)
-                cubicTo(
-                    cx + side * run * 0.30f, join + (level - join) * 0.30f,
-                    cx + side * run * 0.55f, level,
-                    cx + side * run, level,
-                )
-                lineTo(target - side * corner, level)
-                cubicTo(target - side * handle, level, target, level + handle, target, level + corner)
-                lineTo(target, end)
+                cubicTo(cx, join + pull, outer, end - pull, outer, end)
             }
-            drawPath(branch, BranchColor, style = stroke)
+            drawPath(branch, Color.White, style = stroke)
         }
     }
 }
@@ -1088,10 +1069,9 @@ private fun ModeTree(
     textSize: TextUnit,
     labelWidths: List<Dp>,
     sepW: Dp,
-    centers: List<Float>,
 ) {
     Column(Modifier.width(width)) {
-        ModeBranches(width, treeH, centers)
+        ModeBranches(width, treeH)
         ModeRow(width, rowH, active, onPick, textSize, labelWidths, sepW)
     }
 }
@@ -1159,14 +1139,7 @@ private fun TopBlock(
             measurer.measure(label, modeBase.copy(fontSize = modeSize)).size.width.toDp()
         }
     }
-    val w0 = labelWidths.getOrElse(0) { width / 3f }
-    val w1 = labelWidths.getOrElse(1) { width / 3f }
-    val w2 = labelWidths.getOrElse(2) { width / 3f }
-    val centers = listOf(
-        (w0 / 2f).value / width.value,
-        0.5f,
-        (width - w2 / 2f).value / width.value,
-    )
+
 
     val areaH = tagH + treeH + rowH
     Box(Modifier.width(width).height(areaH)) {
@@ -1175,7 +1148,7 @@ private fun TopBlock(
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeTree(width, treeH, rowH, mode, onMode, modeSize, labelWidths, sepW, centers) }
+        ) { ModeTree(width, treeH, rowH, mode, onMode, modeSize, labelWidths, sepW) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
