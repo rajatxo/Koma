@@ -1137,10 +1137,10 @@ private fun TagCard(
     val titleSize = (labelH.value * 0.44f).sp       // "Select tags" inside the open card
     val label = if (tag == TagPlaceholder) "Session" else "Session : $tag"
     val sessionInk = remember {
-        // Opal-style vertical wash: cyan at the top, green at the bottom.
+        // Vertical wash in the order given: green at the top, cyan at the bottom.
         Brush.verticalGradient(
-            0f to Color(0xFF9EF9FF),
-            1f to Color(0xFFD4FF9C),
+            0f to Color(0xFFD4FF9C),
+            1f to Color(0xFF9EF9FF),
         )
     }
     val labelPx = remember(label, textSize) {
