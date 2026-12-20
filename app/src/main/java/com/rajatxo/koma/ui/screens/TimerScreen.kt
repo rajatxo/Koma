@@ -948,7 +948,6 @@ private val ModeLabels = listOf("Pomodoro", "Timer", "Stopwatch")
 private val ModeValues = listOf(1, 0, 2)                  // mode: 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
 private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not selected
 private val ModeBar = Color.White.copy(alpha = 0.30f)
-private val TagShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 14f))
 
 /**
  * Pomodoro · Timer · Stopwatch, spread edge to edge with Timer held at the centre and a thin
@@ -1211,7 +1210,7 @@ private fun TagCard(
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    style = TagShadow.copy(brush = sessionInk),
+                    style = TextStyle(brush = sessionInk),
                 )
                 Spacer(Modifier.width(caretGap))
                 Canvas(Modifier.size(caret)) { tagCaret(KomaColors.Cream) }
