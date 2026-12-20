@@ -822,6 +822,7 @@ private const val TimerPrefs = "koma_timer"
 private const val TagPref = "tag"
 private val TimerTags = listOf("Study", "Work", "Others")
 private const val TagPlaceholder = "Tag"     // shown until a tag is picked
+private val TagCyan = Color(0xFF9EF9FF)      // the tag header ink
 
 /** Every stop the timer can land on, in minutes. -1 is ∞. Steps get coarser the longer it gets. */
 private val TimerStops: List<Int> = buildList {
@@ -1136,14 +1137,7 @@ private fun TagCard(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val titleSize = (labelH.value * 0.44f).sp       // "Select tags" inside the open card
-    val label = if (tag == TagPlaceholder) "Session" else "Session : $tag"
-    val sessionInk = remember {
-        // Vertical wash in the order given: green at the top, cyan at the bottom.
-        Brush.verticalGradient(
-            0f to Color(0xFFD4FF9C),
-            1f to Color(0xFF9EF9FF),
-        )
-    }
+    val label = if (tag == TagPlaceholder) "Tag" else "Tag : $tag"
     val labelPx = remember(label, textSize) {
         measurer.measure(
             label,
@@ -1203,12 +1197,11 @@ private fun TagCard(
                 Spacer(Modifier.width(iconGap))
                 Text(
                     text = label,
-                    color = Color.Unspecified,
+                    color = TagCyan,
                     fontFamily = CalSansFamily,
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    style = TextStyle(brush = sessionInk),
                 )
                 Spacer(Modifier.width(caretGap))
                 Canvas(Modifier.size(caret)) { tagCaret(KomaColors.Cream) }
