@@ -430,7 +430,7 @@ fun TimerScreen() {
 
     val backdropLayer = rememberGraphicsLayer()
     var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
-    val glasmioBackdrop = rememberLayerBackdrop()
+    val glasmioBackdrop = if (Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = maxWidth
         val screenH = maxHeight
@@ -467,8 +467,15 @@ fun TimerScreen() {
         Box(
             Modifier
                 .fillMaxSize()
-                .glassBackdropSource(glasmioBackdrop)
-                .trackBackdropPosition(glasmioBackdrop)
+                .then(
+                    if (glasmioBackdrop != null) {
+                        Modifier
+                            .glassBackdropSource(glasmioBackdrop)
+                            .trackBackdropPosition(glasmioBackdrop)
+                    } else {
+                        Modifier
+                    },
+                )
                 .onGloballyPositioned { backdropOrigin = it.positionInRoot() }
                 .drawWithContent {
                     // only pay for the extra layer while the test card actually needs it
@@ -710,10 +717,11 @@ fun TimerScreen() {
                     settingsPrefs.edit().putBoolean(LiquidGlassKey, it).apply()
                 }
                 // Glasmio needs Android 12+; older phones keep the plain card and the app works.
-                if (liquidGlass && Build.VERSION.SDK_INT >= 31) {
+                val glassBackdrop = glasmioBackdrop
+                if (liquidGlass && glassBackdrop != null) {
                     GlasmioGlassCard(
                         width = screenW * 0.60f,
-                        backdrop = glasmioBackdrop,
+                        backdrop = glassBackdrop,
                         liquidEnabled = liquidGlass,
                         onLiquidChange = onLiquidChange,
                     )
