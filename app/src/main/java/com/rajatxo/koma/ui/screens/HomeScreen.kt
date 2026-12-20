@@ -52,7 +52,7 @@ import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 /**
  * Home — the canvas every tab lives on. Same black plus top glow as the
@@ -82,8 +82,8 @@ fun HomeScreen() {
         // so Timer opens with everything ready.
         val watchR = with(LocalDensity.current) { watchRadius(width.toPx().roundToInt().toFloat()) }
         LaunchedEffect(watchR) {
-            withContext(Dispatchers.Default) { warmTimerBackground() }
-            warmChains(watchR)
+            launch(Dispatchers.Default) { warmTimerBackground() }
+            warmChains(watchR, context.cacheDir)
         }
 
         // Top glow on every page except Timer, which lights its own clock instead.

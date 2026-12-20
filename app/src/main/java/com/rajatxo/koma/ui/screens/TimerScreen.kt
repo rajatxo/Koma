@@ -163,8 +163,11 @@ fun TimerScreen() {
     val context = LocalContext.current
     val resources = context.resources
     val view = LocalView.current
-    val watch = remember {
-        BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
+    // Decode off the main thread so launch draws the splash without waiting for the big PNG.
+    val watch by produceState<ImageBitmap?>(null, resources) {
+        value = withContext(Dispatchers.Default) {
+            BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
+        }
     }
     // A run that outlived this process (task swiped away, phone restarted) is read once, before
     // the first frame, so the page opens on the session instead of working its way back to it.
@@ -209,6 +212,7 @@ fun TimerScreen() {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     val running = startedAt > 0L
+    val needsGold = running || done
     val onBreak = breakEnd > 0L
     val clock = if (onBreak) breakStart else now      // the focus clock stands still during a break
     val elapsed = if (running) ((clock - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
@@ -339,8 +343,12 @@ fun TimerScreen() {
         else -> 0f
     }
     val session = animateFloatAsState(progressNow, tween<Float>(if (running) 120 else 900), label = "session")
-    val watchGold by produceState<ImageBitmap?>(null, watch) {
-        value = withContext(Dispatchers.Default) { goldCopy(watch.asAndroidBitmap()) }
+    var watchGold by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(watch, needsGold) {
+        val source = watch
+        if (needsGold && source != null && watchGold == null) {
+            watchGold = withContext(Dispatchers.Default) { goldCopy(source.asAndroidBitmap()) }
+        }
     }
     // the cross ends the focus and goes back to the timer page
     val leave = {
@@ -402,28 +410,37 @@ fun TimerScreen() {
             constraints.maxHeight * if (landscape) 0.50f else CenterY,
         )
 
-        TimerBackground(animated = !reduceMotion)
-
         val chains by rememberChainScene(r)
-        // The watch and the chains are one picture: on a cold start the watch waits for them,
-        // so a restored session fades in whole instead of the clock first, chains a second later.
-        val sceneIn = remember { Animatable(if (chains != null) 1f else 0f) }
-        LaunchedEffect(chains) {
-            if (chains != null && sceneIn.value < 1f) sceneIn.animateTo(1f, tween(260))
+        // The watch, fog and chains appear as one picture. If any part is still loading,
+        // hold the fog back rather than showing fog first and the clock arriving later.
+        val ready = chains != null && watch != null
+        TimerBackground(animated = !reduceMotion, visible = ready)
+        var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
+        LaunchedEffect(chains, needsGold) {
+            val scene = chains
+            if (needsGold && scene != null && goldChains == null) {
+                goldChains = withContext(Dispatchers.Default) { scene.withGold() }
+            }
+        }
+        val shownChains = goldChains ?: chains
+        val sceneIn = remember { Animatable(if (ready) 1f else 0f) }
+        LaunchedEffect(ready) {
+            if (ready && sceneIn.value < 1f) sceneIn.animateTo(1f, tween(260))
         }
         // A session restored mid-run skips the opening camera move: re-entering the full screen
         // should not look like the watch is still settling.
-        val chainTime = rememberChainTime(chains != null, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
+        val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
             if (sceneIn.value <= 0.001f) return@Canvas
+            val watchBitmap = watch ?: return@Canvas
             val t = chainTime.floatValue
             val m = progress.value
             val gold = goldAmount(session.value)
-            chainsBehind(chains, t, c, r, m, gold)
+            chainsBehind(shownChains, t, c, r, m, gold)
             fullMotion(c, m) { watchMotion(t, c) {
                 goldReveal(
-                    watch, watchGold, gold,
+                    watchBitmap, watchGold, gold,
                     dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
                     dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
                 )
@@ -452,7 +469,7 @@ fun TimerScreen() {
                 crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
                 crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             } }
-            chainsFront(chains, t, c, r, m, gold)
+            chainsFront(shownChains, t, c, r, m, gold)
             goldDust(t, session.value, r, m)
             // after 95% the metal is pure gold and a few places catch the light
             goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)

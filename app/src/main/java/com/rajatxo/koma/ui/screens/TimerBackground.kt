@@ -36,7 +36,7 @@ private const val Tile = 256
 
 /** Dense drifting fog, soft glows breaking through and slow shadows. */
 @Composable
-fun TimerBackground(animated: Boolean = true) {
+fun TimerBackground(animated: Boolean = true, visible: Boolean = true) {
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(animated) {
@@ -71,6 +71,7 @@ fun TimerBackground(animated: Boolean = true) {
 
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Page)
+        if (!visible) return@Canvas
         val fogHeight = size.height * FogEnd
         frame?.let {
             drawImage(

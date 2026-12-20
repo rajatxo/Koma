@@ -1,12 +1,14 @@
 package com.rajatxo.koma.ui.screens
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
@@ -16,6 +18,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import kotlin.math.*
 
 /*
@@ -36,7 +45,10 @@ private class Spec(
     val hook: Boolean = false, val bezier: Boolean = false,
 )
 
-private class Layer(val image: ImageBitmap, val gold: ImageBitmap?, val left: Float, val top: Float, val width: Float, val height: Float)
+private class Layer(
+    val image: ImageBitmap, val gold: ImageBitmap?, val left: Float, val top: Float,
+    val width: Float, val height: Float, val goldable: Boolean = true,
+)
 
 class ChainScene internal constructor(
     internal val far: Any, internal val back: Any, internal val hook: Any,
@@ -46,30 +58,143 @@ class ChainScene internal constructor(
 
 private val builder = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
+private const val ChainCacheVersion = 1
+private const val CacheSaveDelayMillis = 3000L
+
 @Volatile private var cached: Pair<Float, ChainScene>? = null
 private var pending: Pair<Float, Deferred<ChainScene>>? = null
 
 /** One build per size; the warm-up and the page wait on the same job. */
-private fun request(radius: Float): Deferred<ChainScene> = synchronized(builder) {
+private fun request(radius: Float, cacheDir: File?): Deferred<ChainScene> = synchronized(builder) {
     val ready = cached
     if (ready != null && abs(ready.first - radius) < 1f) return@synchronized CompletableDeferred(ready.second)
     val running = pending
     if (running != null && abs(running.first - radius) < 1f) return@synchronized running.second
-    builder.async { buildScene(radius / 388f).also { cached = radius to it } }
-        .also { pending = radius to it }
+    builder.async {
+        val loaded = cacheDir?.let { loadScene(radius, it) }
+        if (loaded != null) {
+            cached = radius to loaded
+            return@async loaded
+        }
+        val scene = buildScene(radius / 388f)
+        cached = radius to scene
+        if (cacheDir != null) builder.launch {
+            // Save after the first frames settle, so the encode doesn't jank the reveal.
+            delay(CacheSaveDelayMillis)
+            saveScene(scene, radius, cacheDir)
+        }
+        scene
+    }.also { pending = radius to it }
 }
 
 /** Call early (e.g. from Home) so the intro starts the moment the tab opens. */
-fun warmChains(radius: Float) {
-    if (radius > 0f) request(radius)
+fun warmChains(radius: Float, cacheDir: File? = null) {
+    if (radius > 0f) request(radius, cacheDir)
 }
 
-/** Builds the chain images once, off the main thread. */
+/** Builds (or loads from the last launch) the chain images off the main thread. */
 @Composable
-fun rememberChainScene(watchRadius: Float): State<ChainScene?> =
-    produceState(cached?.takeIf { abs(it.first - watchRadius) < 1f }?.second, watchRadius) {
-        if (value == null && watchRadius > 0f) value = request(watchRadius).await()
+fun rememberChainScene(watchRadius: Float): State<ChainScene?> {
+    val cacheDir = LocalContext.current.cacheDir
+    return produceState(
+        initialValue = cached?.takeIf { abs(it.first - watchRadius) < 1f }?.second,
+        key1 = watchRadius,
+        key2 = cacheDir,
+    ) {
+        if (value == null && watchRadius > 0f) value = request(watchRadius, cacheDir).await()
     }
+}
+
+private fun ChainScene.parts(): List<Pair<String, Layer>> = listOf(
+    "far" to far as Layer,
+    "back" to back as Layer,
+    "hook" to hook as Layer,
+    "shadow" to shadow as Layer,
+    "front" to front as Layer,
+    "top" to top as Layer,
+    "bottom" to bottom as Layer,
+    "farRight" to farRight as Layer,
+)
+
+private fun saveScene(scene: ChainScene, radius: Float, cacheDir: File) {
+    runCatching {
+        val root = File(cacheDir, "chains_v$ChainCacheVersion")
+        val key = "r${radius.roundToInt()}"
+        val target = File(root, key)
+        val tmp = File(root, "$key.tmp")
+        tmp.deleteRecursively()
+        tmp.mkdirs()
+        val parts = scene.parts()
+        for ((name, layer) in parts) {
+            File(tmp, "$name.png").outputStream().use { out ->
+                if (!layer.image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    error("encode $name")
+                }
+            }
+        }
+        DataOutputStream(FileOutputStream(File(tmp, "meta.bin")).buffered()).use { out ->
+            out.writeInt(parts.size)
+            for ((name, layer) in parts) {
+                out.writeUTF(name)
+                out.writeFloat(layer.left)
+                out.writeFloat(layer.top)
+                out.writeFloat(layer.width)
+                out.writeFloat(layer.height)
+                out.writeBoolean(layer.goldable)
+            }
+        }
+        target.deleteRecursively()
+        if (!tmp.renameTo(target)) error("rename cache")
+    }
+}
+
+private fun loadScene(radius: Float, cacheDir: File): ChainScene? = runCatching {
+    val target = File(File(cacheDir, "chains_v$ChainCacheVersion"), "r${radius.roundToInt()}")
+    if (!target.isDirectory) return@runCatching null
+    val parts = LinkedHashMap<String, Layer>()
+    DataInputStream(FileInputStream(File(target, "meta.bin")).buffered()).use { inp ->
+        repeat(inp.readInt()) {
+            val name = inp.readUTF()
+            val left = inp.readFloat()
+            val top = inp.readFloat()
+            val width = inp.readFloat()
+            val height = inp.readFloat()
+            val goldable = inp.readBoolean()
+            val bitmap = BitmapFactory.decodeFile(File(target, "$name.png").absolutePath)
+                ?: error("decode $name")
+            parts[name] = Layer(bitmap.asImageBitmap(), null, left, top, width, height, goldable)
+        }
+    }
+    fun part(name: String): Layer = parts[name] ?: error("missing $name")
+    ChainScene(
+        far = part("far"), back = part("back"), hook = part("hook"), shadow = part("shadow"),
+        front = part("front"), top = part("top"), bottom = part("bottom"), farRight = part("farRight"),
+    )
+}.getOrNull()
+
+/** Gold copies are only built once a session actually starts, not during launch. */
+private fun Layer.gilded(): Layer {
+    if (!goldable || gold != null) return this
+    val source = image.asAndroidBitmap()
+    val w = source.width
+    val h = source.height
+    val pixels = IntArray(w * h)
+    source.getPixels(pixels, 0, w, 0, 0, w, h)
+    for (i in pixels.indices) pixels[i] = toGold(pixels[i])
+    val gilded = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+    return Layer(image, gilded, left, top, width, height, goldable)
+}
+
+fun ChainScene.withGold(): ChainScene = ChainScene(
+    far = (far as Layer).gilded(),
+    back = (back as Layer).gilded(),
+    hook = (hook as Layer).gilded(),
+    shadow = shadow,
+    front = (front as Layer).gilded(),
+    top = (top as Layer).gilded(),
+    bottom = (bottom as Layer).gilded(),
+    farRight = (farRight as Layer).gilded(),
+)
 
 /**
  * Seconds since the page opened; starts once the chains are ready. [startAt] starts the clock
@@ -530,10 +655,7 @@ private fun finish(
         }
     }
     val image = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-    val gold = if (shadow) null else Bitmap.createBitmap(
-        IntArray(pixels.size) { toGold(pixels[it]) }, w, h, Bitmap.Config.ARGB_8888,
-    ).asImageBitmap()
-    return Layer(image, gold, sheet.left, sheet.top, widthUnits, heightUnits)
+    return Layer(image, null, sheet.left, sheet.top, widthUnits, heightUnits, !shadow)
 }
 
 // ---------- the silver wearing off to show gold ----------
