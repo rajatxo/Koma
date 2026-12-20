@@ -592,7 +592,7 @@ fun TimerScreen() {
                     openH = openH,
                 )
                 Spacer(Modifier.height(gapBlock))
-                BlockAppsCapsule(width = blockW, height = pillH)
+                BlockAppsCapsule(width = blockW, height = pillH * 0.70f)
                 Spacer(Modifier.height(gapBlock))
                 // One tap, one haptic, straight to full screen.
                 FocusButton(
