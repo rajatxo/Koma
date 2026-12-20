@@ -141,8 +141,8 @@ private const val Speed = 1f           // testing: 60f makes one minute pass eac
 
 // The controls stack, as fractions of the screen height (top to bottom).
 private const val TagHeightF = 0.056f      // the "Tag" word
-private const val TreeHeightF = 0.054f     // the trunk and the three branches
 private const val ModeHeightF = 0.039f     // Pomodoro | Timer | Stopwatch, and the presets in their place
+private const val BlockAppsHeightF = 0.037f  // the thin Block apps capsule
 private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
 
 private val Green = Color(0xFFE3EF26)
@@ -523,13 +523,13 @@ fun TimerScreen() {
         // Same width as the bottom nav bar, so every left and right edge lines up with it.
         // (Hoisted: a Column's content lambda cannot read the BoxWithConstraints scope.)
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
-        val tagH = maxHeight * TagHeightF          // the top block: the tag word,
-        val treeH = maxHeight * TreeHeightF        // the three branches under it,
-        val modeH = maxHeight * ModeHeightF        // and the labels they end on
+        val tagH = maxHeight * TagHeightF          // the tag word
+        val modeH = maxHeight * ModeHeightF        // and the three mode labels right under it
         val gapCapsule = maxHeight * 0.0149f
         val pillH = maxHeight * PillHeightF
         val openH = maxHeight * 0.138f
-        val gapStart = maxHeight * 0.024f
+        val blockH = maxHeight * BlockAppsHeightF
+        val gapBlock = maxHeight * 0.018f
         val startH = maxHeight * 0.0655f
         if (showControls) {
             Column(
@@ -554,7 +554,6 @@ fun TimerScreen() {
                 TopBlock(
                     width = contentW,
                     tagH = tagH,
-                    treeH = treeH,
                     rowH = modeH,
                     tag = tag,
                     tagOpen = tagOpen,
@@ -593,7 +592,9 @@ fun TimerScreen() {
                     pillH = pillH,
                     openH = openH,
                 )
-                Spacer(Modifier.height(gapStart))
+                Spacer(Modifier.height(gapBlock))
+                BlockAppsChip(height = blockH)
+                Spacer(Modifier.height(gapBlock))
                 // One tap, one haptic, straight to full screen.
                 FocusButton(
                     modifier = Modifier
@@ -949,12 +950,8 @@ private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit)
 /** Pomodoro · Timer · Stopwatch, left to right: 8 | 5 | 9 letters balances the three branches. */
 private val ModeLabels = listOf("Pomodoro", "Timer", "Stopwatch")
 private val ModeValues = listOf(1, 0, 2)                  // mode: 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
-private val ModeSep = 1.dp                                // the bar between two labels
 private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not selected
 private val ModeBar = Color.White.copy(alpha = 0.30f)
-private val BranchWidth = 1.5.dp
-private const val BranchAlpha = 0.45f
-private const val Quarter = 1f - 0.5523f      // bezier handle share that makes a quarter circle
 private val TagShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 14f))
 
 /**
@@ -1027,95 +1024,6 @@ private fun ModeRow(
     }
 }
 
-/**
- * Trunk from the tag → smooth Y → flat run with rounded ends turning down → drops over the labels,
- * plus one straight drop in the middle. Every endpoint tapers to a point.
- */
-@Composable
-private fun ModeBranches(
-    width: Dp,
-    height: Dp,
-    reachLeft: Dp,
-    reachRight: Dp,
-) {
-    Canvas(
-        Modifier
-            .width(width)
-            .height(height)
-            // alpha on the layer, so overlapping strokes at the Y do not brighten
-            .graphicsLayer { alpha = BranchAlpha },
-    ) {
-        val cx = size.width / 2f
-        val top = 8.dp.toPx()                         // gap below the tag
-        val end = size.height
-        val spine = top + (end - top) * 0.46f         // height of the flat run
-        val fillet = (spine - top) * 0.5f             // radius of the Y where the trunk meets the run
-        val taper = minOf(7.dp.toPx(), (end - spine) * 0.35f)
-        val corner = (end - taper - spine).coerceAtLeast(1f) * 0.55f
-        val kf = fillet * Quarter
-        val kc = corner * Quarter
-        val lineW = BranchWidth.toPx()
-        val half = lineW / 2f
-        val stroke = Stroke(lineW, cap = StrokeCap.Butt, join = StrokeJoin.Round)
-
-        fun tip(x: Float, baseY: Float, tipY: Float) {
-            val p = Path().apply {
-                moveTo(x - half, baseY)
-                lineTo(x + half, baseY)
-                lineTo(x, tipY)
-                close()
-            }
-            drawPath(p, Color.White)
-        }
-
-        // top endpoint tapers upward under the tag
-        val topBase = top + taper
-        tip(cx, topBase - 0.5f, top)
-
-        // trunk and middle drop: one straight line, tapering at the bottom
-        drawLine(Color.White, Offset(cx, topBase), Offset(cx, end - taper), lineW, StrokeCap.Butt)
-        tip(cx, end - taper + 0.5f, end)
-
-        for ((s, reach) in listOf(-1f to reachLeft, 1f to reachRight)) {
-            val edge = cx + s * reach.toPx()
-            val branch = Path().apply {
-                moveTo(cx, spine - fillet)
-                cubicTo(cx, spine - kf, cx + s * kf, spine, cx + s * fillet, spine)         // the Y
-                lineTo(edge - s * corner, spine)                                              // flat run
-                cubicTo(edge - s * kc, spine, edge, spine + kc, edge, spine + corner)       // rounded end
-                lineTo(edge, end - taper)                                                     // drop to the label
-            }
-            drawPath(branch, Color.White, style = stroke)
-            tip(edge, end - taper + 0.5f, end)
-        }
-    }
-}
-
-/** The tree under the tag: the three branches, then the three mode labels they end on. */
-@Composable
-private fun ModeTree(
-    width: Dp,
-    treeH: Dp,
-    rowH: Dp,
-    active: Int,
-    onPick: (Int) -> Unit,
-    textSize: TextUnit,
-    labelWidths: List<Dp>,
-    sepW: Dp,
-) {
-    val w0 = labelWidths.getOrElse(0) { width / 3f }
-    val w2 = labelWidths.getOrElse(2) { width / 3f }
-    Column(Modifier.width(width)) {
-        ModeBranches(
-            width = width,
-            height = treeH,
-            reachLeft = (width - w0) / 2f,
-            reachRight = (width - w2) / 2f,
-        )
-        ModeRow(width, rowH, active, onPick, textSize, labelWidths, sepW)
-    }
-}
-
 /** A small filled triangle pointing down, with softened corners. */
 private fun DrawScope.tagCaret(color: Color) {
     val w = size.width
@@ -1132,16 +1040,15 @@ private fun DrawScope.tagCaret(color: Color) {
 
 /**
  * The top block, always the same height so nothing below it moves, top to bottom:
- *  - the tag word ("Tag" until one is picked), with the tree hanging from it;
- *  - the tree: a trunk, three branches, and Pomodoro | Timer | Stopwatch where they end;
- *  - while the time card is open the tree gives way to the presets (15m · 30m · 1h · 2h);
- *  - tapping the tag grows it into a card that fills the whole block, and the tree fades out.
+ *  - the tag word ("Tag" until one is picked);
+ *  - Pomodoro | Timer | Stopwatch directly below it;
+ *  - while the time card is open the row gives way to the presets (15m · 30m · 1h · 2h);
+ *  - tapping the tag grows it into a card that fills the whole block, and the row fades out.
  */
 @Composable
 private fun TopBlock(
     width: Dp,
     tagH: Dp,
-    treeH: Dp,
     rowH: Dp,
     tag: String,
     tagOpen: Boolean,
@@ -1181,14 +1088,14 @@ private fun TopBlock(
     }
 
 
-    val areaH = tagH + treeH + rowH
+    val areaH = tagH + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
             visible = !tagOpen && !showPresets,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeTree(width, treeH, rowH, mode, onMode, modeSize, labelWidths, sepW) }
+        ) { ModeRow(width, rowH, mode, onMode, modeSize, labelWidths, sepW) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
@@ -1339,6 +1246,51 @@ private fun TagCard(
                 }
             }
         }
+    }
+}
+
+/** A drawn shield, filled with the same gold and silver. */
+@Composable
+private fun ShieldIcon(box: Dp) {
+    Canvas(Modifier.size(box)) {
+        val w = size.width
+        val h = size.height
+        val shield = Path().apply {
+            moveTo(w * 0.50f, h * 0.05f)
+            cubicTo(w * 0.66f, h * 0.20f, w * 0.82f, h * 0.22f, w * 0.90f, h * 0.22f)
+            lineTo(w * 0.90f, h * 0.50f)
+            cubicTo(w * 0.90f, h * 0.74f, w * 0.70f, h * 0.90f, w * 0.50f, h * 0.97f)
+            cubicTo(w * 0.30f, h * 0.90f, w * 0.10f, h * 0.74f, w * 0.10f, h * 0.50f)
+            lineTo(w * 0.10f, h * 0.22f)
+            cubicTo(w * 0.18f, h * 0.22f, w * 0.34f, h * 0.20f, w * 0.50f, h * 0.05f)
+            close()
+        }
+        drawPath(shield, Brush.horizontalGradient(*GoldSilverStops, startX = 0f, endX = w))
+    }
+}
+
+/** Small thin capsule between the timer picker and Focus: a shield and "Block apps". Not clickable yet. */
+@Composable
+private fun BlockAppsChip(height: Dp) {
+    Row(
+        Modifier
+            .height(height)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .padding(horizontal = height * 0.42f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ShieldIcon(height * 0.52f)
+        Spacer(Modifier.width(height * 0.26f))
+        Text(
+            text = "Block apps",
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = (height.value * 0.40f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 
