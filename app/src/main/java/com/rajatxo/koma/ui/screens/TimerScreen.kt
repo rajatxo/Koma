@@ -54,11 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
-import io.github.neoruaa.glasmio.glass.render.Backdrop
-import io.github.neoruaa.glasmio.glass.glassBackdropSource
-import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -104,8 +101,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import com.rajatxo.koma.ui.foundation.telegramNavMetrics
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.komaIsLandscape
-import com.rajatxo.koma.ui.components.GlassPanel
-import com.rajatxo.koma.ui.components.LiquidGlass
+import com.rajatxo.koma.ui.components.glassFace
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import kotlinx.coroutines.CoroutineStart
@@ -206,7 +202,7 @@ fun TimerScreen() {
     val prefs = remember { context.getSharedPreferences(TimerPrefs, Context.MODE_PRIVATE) }
     val settingsPrefs = remember { context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE) }
     val reduceMotion = remember { settingsPrefs.getBoolean(ReduceMotionKey, false) }
-    val liquidGlass = LiquidGlass.on
+    var liquidGlass by remember { mutableStateOf(settingsPrefs.getBoolean(LiquidGlassKey, false)) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }   // top-right three-dot card
     var tag by remember { mutableStateOf(prefs.getString(TagPref, null)?.takeIf { it in TimerTags } ?: TagPlaceholder) }
     var tagOpen by rememberSaveable { mutableStateOf(false) }    // tag card open / closed
@@ -423,8 +419,8 @@ fun TimerScreen() {
     val title = if (tag == TagPlaceholder || tag == "Others") "Focus Session" else "$tag Session"
     val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
-    val liquidBackdrop = if (Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
-    CompositionLocalProvider(LocalLiquidBackdrop provides liquidBackdrop) {
+    val backdropLayer = rememberGraphicsLayer()
+    var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = maxWidth
         val screenH = maxHeight
@@ -457,19 +453,20 @@ fun TimerScreen() {
         // should not look like the watch is still settling.
         val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
-        // Recorded only while Liquid glass is on: off pays nothing and draws nothing extra.
+        // The backdrop is recorded each frame so the three-dot card can show it back, blurred.
         Box(
             Modifier
                 .fillMaxSize()
-                .then(
-                    if (liquidBackdrop != null && liquidGlass) {
-                        Modifier
-                            .glassBackdropSource(liquidBackdrop)
-                            .trackBackdropPosition(liquidBackdrop)
+                .onGloballyPositioned { backdropOrigin = it.positionInRoot() }
+                .drawWithContent {
+                    // only pay for the extra layer while the test card actually needs it
+                    if (menuOpen && liquidGlass && Build.VERSION.SDK_INT >= 31) {
+                        backdropLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(backdropLayer)
                     } else {
-                        Modifier
-                    },
-                ),
+                        drawContent()
+                    }
+                },
         ) {
         TimerBackground(animated = !reduceMotion, visible = ready)
 
@@ -698,9 +695,13 @@ fun TimerScreen() {
             ) {
                 GlassTestCard(
                     width = screenW * 0.60f,
-                    backdrop = LocalLiquidBackdrop.current,
+                    backdrop = if (liquidGlass && Build.VERSION.SDK_INT >= 31) backdropLayer else null,
+                    backdropOrigin = backdropOrigin,
                     liquidEnabled = liquidGlass,
-                    onLiquidChange = { LiquidGlass.set(settingsPrefs, it) },
+                    onLiquidChange = {
+                        liquidGlass = it
+                        settingsPrefs.edit().putBoolean(LiquidGlassKey, it).apply()
+                    },
                 )
             }
         }
@@ -895,13 +896,9 @@ fun TimerScreen() {
         }
 
     }
-    }
 }
 
 // ───────────────────────── controls ─────────────────────────
-
-/** The Focus page backdrop, provided once and read by every GlassPanel on the screen. */
-private val LocalLiquidBackdrop = compositionLocalOf<Backdrop?> { null }
 
 private val ChipGrey = Color(0xFFAEAEAE)       // same grey as the Subscribe button
 private val ChipGreySelected = Color(0xFFE6E6E6)
@@ -1069,15 +1066,15 @@ private fun ModeRow(
 /** Top-right three-dot button that opens the glass test card. */
 @Composable
 private fun DotsButton(diameter: Dp, onClick: () -> Unit) {
-    GlassPanel(
-        corner = diameter / 2f,
-        backdrop = LocalLiquidBackdrop.current,
-        modifier = Modifier
+    Box(
+        Modifier
             .size(diameter)
+            .glassFace(diameter / 2f, diameter)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { onClick() },
+        contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(diameter * 0.44f)) {
             val r = size.minDimension * 0.13f
@@ -1089,85 +1086,95 @@ private fun DotsButton(diameter: Dp, onClick: () -> Unit) {
     }
 }
 
-/** Card under the three-dot: Glasmio glass when Liquid glass is on, plain card when off. */
+/**
+ * Small card under the three-dot. With Liquid glass on (Android 12+) the recorded Focus backdrop
+ * is shown back inside blurred, saturation-pushed and tinted; a highlight follows the finger
+ * across it so holding and dragging feels like a lens.
+ */
 @Composable
 private fun GlassTestCard(
     width: Dp,
-    backdrop: Backdrop?,
+    backdrop: GraphicsLayer?,
+    backdropOrigin: Offset,
     liquidEnabled: Boolean,
     onLiquidChange: (Boolean) -> Unit,
 ) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
     val corner = 26.dp
-    val liquid = backdrop != null && liquidEnabled && Build.VERSION.SDK_INT >= 31
-    GlassPanel(
-        corner = corner,
-        backdrop = backdrop,
-        modifier = Modifier.width(width),
-    ) {
-        if (liquid) LiquidTouchHighlight(Modifier.matchParentSize())
-        GlassCardContent(
-            width = width,
-            status = when {
-                liquid -> "Glasmio liquid glass"
-                liquidEnabled -> "Needs Android 12+"
-                else -> "Plain card"
-            },
-            checked = liquidEnabled,
-            onCheckedChange = onLiquidChange,
-        )
-    }
-}
-
-@Composable
-private fun GlassCardContent(
-    width: Dp,
-    status: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Column(
+    val shape = RoundedCornerShape(corner)
+    Box(
         Modifier
-            .fillMaxWidth()
-            .padding(horizontal = width * 0.075f, vertical = width * 0.06f),
+            .width(width)
+            .shadow(22.dp, shape, clip = false)
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .clip(shape),
     ) {
-        Text(
-            text = "Glass test",
-            color = KomaColors.Cream,
-            fontFamily = CalSansFamily,
-            fontSize = (width.value * 0.085f).sp,
-            fontWeight = FontWeight.SemiBold,
+        if (backdrop != null) {
+            Canvas(
+                Modifier
+                    .matchParentSize()
+                    .blur(32.dp, BlurredEdgeTreatment.Unbounded),
+            ) {
+                val off = backdropOrigin - origin
+                translate(left = off.x, top = off.y) { drawLayer(backdrop) }
+                // lift contrast/saturation the way iOS glass does
+                drawRect(Color.White.copy(alpha = 0.14f), blendMode = BlendMode.Overlay)
+            }
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .glassFace(corner, width * 0.4f, bodyDark = if (backdrop != null) 0.16f else 0.42f),
         )
-        Spacer(Modifier.height(width * 0.02f))
-        Text(
-            text = status,
-            color = KomaColors.Muted,
-            fontFamily = CalSansFamily,
-            fontSize = (width.value * 0.06f).sp,
-        )
-        Spacer(Modifier.height(width * 0.04f))
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        LiquidTouchHighlight(Modifier.matchParentSize())
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = width * 0.075f, vertical = width * 0.06f),
         ) {
             Text(
-                text = "Liquid glass",
+                text = "Glass test",
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.07f).sp,
-                modifier = Modifier.weight(1f),
+                fontSize = (width.value * 0.085f).sp,
+                fontWeight = FontWeight.SemiBold,
             )
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = KomaColors.Ink,
-                    checkedTrackColor = KomaColors.Sage,
-                    checkedBorderColor = KomaColors.Sage,
-                    uncheckedThumbColor = KomaColors.Muted,
-                    uncheckedTrackColor = KomaColors.CardRaised,
-                    uncheckedBorderColor = KomaColors.Line,
-                ),
+            Spacer(Modifier.height(width * 0.02f))
+            Text(
+                text = when {
+                    backdrop != null -> "Backdrop blurred live"
+                    liquidEnabled -> "Needs Android 12+"
+                    else -> "Plain smoked glass"
+                },
+                color = KomaColors.Muted,
+                fontFamily = CalSansFamily,
+                fontSize = (width.value * 0.06f).sp,
             )
+            Spacer(Modifier.height(width * 0.04f))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Liquid glass",
+                    color = KomaColors.Cream,
+                    fontFamily = CalSansFamily,
+                    fontSize = (width.value * 0.07f).sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = liquidEnabled,
+                    onCheckedChange = onLiquidChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = KomaColors.Ink,
+                        checkedTrackColor = KomaColors.Sage,
+                        checkedBorderColor = KomaColors.Sage,
+                        uncheckedThumbColor = KomaColors.Muted,
+                        uncheckedTrackColor = KomaColors.CardRaised,
+                        uncheckedBorderColor = KomaColors.Line,
+                    ),
+                )
+            }
         }
     }
 }
@@ -1379,12 +1386,11 @@ private fun TagCard(
             ) { onToggle() },
     ) {
         // the black face is not there for the plain word: it appears as the word opens into the card
-        GlassPanel(
-            corner = labelH / 2f,
-            backdrop = LocalLiquidBackdrop.current,
-            modifier = Modifier
+        Box(
+            Modifier
                 .matchParentSize()
-                .graphicsLayer { alpha = o },
+                .graphicsLayer { alpha = o }
+                .glassFace(labelH / 2f, labelH),
         )
 
         // closed: the word and its caret
@@ -1518,13 +1524,12 @@ private fun TimerCapsule(
         )
 
         // the capsule, growing into the card
-        GlassPanel(
-            corner = pillH / 2f,
-            backdrop = LocalLiquidBackdrop.current,
-            modifier = Modifier
+        Box(
+            Modifier
                 .align(Alignment.BottomCenter)
                 .width(w)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .glassFace(pillH / 2f, pillH),
         ) {
             // closed: the time, as before
             if (open < 0.4f) {
@@ -1715,11 +1720,11 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
     var pressed by remember { mutableStateOf(false) }
     val fill by animateFloatAsState(if (pressed) 1f else 0f, tween(120), label = "fill")
 
-    GlassPanel(
-        corner = diameter / 2f,
-        backdrop = LocalLiquidBackdrop.current,
-        modifier = modifier
+    Box(
+        modifier
             .size(diameter)
+            .glassFace(diameter / 2f, diameter)
+            .background(Color.White.copy(alpha = 0.12f * fill))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -1743,8 +1748,8 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
                     },
                 )
             },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.12f * fill)))
         SvgIcon(
             data = if (plus) PlusIcon else MinusIcon,
             viewBox = 12f,

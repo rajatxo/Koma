@@ -19,7 +19,6 @@ import com.rajatxo.koma.ui.screens.SplashScreen
 fun KomaRoot() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE) }
-    remember { com.rajatxo.koma.ui.components.LiquidGlass.load(prefs) }
 
     // Once the flow is done, every launch starts at Home.
     var onboardingComplete by remember {
