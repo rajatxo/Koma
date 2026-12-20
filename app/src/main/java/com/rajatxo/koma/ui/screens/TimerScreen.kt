@@ -811,9 +811,6 @@ private val PremiumBottom = Color(0xFF1A1A1A)
 private const val PremiumGlowAlpha = 0.15f
 private const val PremiumRimTop = 0.12f
 private const val PremiumRimBottom = 0.28f
-private val ChipGrey = Color(0xFFAEAEAE)       // same grey as the Subscribe button
-private val ChipGreySelected = Color(0xFFE6E6E6)
-private val ChipInk = Color(0xFF1D1D1D)        // near-black text on the chips
 
 private const val TimerPrefs = "koma_timer"
 private const val TagPref = "tag"
@@ -877,8 +874,6 @@ private fun Modifier.premiumFace(corner: Dp, glowHeight: Dp): Modifier =
 private const val PlusIcon =
     "M6 2a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 6 2"
 private const val MinusIcon = "M2 6a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 0 1 2 6"
-private const val TagIcon =
-    "M2 1a1 1 0 0 0-1 1v4.586a1 1 0 0 0 .293.707l7 7a1 1 0 0 0 1.414 0l4.586-4.586a1 1 0 0 0 0-1.414l-7-7A1 1 0 0 0 6.586 1zm4 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"
 
 /** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
 @Composable
@@ -902,60 +897,81 @@ private fun stopLabel(minutes: Int): String = when {
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
 
-/** One grey capsule with dark text. Used for the presets, Timer / Pomodoro and the tags. */
+/** Plain text choices separated by the same thin vertical rule as the onboarding speed row. */
 @Composable
-private fun GreyChip(label: String, selected: Boolean, height: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .height(height)
-            .clip(CircleShape)
-            .background(if (selected) ChipGreySelected else ChipGrey)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onClick() },
-        contentAlignment = Alignment.Center,
+private fun TextChoices(
+    labels: List<String>,
+    active: Int,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    onPick: (Int) -> Unit,
+) {
+    val pad = height * 0.30f
+    Row(
+        modifier.height(height),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            color = ChipInk,
-            fontFamily = CalSansFamily,
-            fontSize = (height.value * 0.42f).sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
+        labels.forEachIndexed { i, label ->
+            if (i > 0) {
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(height * 0.55f)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onPick(i) }
+                    .padding(horizontal = pad),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (i == active) KomaColors.Cream else KomaColors.Muted,
+                    fontFamily = CalSansFamily,
+                    fontSize = (height.value * 0.42f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
-/** 15m · 30m · 1h · 2h — shown under the tag while the time card is open. */
+/** 15m | 30m | 1h | 2h — shown under the tag while the time card is open. */
 @Composable
 private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
-    Row(
-        Modifier.width(width).height(height),
-        horizontalArrangement = Arrangement.spacedBy(width * 0.033f),
-    ) {
-        for (m in listOf(15, 30, 60, 120)) {
-            GreyChip(stopLabel(m), active == m, height, Modifier.weight(1f)) { onPick(m) }
-        }
-    }
+    val presets = listOf(15, 30, 60, 120)
+    TextChoices(
+        labels = presets.map { stopLabel(it) },
+        active = presets.indexOf(active),
+        height = height,
+        modifier = Modifier.width(width),
+        onPick = { onPick(presets[it]) },
+    )
 }
 
-/** Timer · Pomodoro — the default row under the tag. */
+/** Timer | Pomodoro — the default row under the tag. */
 @Composable
 private fun ModeRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit) {
-    Row(
-        Modifier.width(width).height(height),
-        horizontalArrangement = Arrangement.spacedBy(width * 0.033f),
-    ) {
-        listOf("Timer", "Pomodoro").forEachIndexed { i, label ->
-            GreyChip(label, active == i, height, Modifier.weight(1f)) { onPick(i) }
-        }
-    }
+    TextChoices(
+        labels = listOf("Timer", "Pomodoro"),
+        active = active,
+        height = height,
+        modifier = Modifier.width(width),
+        onPick = onPick,
+    )
 }
 
 /**
  * The top block, always the same height so nothing below it moves.
- *  - the tag capsule sits at the top, with the second row under it;
+ *  - the tag selector sits at the top, with the second row under it;
  *  - the second row is Timer / Pomodoro, or the presets while the time card is open;
  *  - tapping the tag grows it into a card that fills the whole block, and the second row fades out.
  */
@@ -1005,8 +1021,8 @@ private fun TopBlock(
 }
 
 /**
- * [tag icon] Study. Tap it: the capsule grows downward into a card that says "Select tags", with
- * Study · Work · Others under it. Picking one closes the card back to the small capsule.
+ * Study ▾. Tap it: the plain label opens downward into "Select tags" with
+ * Study | Work | Others. Picking one closes it back to the small label.
  */
 @Composable
 private fun TagCard(
@@ -1020,46 +1036,26 @@ private fun TagCard(
     chipH: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
     val labelSize = (capsuleH.value * 0.40f).sp
-    val labelPx = remember(tag, labelSize) {
-        measurer.measure(
-            tag,
-            TextStyle(fontFamily = CalSansFamily, fontWeight = FontWeight.SemiBold, fontSize = labelSize),
-        ).size.width
-    }
-    val icon = capsuleH * 0.52f
-    val padH = capsuleH * 0.42f
-    val iconGap = capsuleH * 0.22f
-    // the closed capsule is as wide as its content, and glides when the tag changes
-    val closedW by animateDpAsState(
-        padH * 2 + icon + iconGap + with(density) { labelPx.toDp() } + 2.dp,
-        tween(200),
-        label = "tagWidth",
-    )
-
     val transition = updateTransition(open, label = "tag")
     val grow by transition.animateFloat(
         transitionSpec = { spring(dampingRatio = 0.86f, stiffness = 360f) },
         label = "tagOpen",
     ) { if (it) 1f else 0f }
     val o = grow.coerceIn(0f, 1f)
-    val w = closedW + (width - closedW) * grow.coerceAtLeast(0f)
     val h = capsuleH + (openH - capsuleH) * grow.coerceAtLeast(0f)
 
     Box(
         modifier
-            .width(w)
+            .width(width)
             .height(h)
-            .premiumFace(capsuleH / 2f, capsuleH)
             .clickable(
                 enabled = !open,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { onToggle() },
     ) {
-        // closed: the icon and the chosen tag
+        // closed: the chosen tag and a small down arrow, plain text with no capsule behind it
         if (o < 0.5f) {
             Row(
                 Modifier
@@ -1069,8 +1065,6 @@ private fun TagCard(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SvgIcon(TagIcon, 16f, icon)
-                Spacer(Modifier.width(iconGap))
                 Text(
                     text = tag,
                     color = KomaColors.Cream,
@@ -1079,24 +1073,37 @@ private fun TagCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
+                Spacer(Modifier.width(capsuleH * 0.18f))
+                Canvas(Modifier.size(capsuleH * 0.18f)) {
+                    val path = Path().apply {
+                        moveTo(size.width * 0.10f, size.height * 0.28f)
+                        lineTo(size.width * 0.90f, size.height * 0.28f)
+                        lineTo(size.width * 0.50f, size.height * 0.74f)
+                        close()
+                    }
+                    drawPath(path, KomaColors.Cream)
+                }
             }
         }
 
-        // open: the title and the three options, where the Timer / Pomodoro row was
+        // open: the title and the three plain-text tag choices
         if (grow > 0.02f) {
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .requiredSize(width, openH)
                     .graphicsLayer { alpha = ((o - 0.4f) / 0.6f).coerceIn(0f, 1f) }
-                    .padding(horizontal = capsuleH * 0.5f)
-                    .padding(bottom = openH * 0.09f),
+                    .padding(horizontal = capsuleH * 0.35f)
+                    .padding(bottom = openH * 0.06f),
             ) {
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onToggle() },
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onToggle() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1108,14 +1115,13 @@ private fun TagCard(
                         maxLines = 1,
                     )
                 }
-                Row(
-                    Modifier.fillMaxWidth().height(chipH),
-                    horizontalArrangement = Arrangement.spacedBy(width * 0.033f),
-                ) {
-                    for (t in TimerTags) {
-                        GreyChip(t, t == tag, chipH, Modifier.weight(1f)) { onPick(t) }
-                    }
-                }
+                TextChoices(
+                    labels = TimerTags,
+                    active = TimerTags.indexOf(tag),
+                    height = chipH,
+                    modifier = Modifier.fillMaxWidth(),
+                    onPick = { onPick(TimerTags[it]) },
+                )
             }
         }
     }
