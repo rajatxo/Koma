@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 private const val GlassBodyDark = 0.42f       // smoke over the art behind the panel
 private const val GlassWashTop = 0.12f        // milky light at the top
