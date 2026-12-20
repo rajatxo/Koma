@@ -2,7 +2,6 @@ package com.rajatxo.koma.ui.screens
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.TextUnit
@@ -134,16 +133,16 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Job
 
-private const val CenterY = 0.30f      // watch centre, fraction of screen height
+private const val CenterY = 0.32f      // watch centre, fraction of screen height
 internal const val WidthF = 0.72f      // case diameter, fraction of screen width
 private const val Dial = 0.835f        // dial radius, fraction of case radius
 private const val ColorRadius = 0.73f  // colour ends where the minute hand tip reaches
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
 
 // The controls stack, as fractions of the screen height (top to bottom).
-private const val TagHeightF = 0.052f      // the "Tag" word
+private const val TagHeightF = 0.048f      // the "Tag" word
 private const val TreeHeightF = 0.054f     // the trunk and the three branches
-private const val ModeHeightF = 0.042f     // Timer | Pomodoro | Stopwatch, and the presets in their place
+private const val ModeHeightF = 0.039f     // Pomodoro | Timer | Stopwatch, and the presets in their place
 private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
 
 private val Green = Color(0xFFE3EF26)
@@ -947,8 +946,9 @@ private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit)
     }
 }
 
-/** Timer · Pomodoro · Stopwatch, left to right: the order the three branches reach them. */
-private val ModeLabels = listOf("Timer", "Pomodoro", "Stopwatch")
+/** Pomodoro · Timer · Stopwatch, left to right: 8 | 5 | 9 letters balances the three branches. */
+private val ModeLabels = listOf("Pomodoro", "Timer", "Stopwatch")
+private val ModeValues = listOf(1, 0, 2)                  // mode: 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
 private val ModeSep = 1.dp                                // the bar between two labels
 private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not selected
 private val ModeBar = Color.White.copy(alpha = 0.30f)
@@ -982,26 +982,30 @@ private fun ModeRow(
                 Box(Modifier.width(sepW).height(height * 0.46f).clip(CircleShape).background(ModeBar))
                 Spacer(Modifier.width(gap))
             }
-            val color by animateColorAsState(
-                if (i == active) KomaColors.Cream else ModeIdle, tween(160), label = "mode$i",
-            )
+            val value = ModeValues.getOrElse(i) { i }
+            val selected = value == active
             Box(
                 Modifier
                     .width(labelWidths.getOrElse(i) { width / 3f })
                     .fillMaxHeight()
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        onPick(i)
+                        onPick(value)
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    color = color,
+                    color = if (selected) Color.Unspecified else ModeIdle,
                     fontFamily = CalSansFamily,
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
+                    style = if (selected) {
+                        TextStyle(brush = Brush.linearGradient(listOf(FocusGold, Color(0xFFFFF8E7))))
+                    } else {
+                        TextStyle()
+                    },
                 )
             }
         }
@@ -1096,7 +1100,7 @@ private fun DrawScope.tagCaret(color: Color) {
 /**
  * The top block, always the same height so nothing below it moves, top to bottom:
  *  - the tag word ("Tag" until one is picked), with the tree hanging from it;
- *  - the tree: a trunk, three branches, and Timer | Pomodoro | Stopwatch where they end;
+ *  - the tree: a trunk, three branches, and Pomodoro | Timer | Stopwatch where they end;
  *  - while the time card is open the tree gives way to the presets (15m · 30m · 1h · 2h);
  *  - tapping the tag grows it into a card that fills the whole block, and the tree fades out.
  */
@@ -1120,25 +1124,25 @@ private fun TopBlock(
     val measurer = rememberTextMeasurer()
     val gap = width * 0.018f
     val sepW = 1.dp
-    val desiredSp = tagH.value * 0.58f
-    val baseStyle = TextStyle(
+    val tagStyle = TextStyle(
         fontFamily = CalSansFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = desiredSp.sp,
+        fontSize = (tagH.value * 0.62f).sp,
     )
-    // One shared size for the tag and the three mode labels: the tag's larger look,
-    // shrunk only as much as needed so Timer | Pomodoro | Stopwatch still fit the screen.
-    val textSize = remember(width, desiredSp, density) {
-        val widths = ModeLabels.sumOf { measurer.measure(it, baseStyle).size.width }.toFloat()
+    // The three mode labels are smaller than the tag so the branches stay balanced and the row fits.
+    val desiredModeSp = tagStyle.fontSize.value * 0.78f
+    val modeBase = tagStyle.copy(fontSize = desiredModeSp.sp)
+    val modeSize = remember(width, desiredModeSp, density) {
+        val widths = ModeLabels.sumOf { measurer.measure(it, modeBase).size.width }.toFloat()
         val avail = with(density) {
             (width - gap * 4f - sepW * 2f - 0.5.dp).coerceAtLeast(1.dp).toPx()
         }
         val scale = if (widths > 0f && widths > avail) (avail / widths).coerceAtLeast(0.1f) else 1f
-        (desiredSp * scale).sp
+        (desiredModeSp * scale).sp
     }
     val labelWidths = ModeLabels.map { label ->
         with(density) {
-            measurer.measure(label, baseStyle.copy(fontSize = textSize)).size.width.toDp()
+            measurer.measure(label, modeBase.copy(fontSize = modeSize)).size.width.toDp()
         }
     }
     val between = gap * 2 + sepW
@@ -1159,7 +1163,7 @@ private fun TopBlock(
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeTree(width, treeH, rowH, mode, onMode, textSize, labelWidths, gap, sepW, centers) }
+        ) { ModeTree(width, treeH, rowH, mode, onMode, modeSize, labelWidths, gap, sepW, centers) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
@@ -1177,7 +1181,7 @@ private fun TopBlock(
             labelH = tagH,
             openH = areaH,
             chipH = rowH * 0.9f,
-            textSize = textSize,
+            textSize = tagStyle.fontSize,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
