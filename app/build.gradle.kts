@@ -29,8 +29,8 @@ android {
         applicationId = "com.rajatxo.koma"
         minSdk = 29   // Android 10+. Glasmio declares 31; guarded at runtime, see AndroidManifest.
         targetSdk = 36
-        versionCode = 410
-        versionName = "0.1.310"
+        versionCode = 411
+        versionName = "0.1.311"
     }
 
     signingConfigs {
