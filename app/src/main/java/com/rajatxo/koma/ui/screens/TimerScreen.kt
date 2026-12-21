@@ -118,11 +118,6 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur as backdropBlur
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import kotlin.math.*
@@ -147,7 +142,7 @@ private const val Speed = 1f           // testing: 60f makes one minute pass eac
 
 // The controls stack, as fractions of the screen height (top to bottom).
 private const val TagHeightF = 0.056f      // the "Tag" word
-private const val ModeHeightF = 0.060f     // Pomodoro · Timer · Stopwatch capsule, and the presets in their place
+private const val ModeHeightF = 0.039f     // Pomodoro | Timer | Stopwatch, and the presets in their place
 private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
 
 private val Green = Color(0xFFE3EF26)
@@ -326,7 +321,6 @@ fun TimerScreen() {
         label = "fullScreen",
     )
     val showControls by remember { derivedStateOf { progress.value < 0.999f } }
-    val glassBackdrop = rememberLayerBackdrop(graphicsLayer = rememberGraphicsLayer()) { drawContent() }
     // stays composed while the page fades back out, so the exit is the reverse of the entry
     val fullUi by remember { derivedStateOf { full || progress.value > 0.001f } }
     // the cross, name, music icon, quote and capsule: fade in with the page, out fast on the cross
@@ -426,6 +420,7 @@ fun TimerScreen() {
         // The watch, fog and chains appear as one picture. If any part is still loading,
         // hold the fog back rather than showing fog first and the clock arriving later.
         val ready = chains != null && watch != null
+        TimerBackground(animated = !reduceMotion, visible = ready)
         var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
         LaunchedEffect(chains, needsGold) {
             val scene = chains
@@ -442,94 +437,85 @@ fun TimerScreen() {
         // should not look like the watch is still settling.
         val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
-        val captureBackground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && showControls
-        Box(
-            Modifier.fillMaxSize().then(
-                if (captureBackground) Modifier.layerBackdrop(glassBackdrop) else Modifier,
-            ),
-        ) {
-            TimerBackground(animated = !reduceMotion, visible = ready)
-            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
-                if (sceneIn.value <= 0.001f) return@Canvas
-                val watchBitmap = watch ?: return@Canvas
-                val t = chainTime.floatValue
-                val m = progress.value
-                val gold = goldAmount(session.value)
-                chainsBehind(shownChains, t, c, r, m, gold)
-                fullMotion(c, m) { watchMotion(t, c) {
-                    goldReveal(
-                        watchBitmap, watchGold, gold,
-                        dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
-                        dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
+            if (sceneIn.value <= 0.001f) return@Canvas
+            val watchBitmap = watch ?: return@Canvas
+            val t = chainTime.floatValue
+            val m = progress.value
+            val gold = goldAmount(session.value)
+            chainsBehind(shownChains, t, c, r, m, gold)
+            fullMotion(c, m) { watchMotion(t, c) {
+                goldReveal(
+                    watchBitmap, watchGold, gold,
+                    dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
+                    dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
+                )
+                val d = r * Dial
+
+                // Colour arcs are parked for now — plain ticks.
+                dial(c, d)
+                ticks(c, d) { null }
+                numbers(c, d)
+
+                hand(c, d, hourAngle, 0.52f, HourShape)
+                hand(c, d, -shown / 10f, 0.73f, MinuteShape)
+                rotate(if (running) -shown * 6f else 0f, c) {
+                    val base = c + Offset(0f, d * 0.18f)
+                    val tip = c - Offset(0f, d * 0.72f)
+                    drawLine(
+                        brush = Brush.linearGradient(listOf(Color(0xFF141618), FocusGold), start = base, end = tip),
+                        start = base, end = tip, strokeWidth = d * 0.008f, cap = StrokeCap.Round,
                     )
-                    val d = r * Dial
-
-                    // Colour arcs are parked for now — plain ticks.
-                    dial(c, d)
-                    ticks(c, d) { null }
-                    numbers(c, d)
-
-                    hand(c, d, hourAngle, 0.52f, HourShape)
-                    hand(c, d, -shown / 10f, 0.73f, MinuteShape)
-                    rotate(if (running) -shown * 6f else 0f, c) {
-                        val base = c + Offset(0f, d * 0.18f)
-                        val tip = c - Offset(0f, d * 0.72f)
-                        drawLine(
-                            brush = Brush.linearGradient(listOf(Color(0xFF141618), FocusGold), start = base, end = tip),
-                            start = base, end = tip, strokeWidth = d * 0.008f, cap = StrokeCap.Round,
-                        )
-                    }
-                    drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
-                    drawCircle(Ink, d * 0.018f, c)
-                    glass(c, r * Dial)
-                    // polished edge of the case catching the light
-                    crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
-                    crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
-                    crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
-                } }
-                chainsFront(shownChains, t, c, r, m, gold)
-                goldDust(t, session.value, r, m)
-                // after 95% the metal is pure gold and a few places catch the light
-                goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
-            }
-
-            // Fixed black fade at the bottom: by the red-line height (55% down) the
-            // chain is still 15% visible, and it is solid black from 65%.
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(screenH * 0.55f)
-                    .graphicsLayer { alpha = 1f - progress.value }
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,      // 45% down
-                            0.09f to Color(0x33000000),  // 50% down
-                            0.18f to Color(0xD9000000),  // 55% down — 15% chain left
-                            0.36f to Color.Black,        // 65% down
-                            1f to Color.Black,
-                        ),
-                    ),
-            )
-
-            // full screen: black fading up from the bottom, behind the break capsule
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(screenH * 0.30f)
-                    .graphicsLayer { alpha = progress.value }
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.40f to Color(0x66000000),
-                            0.75f to Color(0xE6000000),
-                            1f to Color.Black,
-                        ),
-                    ),
-            )
-
+                }
+                drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
+                drawCircle(Ink, d * 0.018f, c)
+                glass(c, r * Dial)
+                // polished edge of the case catching the light
+                crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
+                crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
+                crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
+            } }
+            chainsFront(shownChains, t, c, r, m, gold)
+            goldDust(t, session.value, r, m)
+            // after 95% the metal is pure gold and a few places catch the light
+            goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
         }
+
+        // Fixed black fade at the bottom: by the red-line height (55% down) the
+        // chain is still 15% visible, and it is solid black from 65%.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(maxHeight * 0.55f)
+                .graphicsLayer { alpha = 1f - progress.value }
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,      // 45% down
+                        0.09f to Color(0x33000000),  // 50% down
+                        0.18f to Color(0xD9000000),  // 55% down — 15% chain left
+                        0.36f to Color.Black,        // 65% down
+                        1f to Color.Black,
+                    ),
+                ),
+        )
+
+        // full screen: black fading up from the bottom, behind the break capsule
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(maxHeight * 0.30f)
+                .graphicsLayer { alpha = progress.value }
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.40f to Color(0x66000000),
+                        0.75f to Color(0xE6000000),
+                        1f to Color.Black,
+                    ),
+                ),
+        )
 
         // Tag, Timer / Pomodoro (or the presets), the timer and Start — top to bottom, placed from the design.
         // Every size is a fraction of the screen, so it sits in the same spot on any phone.
@@ -539,7 +525,7 @@ fun TimerScreen() {
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
         val tagH = maxHeight * TagHeightF          // the tag word
         val modeH = maxHeight * ModeHeightF        // and the three mode labels right under it
-        val gapCapsule = maxHeight * 0.023f
+        val gapCapsule = maxHeight * 0.0149f
         val pillH = maxHeight * PillHeightF
         val openH = maxHeight * 0.138f
         val gapStart = maxHeight * 0.024f
@@ -568,8 +554,6 @@ fun TimerScreen() {
                     width = contentW,
                     tagH = tagH,
                     rowH = modeH,
-                    gap = gapCapsule,
-                    backdrop = glassBackdrop,
                     tag = tag,
                     tagOpen = tagOpen,
                     onTagToggle = {
@@ -901,42 +885,14 @@ private const val MinusIcon = "M2 6a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 
 private const val TagIcon =
     "M2 1a1 1 0 0 0-1 1v4.586a1 1 0 0 0 .293.707l7 7a1 1 0 0 0 1.414 0l4.586-4.586a1 1 0 0 0 0-1.414l-7-7A1 1 0 0 0 6.586 1zm4 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"
 
-// Mode icons (24 x 24 grid): a tomato/apple, a clock and a stopwatch.
-private const val PomodoroIcon =
-    "M12 7.6 C10.7 6.2 8.4 5.7 6.4 6.7 C3.8 8.1 2.7 11.4 3.5 14.5 " +
-        "C4.4 17.8 7.1 20.4 9.7 20.4 C10.5 20.4 11.3 20.0 12 19.6 " +
-        "C12.7 20.0 13.5 20.4 14.3 20.4 C16.9 20.4 19.6 17.8 20.5 14.5 " +
-        "C21.3 11.4 20.2 8.1 17.6 6.7 C15.6 5.7 13.3 6.2 12 7.6 Z " +
-        "M12 6.3 C12.4 4.3 13.7 3.1 15.8 2.8 C15.7 4.8 14.5 6.1 12.5 6.5 Z"
-private const val ClockIcon =
-    "M12 3.2 A8.8 8.8 0 1 1 12 20.8 A8.8 8.8 0 1 1 12 3.2 Z " +
-        "M12 7.3 V12.3 L15.7 14.5"
-private const val StopwatchIcon =
-    "M12 6.2 A7.2 7.2 0 1 1 12 20.6 A7.2 7.2 0 1 1 12 6.2 Z " +
-        "M10 3 H14 M12 10 V13.4 L14.7 15.2 M18.4 6.3 L19.9 4.8"
-
 /** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
 @Composable
-private fun SvgIcon(
-    data: String,
-    viewBox: Float,
-    box: Dp,
-    color: Color = Color.White,
-    modifier: Modifier = Modifier,
-    strokeWidth: Float = 0f,
-) {
+private fun SvgIcon(data: String, viewBox: Float, box: Dp, color: Color = Color.White, modifier: Modifier = Modifier) {
     val path = remember(data) { PathParser().parsePathString(data).toPath() }
     Canvas(modifier.size(box)) {
         val k = size.minDimension / viewBox
         withTransform({ scale(scaleX = k, scaleY = k, pivot = Offset.Zero) }) {
-            if (strokeWidth > 0f) {
-                drawPath(
-                    path, color,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            } else {
-                drawPath(path, color)
-            }
+            drawPath(path, color)
         }
     }
 }
@@ -989,15 +945,15 @@ private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit)
     }
 }
 
-/** Pomodoro · Timer · Stopwatch in one black capsule, each with its own icon. */
+/** Pomodoro · Timer · Stopwatch, left to right: 8 | 5 | 9 letters balances the three branches. */
 private val ModeLabels = listOf("Pomodoro", "Timer", "Stopwatch")
 private val ModeValues = listOf(1, 0, 2)                  // mode: 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
-private val ModeIcons = listOf(PomodoroIcon, ClockIcon, StopwatchIcon)
-private val ModeIdle = Color(0xFFB4B7BD)                  // icon and label of a mode that is not selected
+private val ModeIdle = Color(0xFF8E8E8E)                  // a label that is not selected
+private val ModeBar = Color.White.copy(alpha = 0.30f)
 
 /**
- * The three modes in one capsule, dark like the other capsules. The selected mode sits on a
- * light pill with dark ink; the others are plain grey. Every slot is equal width.
+ * Pomodoro · Timer · Stopwatch, spread edge to edge with Timer held at the centre and a thin
+ * separator in each gap. Every label gets its measured width so the branches end over its centre.
  */
 @Composable
 private fun ModeRow(
@@ -1005,88 +961,61 @@ private fun ModeRow(
     height: Dp,
     active: Int,
     onPick: (Int) -> Unit,
-    backdrop: LayerBackdrop?,
+    textSize: TextUnit,
+    labelWidths: List<Dp>,
+    sepW: Dp,
 ) {
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    val inset = height * 0.105f              // just a little slimmer than the outer capsule
-    val icon = height * 0.36f
-    val gap = height * 0.065f
-    val slotW = (width - inset * 2f) / 3f
-    val desiredSp = height.value * 0.285f
-    val textSize = remember(width, height, density) {
-        val style = TextStyle(
-            fontFamily = CalSansFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = desiredSp.sp,
-        )
-        val widest = ModeLabels.maxOf { measurer.measure(it, style).size.width.toFloat() }
-        val avail = with(density) { (slotW * 0.92f).toPx() }
-        val need = with(density) { (icon + gap).toPx() } + widest
-        (desiredSp * if (need > avail) (avail / need).coerceAtLeast(0.6f) else 1f).sp
-    }
-    val pillH = height - inset * 2f
+    val w0 = labelWidths.getOrElse(0) { width / 3f }
+    val w1 = labelWidths.getOrElse(1) { width / 3f }
+    val w2 = labelWidths.getOrElse(2) { width / 3f }
+    val x0 = 0.dp
+    val x1 = (width - w1) / 2f
+    val x2 = width - w2
+    val xs = listOf(x0, x1, x2)
+    val sep1X = (x0 + w0 + x1) / 2f - sepW / 2f
+    val sep2X = (x1 + w1 + x2) / 2f - sepW / 2f
+    val sepXs = listOf(sep1X, sep2X)
 
-    val shape = RoundedCornerShape(height / 2f)
-    // Frosted dark glass over the page, with no rim or highlight. Older phones keep the black face.
-    val face = if (backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val blurPx = with(density) { (height * 0.45f).toPx() }
-        Modifier
-            .clip(shape)
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { shape },
-                effects = { backdropBlur(blurPx) },
-                highlight = null,
-                shadow = null,
-                onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.32f)) },
+    Box(Modifier.width(width).height(height)) {
+        sepXs.forEach { sx ->
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = sx)
+                    .width(sepW)
+                    .height(height * 0.46f)
+                    .clip(CircleShape)
+                    .background(ModeBar),
             )
-    } else {
-        Modifier.premiumFace(height / 2f, height)
-    }
-
-    Box(
-        Modifier
-            .width(width)
-            .height(height)
-            .then(face),
-    ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = inset, vertical = inset),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ModeLabels.forEachIndexed { i, label ->
-                val value = ModeValues.getOrElse(i) { i }
-                val selected = value == active
-                val ink = if (selected) ChipInk else ModeIdle
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(pillH)
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White else Color.Transparent)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onPick(value) },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SvgIcon(
-                        ModeIcons.getOrElse(i) { ClockIcon }, 24f, icon, ink,
-                        strokeWidth = if (i == 0) 0f else 1.8f,
-                    )
-                    Spacer(Modifier.width(gap))
-                    Text(
-                        text = label,
-                        color = ink,
-                        fontFamily = CalSansFamily,
-                        fontSize = textSize,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+        }
+        ModeLabels.forEachIndexed { i, label ->
+            val value = ModeValues.getOrElse(i) { i }
+            val selected = value == active
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = xs[i])
+                    .width(labelWidths.getOrElse(i) { width / 3f })
+                    .height(height)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        onPick(value)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) Color.Unspecified else ModeIdle,
+                    fontFamily = CalSansFamily,
+                    fontSize = textSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = if (selected) {
+                        TextStyle(brush = Brush.linearGradient(listOf(FocusGold, Color(0xFFFFF8E7))))
+                    } else {
+                        TextStyle()
+                    },
+                )
             }
         }
     }
@@ -1109,17 +1038,15 @@ private fun DrawScope.tagCaret(color: Color) {
 /**
  * The top block, always the same height so nothing below it moves, top to bottom:
  *  - the tag word ("Tag" until one is picked);
- *  - the Pomodoro · Timer · Stopwatch capsule right under it;
- *  - while the time card is open the capsule gives way to the presets (15m · 30m · 1h · 2h);
- *  - tapping the tag grows it into a card that fills the whole block, and the capsule fades out.
+ *  - Pomodoro | Timer | Stopwatch directly below it;
+ *  - while the time card is open the row gives way to the presets (15m · 30m · 1h · 2h);
+ *  - tapping the tag grows it into a card that fills the whole block, and the row fades out.
  */
 @Composable
 private fun TopBlock(
     width: Dp,
     tagH: Dp,
     rowH: Dp,
-    gap: Dp,
-    backdrop: LayerBackdrop?,
     tag: String,
     tagOpen: Boolean,
     onTagToggle: () -> Unit,
@@ -1130,28 +1057,43 @@ private fun TopBlock(
     activeMinutes: Int,
     onPreset: (Int) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val sepW = 1.dp
+    val minGap = width * 0.03f
     val tagStyle = TextStyle(
         fontFamily = CalSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = (tagH.value * 0.53f).sp,
     )
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    val textH = remember(tagStyle, density) {
-        with(density) { measurer.measure("Tag", tagStyle).size.height.toDp() }
+    // The three mode labels are smaller than the tag so the branches stay balanced and the row fits.
+    val desiredModeSp = tagStyle.fontSize.value * 0.78f
+    val modeBase = tagStyle.copy(fontSize = desiredModeSp.sp)
+    val modeSize = remember(width, desiredModeSp, density) {
+        val widths = ModeLabels.map { measurer.measure(it, modeBase).size.width.toFloat() }
+        val need = widths.getOrElse(1) { 0f } + 2f * maxOf(widths.getOrElse(0) { 0f }, widths.getOrElse(2) { 0f })
+        val avail = with(density) {
+            (width - minGap * 2f - 1.dp).coerceAtLeast(1.dp).toPx()
+        }
+        val scale = if (need > 0f && need > avail) (avail / need).coerceAtLeast(0.1f) else 1f
+        (desiredModeSp * scale).sp
     }
-    // The tag row has empty space above and below its glyphs; take it out of the layout gap so
-    // the visible gap to the capsule matches the capsule-to-timer gap.
-    val glyphPad = ((tagH - textH) / 2f).coerceAtLeast(0.dp)
-    val layoutGap = (gap - glyphPad).coerceAtLeast(0.dp)
-    val areaH = tagH + layoutGap + rowH
+    val labelWidths = ModeLabels.map { label ->
+        with(density) {
+            measurer.measure(label, modeBase.copy(fontSize = modeSize)).size.width.toDp()
+        }
+    }
+
+
+    val tagGap = tagH * 0.30f                 // breathing room between the tag and the mode row
+    val areaH = tagH + tagGap + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
             visible = !tagOpen && !showPresets,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeRow(width, rowH, mode, onMode, backdrop) }
+        ) { ModeRow(width, rowH, mode, onMode, modeSize, labelWidths, sepW) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
@@ -1897,7 +1839,9 @@ private fun FocusButton(modifier: Modifier, fontSize: TextUnit, onClick: () -> U
     Box(
         modifier
             .clip(CircleShape)
-            .background(Color.White)
+            .background(GoldSilverBrush)
+            .background(GoldGloss)
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
