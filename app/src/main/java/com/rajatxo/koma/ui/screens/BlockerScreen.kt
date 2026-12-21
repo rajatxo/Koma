@@ -3,6 +3,8 @@ package com.rajatxo.koma.ui.screens
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,30 +19,43 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.rajatxo.koma.R
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.sqrt
 
 // ── Lutea playlist cover scroll-away constants (Mochy's CoverSoft) ──
 private const val COVER_HEIGHT_FRACTION = 0.60f
@@ -67,6 +82,17 @@ private const val BLEND_STEPS = 8
 private const val TOP_BLUR_FRACTION = 0.46f
 private const val TOP_BLUR_RADIUS_PX = 22f
 private const val TOP_MASK_STEPS = 24
+
+// Swipe between covers: a feathered curved wipe with a soft blur while pages move.
+private const val SWIPE_FEATHER = 0.55f
+private const val SWIPE_TRAIL = 0.25f
+private const val SWIPE_CURVE_REACH = 0.6f
+private const val SWIPE_FLAT_CURVE = 0.04f
+private const val SWIPE_MEDIA_TRAVEL = 0.18f
+private const val SWIPE_SETTLED = 0.001f
+private const val SWIPE_HIDDEN = 0.999f
+private const val SWIPE_MASK_STEPS = 9
+private val SwipeBlur = 18.dp
 
 private val TopScrimBrush: Brush = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.58f),
@@ -180,6 +206,12 @@ private fun DetoxCoverCarousel(
 ) {
     val pagerState = rememberPagerState(pageCount = { DetoxCovers.size })
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // Curved while the finger is dragging/flinging, flattening as it settles.
+    val swipeCurve by animateFloatAsState(
+        targetValue = if (pagerState.isScrollInProgress) 1f else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "detoxSwipeCurve",
+    )
     // Recorded once so the top band can draw the same frame blurred without a
     // second pager; at rest the recording is still cheap (one blit).
     val coverLayer = rememberGraphicsLayer()
@@ -267,11 +299,10 @@ private fun DetoxCoverCarousel(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
-                    Image(
-                        painter = painterResource(DetoxCovers[page]),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                    DetoxCoverPage(
+                        page = page,
+                        pagerState = pagerState,
+                        swipeCurve = { swipeCurve },
                     )
                 }
             }
@@ -348,5 +379,164 @@ private fun DetoxCoverCarousel(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DetoxCoverPage(
+    page: Int,
+    pagerState: PagerState,
+    swipeCurve: () -> Float,
+) {
+    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
+    val pageLayer = rememberGraphicsLayer()
+    val pageOffset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                // Cancel the pager's own slide: pages stay pinned and wipe into each other.
+                val d = pageOffset()
+                translationX = -d * size.width
+                alpha = if (abs(d) >= SWIPE_HIDDEN) 0f else 1f
+            }
+            .clipToBounds(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    val a = abs(pageOffset())
+                    if (a > SWIPE_SETTLED && a < SWIPE_HIDDEN) {
+                        pageLayer.record { this@drawWithContent.drawContent() }
+                    } else {
+                        drawContent()
+                    }
+                },
+        ) {
+            Image(
+                painter = painterResource(DetoxCovers[page]),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val d = pageOffset().coerceIn(-1f, 1f)
+                        val scale = 1f + 2f * SWIPE_MEDIA_TRAVEL * abs(d)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = d * size.width * SWIPE_MEDIA_TRAVEL
+                    },
+            )
+        }
+
+        // Masked, blurred copy drawn while this page is moving between settled positions.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val a = abs(pageOffset())
+                    val moving = a > SWIPE_SETTLED && a < SWIPE_HIDDEN
+                    alpha = if (moving) 1f else 0f
+                    compositingStrategy = if (moving) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
+                    if (moving && canBlur) {
+                        val r = a * swipeBlurPx
+                        renderEffect = if (r > 0.5f) {
+                            RenderEffect.createBlurEffect(
+                                r, r, Shader.TileMode.CLAMP,
+                            ).asComposeRenderEffect()
+                        } else {
+                            null
+                        }
+                    } else {
+                        renderEffect = null
+                    }
+                }
+                .drawWithContent {
+                    drawSwipeCopy(
+                        pageLayer = pageLayer,
+                        offset = pageOffset(),
+                        curve = swipeCurve(),
+                    )
+                },
+        )
+    }
+}
+
+/** Draws the recorded page clipped to the wipe side and feathered by its curved edge. */
+private fun DrawScope.drawSwipeCopy(
+    pageLayer: GraphicsLayer,
+    offset: Float,
+    curve: Float,
+) {
+    val a = abs(offset)
+    if (a <= SWIPE_SETTLED || a >= SWIPE_HIDDEN) return
+    val w = size.width
+    val h = size.height
+    val feather = w * SWIPE_FEATHER
+    val progress = if (offset > 0f) 1f - offset else -offset
+    val reach = w * SWIPE_CURVE_REACH / curve.coerceIn(SWIPE_FLAT_CURVE, 1f)
+    val cx = w + reach
+    val cy = h / 2f
+    val from = reach - feather
+    val to = hypot(cx, cy)
+    val r = from + (to - from) * progress
+    val incoming = offset > 0f
+    val inner: Float
+    val outer: Float
+    if (incoming) {
+        inner = r
+        outer = r + feather
+    } else {
+        inner = r - feather * SWIPE_TRAIL
+        outer = inner + feather
+    }
+    val halfH = h / 2f
+    fun fullyCovered(radius: Float): Float =
+        if (radius > halfH) min(w, cx - sqrt(radius * radius - halfH * halfH)) else w
+
+    val left: Float
+    val right: Float
+    val maskLeft: Float
+    val maskRight: Float
+    if (incoming) {
+        left = (cx - outer).coerceAtLeast(0f)
+        right = w
+        maskLeft = left
+        maskRight = fullyCovered(inner)
+    } else {
+        left = 0f
+        right = fullyCovered(inner)
+        maskLeft = (cx - outer).coerceAtLeast(0f)
+        maskRight = right
+    }
+    if (right <= left) return
+    clipRect(left, 0f, right, h) {
+        drawLayer(pageLayer)
+    }
+    if (maskRight > maskLeft) {
+        val start = (inner / outer).coerceIn(0f, 0.999f)
+        val stops = Array(SWIPE_MASK_STEPS) { i ->
+            val t = i / (SWIPE_MASK_STEPS - 1f)
+            val eased = t * t * (3f - 2f * t)
+            val alpha = if (incoming) eased else 1f - eased
+            (start + (1f - start) * t) to Color.Black.copy(alpha = alpha)
+        }
+        drawRect(
+            brush = Brush.radialGradient(
+                *stops,
+                center = Offset(cx, cy),
+                radius = outer,
+            ),
+            topLeft = Offset(maskLeft, 0f),
+            size = Size(maskRight - maskLeft, h),
+            blendMode = BlendMode.DstOut,
+        )
     }
 }
