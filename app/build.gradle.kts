@@ -14,20 +14,17 @@ if (keystorePropertiesFile.exists()) {
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "com.rajatxo.koma"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 1
-        }
-    }
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.rajatxo.koma"
-        minSdk = 29   // Android 10+. Glasmio declares 31; guarded at runtime, see AndroidManifest.
+        minSdk = 29
         targetSdk = 36
         versionCode = 412
         versionName = "0.1.312"
@@ -70,8 +67,6 @@ android {
     // The track in assets/music plays through AssetFileDescriptor, so it must stay uncompressed.
     androidResources {
         noCompress += "mp3"
-        // Drop Glasmio's 75 MB SF Symbols catalog: Koma uses none of its SfIcon glyphs.
-        ignoreAssetsPatterns += "*.sfc"
     }
 
     compileOptions {
@@ -79,19 +74,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2025.06.00"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.foundation:foundation:1.12.1")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    // Temporary trial: Glasmio liquid glass (full renderer)
-    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
     // Kyant liquid glass — frosted-glass nav (LuteaTabCapsule pattern)
     implementation("io.github.kyant0:backdrop:1.0.0")
     // Google sign-in through the system account picker (Credential Manager)

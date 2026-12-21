@@ -120,12 +120,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
-import com.rajatxo.koma.ui.components.GlassPanel
-import com.rajatxo.koma.ui.components.LiquidGlass
-import io.github.neoruaa.glasmio.glass.glassBackdropSource
-import io.github.neoruaa.glasmio.glass.render.Backdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import kotlin.math.*
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.LinearEasing
@@ -147,9 +141,9 @@ private const val ColorRadius = 0.73f  // colour ends where the minute hand tip 
 private const val Speed = 1f           // testing: 60f makes one minute pass each second
 
 // The controls stack, as fractions of the screen height (top to bottom).
-private const val TagHeightF = 0.056f      // the "Tag" pill
-private const val ModeHeightF = 0.060f     // Pomodoro | Timer | Stopwatch capsule, and the presets in their place
-private const val PillHeightF = 0.0635f    // the time capsule with − and + inside it
+private const val TagHeightF = 0.056f      // the "Tag" word
+private const val ModeHeightF = 0.060f     // Pomodoro · Timer · Stopwatch capsule, and the presets in their place
+private const val PillHeightF = 0.0635f    // the time capsule; the − / + buttons follow it
 
 private val Green = Color(0xFFE3EF26)
 private val Red = Color(0xFFDC0000)
@@ -192,9 +186,9 @@ fun TimerScreen() {
 
     // The tag (Study / Work / Others) is remembered between launches.
     val prefs = remember { context.getSharedPreferences(TimerPrefs, Context.MODE_PRIVATE) }
-    val settingsPrefs = remember { context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE) }
-    val reduceMotion = remember { settingsPrefs.getBoolean(ReduceMotionKey, false) }
-    val liquidGlass = LiquidGlass.on
+    val reduceMotion = remember {
+        context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE).getBoolean(ReduceMotionKey, false)
+    }
     var tag by remember { mutableStateOf(prefs.getString(TagPref, null)?.takeIf { it in TimerTags } ?: TagPlaceholder) }
     var tagOpen by rememberSaveable { mutableStateOf(false) }    // tag card open / closed
     var mode by rememberSaveable { mutableIntStateOf(0) }        // 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
@@ -410,8 +404,6 @@ fun TimerScreen() {
     val title = if (tag == TagPlaceholder || tag == "Others") "Focus Session" else "$tag Session"
     val focus = focusText(progressNow, elapsed, total, minutes < 0, done, onBreak)
 
-    val liquidBackdrop = if (liquidGlass && Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
-    CompositionLocalProvider(LocalLiquidBackdrop provides liquidBackdrop) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = maxWidth
         val screenH = maxHeight
@@ -428,6 +420,7 @@ fun TimerScreen() {
         // The watch, fog and chains appear as one picture. If any part is still loading,
         // hold the fog back rather than showing fog first and the clock arriving later.
         val ready = chains != null && watch != null
+        TimerBackground(animated = !reduceMotion, visible = ready)
         var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
         LaunchedEffect(chains, needsGold) {
             val scene = chains
@@ -443,22 +436,6 @@ fun TimerScreen() {
         // A session restored mid-run skips the opening camera move: re-entering the full screen
         // should not look like the watch is still settling.
         val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
-
-        // Recorded only while Liquid glass is on: off pays nothing and draws nothing extra.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .then(
-                    if (liquidBackdrop != null && showControls) {
-                        Modifier
-                            .glassBackdropSource(liquidBackdrop)
-                            .trackBackdropPosition(liquidBackdrop)
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-        TimerBackground(animated = !reduceMotion, visible = ready)
 
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
             if (sceneIn.value <= 0.001f) return@Canvas
@@ -510,7 +487,7 @@ fun TimerScreen() {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(screenH * 0.55f)
+                .height(maxHeight * 0.55f)
                 .graphicsLayer { alpha = 1f - progress.value }
                 .background(
                     Brush.verticalGradient(
@@ -528,7 +505,7 @@ fun TimerScreen() {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(screenH * 0.30f)
+                .height(maxHeight * 0.30f)
                 .graphicsLayer { alpha = progress.value }
                 .background(
                     Brush.verticalGradient(
@@ -539,7 +516,6 @@ fun TimerScreen() {
                     ),
                 ),
         )
-        }
 
         // Tag, Timer / Pomodoro (or the presets), the timer and Start — top to bottom, placed from the design.
         // Every size is a fraction of the screen, so it sits in the same spot on any phone.
@@ -623,7 +599,6 @@ fun TimerScreen() {
                         .height(startH)
                         .graphicsLayer { alpha = startAlpha },
                     fontSize = (startH.value * 0.32f).sp,
-                    iconSize = startH * 0.34f,
                     onClick = {
                         view.performHapticFeedback(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
@@ -827,14 +802,18 @@ fun TimerScreen() {
         }
 
     }
-    }
 }
 
 // ───────────────────────── controls ─────────────────────────
 
-/** The Focus page backdrop, provided once and read by every GlassPanel on the screen. */
-private val LocalLiquidBackdrop = compositionLocalOf<Backdrop?> { null }
-
+// Premium black, copied from the nav bar's selected tab: dark on top, a soft light rising from
+// the bottom, a faint rim all round and a brighter hairline along the bottom edge.
+private val PremiumTop = Color(0xFF080808)
+private val PremiumMid = Color(0xFF0C0C0C)
+private val PremiumBottom = Color(0xFF1A1A1A)
+private const val PremiumGlowAlpha = 0.15f
+private const val PremiumRimTop = 0.12f
+private const val PremiumRimBottom = 0.28f
 private val ChipGrey = Color(0xFFAEAEAE)       // same grey as the Subscribe button
 private val ChipGreySelected = Color(0xFFE6E6E6)
 private val ChipInk = Color(0xFF1D1D1D)        // near-black text on the chips
@@ -856,6 +835,50 @@ private val TimerStops: List<Int> = buildList {
 }
 
 
+/** The nav tab's black face. [glowHeight] is the height of one capsule, so a tall card keeps a slim glow. */
+private fun Modifier.premiumFace(corner: Dp, glowHeight: Dp): Modifier =
+    this
+        .clip(RoundedCornerShape(corner))
+        .drawBehind {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@drawBehind
+            drawRect(
+                Brush.verticalGradient(
+                    0f to PremiumTop, 0.55f to PremiumMid, 1f to PremiumBottom,
+                    startY = 0f, endY = h,
+                ),
+            )
+            // soft light rising from the bottom centre
+            val rx = w * 0.5f
+            val ry = glowHeight.toPx() * 0.6f
+            val r = 100f
+            withTransform({ scale(scaleX = rx / r, scaleY = ry / r, pivot = Offset(w / 2f, h)) }) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color.White.copy(alpha = PremiumGlowAlpha), 1f to Color.Transparent,
+                        center = Offset(w / 2f, h), radius = r,
+                    ),
+                    radius = r, center = Offset(w / 2f, h),
+                )
+            }
+            // hairline rim, brightest along the bottom
+            val stroke = 0.85.dp.toPx()
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = PremiumRimTop),
+                    0.45f to Color.White.copy(alpha = PremiumRimTop * 0.35f),
+                    0.75f to Color.White.copy(alpha = PremiumRimTop * 0.5f),
+                    1f to Color.White.copy(alpha = PremiumRimBottom),
+                    startY = 0f, endY = h,
+                ),
+                topLeft = Offset(stroke / 2f, stroke / 2f),
+                size = Size(w - stroke, h - stroke),
+                cornerRadius = CornerRadius(corner.toPx() - stroke / 2f),
+                style = Stroke(width = stroke),
+            )
+        }
+
 private const val PlusIcon =
     "M6 2a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 6 2"
 private const val MinusIcon = "M2 6a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 0 1 2 6"
@@ -875,9 +898,6 @@ private const val ClockIcon =
 private const val StopwatchIcon =
     "M12 6.2 A7.2 7.2 0 1 1 12 20.6 A7.2 7.2 0 1 1 12 6.2 Z " +
         "M10 3 H14 M12 10 V13.4 L14.7 15.2 M18.4 6.3 L19.9 4.8"
-private const val PlayIcon =
-    "M8.2 5.2 C8.2 4.4 9.1 3.9 9.8 4.3 L19.4 10.7 C20.2 11.2 20.2 12.8 19.4 13.3 " +
-        "L9.8 19.7 C9.1 20.1 8.2 19.6 8.2 18.8 Z"
 
 /** Draws an SVG path (given as its `d` string) scaled from its viewBox to [box]. */
 @Composable
@@ -953,15 +973,15 @@ private fun PresetRow(width: Dp, height: Dp, active: Int, onPick: (Int) -> Unit)
     }
 }
 
-/** Pomodoro · Timer · Stopwatch in one capsule, each with its own icon. */
+/** Pomodoro · Timer · Stopwatch in one black capsule, each with its own icon. */
 private val ModeLabels = listOf("Pomodoro", "Timer", "Stopwatch")
 private val ModeValues = listOf(1, 0, 2)                  // mode: 0 = Timer, 1 = Pomodoro, 2 = Stopwatch
 private val ModeIcons = listOf(PomodoroIcon, ClockIcon, StopwatchIcon)
 private val ModeIdle = Color(0xFFB4B7BD)                  // icon and label of a mode that is not selected
 
 /**
- * The three modes in one capsule. The selected mode sits on a light pill with dark ink; the
- * others are plain grey on the glass. Every slot is equal width so nothing shifts while tapping.
+ * The three modes in one capsule, dark like the other capsules. The selected mode sits on a
+ * light pill with dark ink; the others are plain grey. Every slot is equal width.
  */
 @Composable
 private fun ModeRow(
@@ -990,10 +1010,11 @@ private fun ModeRow(
     }
     val pillH = height - inset * 2f
 
-    GlassPanel(
-        corner = height / 2f,
-        backdrop = LocalLiquidBackdrop.current,
-        modifier = Modifier.width(width).height(height),
+    Box(
+        Modifier
+            .width(width)
+            .height(height)
+            .premiumFace(height / 2f, height),
     ) {
         Row(
             Modifier.fillMaxSize().padding(horizontal = inset, vertical = inset),
@@ -1052,7 +1073,7 @@ private fun DrawScope.tagCaret(color: Color) {
 
 /**
  * The top block, always the same height so nothing below it moves, top to bottom:
- *  - the glass tag pill ("Tag" until one is picked);
+ *  - the tag word ("Tag" until one is picked);
  *  - the Pomodoro · Timer · Stopwatch capsule right under it;
  *  - while the time card is open the capsule gives way to the presets (15m · 30m · 1h · 2h);
  *  - tapping the tag grows it into a card that fills the whole block, and the capsule fades out.
@@ -1078,7 +1099,7 @@ private fun TopBlock(
         fontSize = (tagH.value * 0.53f).sp,
     )
 
-    val tagGap = tagH * 0.30f                 // breathing room between the tag pill and the mode capsule
+    val tagGap = tagH * 0.30f                 // breathing room between the tag and the mode capsule
     val areaH = tagH + tagGap + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
@@ -1111,8 +1132,8 @@ private fun TopBlock(
 }
 
 /**
- * Tag ▾  — a glass pill with the tag icon, the current tag and a caret. Tap it: it grows into a
- * card that says "Select tags", with Study · Work · Others under it. Picking one closes it back.
+ * Tag ▾  — a plain, big word. Tap it: it grows downward into a card that says "Select tags", with
+ * Study · Work · Others under it. Picking one closes the card back to the word.
  */
 @Composable
 private fun TagCard(
@@ -1168,14 +1189,15 @@ private fun TagCard(
                 indication = null,
             ) { onToggle() },
     ) {
-        // The pill is always visible: Glasmio glass when Liquid glass is on, plain dark face otherwise.
-        GlassPanel(
-            corner = labelH / 2f,
-            backdrop = LocalLiquidBackdrop.current,
-            modifier = Modifier.matchParentSize(),
+        // the black face is not there for the plain word: it appears as the word opens into the card
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { alpha = o }
+                .premiumFace(labelH / 2f, labelH),
         )
 
-        // closed: the icon, word and caret
+        // closed: the word and its caret
         if (o < 0.5f) {
             Row(
                 Modifier
@@ -1240,9 +1262,8 @@ private fun TagCard(
 }
 
 /**
- * One glass capsule: [−] 30m [+], with the time in the middle. Tap the time and the capsule
- * grows upward into a card, the − and + fade away, and a ruler appears inside it. Drag the
- * ruler sideways and it keeps gliding, then settles.
+ * [−] [ 30m ] [+]. Tap the time: the capsule grows upward into a card, the − and + fade away,
+ * and a ruler appears inside it. Drag the ruler sideways and it keeps gliding, then settles.
  */
 @Composable
 private fun TimerCapsule(
@@ -1255,8 +1276,8 @@ private fun TimerCapsule(
 ) {
     val scope = rememberCoroutineScope()
     val last = TimerStops.lastIndex
-    val inset = pillH * 0.09f
-    val circle = pillH - inset * 2f
+    val circle = pillH * 0.81f
+    val gap = width * 0.04f
     val goal = remember { mutableIntStateOf(pos.value.roundToInt()) }
     val current by remember { derivedStateOf { pos.value.roundToInt().coerceIn(0, last) } }
 
@@ -1274,57 +1295,62 @@ private fun TimerCapsule(
     ) { if (it) 1f else 0f }
     val o = open.coerceIn(0f, 1f)
 
+    val pillW = width - (circle + gap) * 2
+    val w = pillW + (width - pillW) * open.coerceAtLeast(0f)
     val h = pillH + (openH - pillH) * open.coerceAtLeast(0f)
-    val closedAlpha = (1f - o * 2.5f).coerceIn(0f, 1f)
+    val sideAlpha = (1f - o * 1.6f).coerceIn(0f, 1f)
 
     Box(Modifier.width(width).height(h)) {
-        GlassPanel(
-            corner = pillH / 2f,
-            backdrop = LocalLiquidBackdrop.current,
-            modifier = Modifier.fillMaxSize(),
+        // − and + (fade and slide away while the card opens)
+        RoundStep(
+            plus = false, diameter = circle, enabled = !expanded && current > 0, onStep = { step(-1) },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = (pillH - circle) / 2f)
+                .graphicsLayer {
+                    alpha = sideAlpha
+                    translationX = -(circle.toPx() * 0.25f) * o
+                    scaleX = 1f - 0.25f * o
+                    scaleY = 1f - 0.25f * o
+                },
+        )
+        RoundStep(
+            plus = true, diameter = circle, enabled = !expanded && current < last, onStep = { step(1) },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = (pillH - circle) / 2f)
+                .graphicsLayer {
+                    alpha = sideAlpha
+                    translationX = (circle.toPx() * 0.25f) * o
+                    scaleX = 1f - 0.25f * o
+                    scaleY = 1f - 0.25f * o
+                },
+        )
+
+        // the capsule, growing into the card
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .width(w)
+                .fillMaxHeight()
+                .premiumFace(pillH / 2f, pillH),
         ) {
-            // closed: −, the time and + all inside the one capsule
+            // closed: the time, as before
             if (open < 0.4f) {
-                Row(
+                Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(pillH)
-                        .padding(horizontal = inset)
-                        .graphicsLayer { alpha = closedAlpha },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RoundStep(
-                        plus = false, diameter = circle, enabled = !expanded && current > 0,
-                        onStep = { step(-1) },
-                        modifier = Modifier.graphicsLayer {
-                            translationX = -(circle.toPx() * 0.15f) * o
-                            scaleX = 1f - 0.30f * o
-                            scaleY = 1f - 0.30f * o
-                        },
-                    )
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onToggle() },
-                        contentAlignment = Alignment.Center,
-                    ) { TimeSwap(current, pillH) }
-                    RoundStep(
-                        plus = true, diameter = circle, enabled = !expanded && current < last,
-                        onStep = { step(1) },
-                        modifier = Modifier.graphicsLayer {
-                            translationX = (circle.toPx() * 0.15f) * o
-                            scaleX = 1f - 0.30f * o
-                            scaleY = 1f - 0.30f * o
-                        },
-                    )
-                }
+                        .graphicsLayer { alpha = (1f - o * 2.5f).coerceIn(0f, 1f) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onToggle() },
+                    contentAlignment = Alignment.Center,
+                ) { TimeSwap(current, pillH) }
             }
-            // open: the same bars-and-needle timeline as the break picker, in white on the glass card
+            // open: the same bars-and-needle timeline as the break picker, in white on the dark card
             if (open > 0.02f) {
                 Box(
                     Modifier
@@ -1491,7 +1517,7 @@ private fun widestTextWidth(text: String, measurer: TextMeasurer, style: TextSty
     return measurer.measure(text.map { if (it.isDigit()) widest else it }.joinToString(""), style).size.width
 }
 
-/** Round − / + button inside the time capsule. Press and hold to keep stepping. */
+/** Round − / + button. Press and hold to keep stepping. */
 @Composable
 private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () -> Unit, modifier: Modifier = Modifier) {
     val stepNow by rememberUpdatedState(onStep)
@@ -1501,9 +1527,8 @@ private fun RoundStep(plus: Boolean, diameter: Dp, enabled: Boolean, onStep: () 
     Box(
         modifier
             .size(diameter)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.10f + 0.16f * fill))
-            .border(0.8.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .premiumFace(diameter / 2f, diameter)
+            .background(Color.White.copy(alpha = 0.12f * fill))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -1822,9 +1847,9 @@ private val GoldGloss = Brush.verticalGradient(
 )
 private val GoldInk = Color(0xFF2A2108)          // dark warm brown for text on gold / silver
 
-/** A light pill with a dark play icon: one tap, one haptic (from the caller), into full screen. */
+/** A plain button: one tap, one haptic (from the caller), straight into full screen. */
 @Composable
-private fun FocusButton(modifier: Modifier, fontSize: TextUnit, iconSize: Dp, onClick: () -> Unit) {
+private fun FocusButton(modifier: Modifier, fontSize: TextUnit, onClick: () -> Unit) {
     Box(
         modifier
             .clip(CircleShape)
@@ -1837,14 +1862,7 @@ private fun FocusButton(modifier: Modifier, fontSize: TextUnit, iconSize: Dp, on
             ) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SvgIcon(PlayIcon, 24f, iconSize, GoldInk)
-            Spacer(Modifier.width(iconSize * 0.28f))
-            Text("Tap to Focus", color = GoldInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
-        }
+        Text("Tap to Focus", color = GoldInk, fontSize = fontSize, fontWeight = FontWeight.SemiBold)
     }
 }
 
