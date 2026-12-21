@@ -118,6 +118,11 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur as backdropBlur
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import kotlin.math.*
@@ -321,6 +326,7 @@ fun TimerScreen() {
         label = "fullScreen",
     )
     val showControls by remember { derivedStateOf { progress.value < 0.999f } }
+    val glassBackdrop = rememberLayerBackdrop(graphicsLayer = rememberGraphicsLayer()) { drawContent() }
     // stays composed while the page fades back out, so the exit is the reverse of the entry
     val fullUi by remember { derivedStateOf { full || progress.value > 0.001f } }
     // the cross, name, music icon, quote and capsule: fade in with the page, out fast on the cross
@@ -420,7 +426,6 @@ fun TimerScreen() {
         // The watch, fog and chains appear as one picture. If any part is still loading,
         // hold the fog back rather than showing fog first and the clock arriving later.
         val ready = chains != null && watch != null
-        TimerBackground(animated = !reduceMotion, visible = ready)
         var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
         LaunchedEffect(chains, needsGold) {
             val scene = chains
@@ -437,85 +442,94 @@ fun TimerScreen() {
         // should not look like the watch is still settling.
         val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
-        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
-            if (sceneIn.value <= 0.001f) return@Canvas
-            val watchBitmap = watch ?: return@Canvas
-            val t = chainTime.floatValue
-            val m = progress.value
-            val gold = goldAmount(session.value)
-            chainsBehind(shownChains, t, c, r, m, gold)
-            fullMotion(c, m) { watchMotion(t, c) {
-                goldReveal(
-                    watchBitmap, watchGold, gold,
-                    dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
-                    dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
-                )
-                val d = r * Dial
-
-                // Colour arcs are parked for now — plain ticks.
-                dial(c, d)
-                ticks(c, d) { null }
-                numbers(c, d)
-
-                hand(c, d, hourAngle, 0.52f, HourShape)
-                hand(c, d, -shown / 10f, 0.73f, MinuteShape)
-                rotate(if (running) -shown * 6f else 0f, c) {
-                    val base = c + Offset(0f, d * 0.18f)
-                    val tip = c - Offset(0f, d * 0.72f)
-                    drawLine(
-                        brush = Brush.linearGradient(listOf(Color(0xFF141618), FocusGold), start = base, end = tip),
-                        start = base, end = tip, strokeWidth = d * 0.008f, cap = StrokeCap.Round,
+        val captureBackground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && showControls
+        Box(
+            Modifier.fillMaxSize().then(
+                if (captureBackground) Modifier.layerBackdrop(glassBackdrop) else Modifier,
+            ),
+        ) {
+            TimerBackground(animated = !reduceMotion, visible = ready)
+            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
+                if (sceneIn.value <= 0.001f) return@Canvas
+                val watchBitmap = watch ?: return@Canvas
+                val t = chainTime.floatValue
+                val m = progress.value
+                val gold = goldAmount(session.value)
+                chainsBehind(shownChains, t, c, r, m, gold)
+                fullMotion(c, m) { watchMotion(t, c) {
+                    goldReveal(
+                        watchBitmap, watchGold, gold,
+                        dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
+                        dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
                     )
-                }
-                drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
-                drawCircle(Ink, d * 0.018f, c)
-                glass(c, r * Dial)
-                // polished edge of the case catching the light
-                crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
-                crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
-                crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
-            } }
-            chainsFront(shownChains, t, c, r, m, gold)
-            goldDust(t, session.value, r, m)
-            // after 95% the metal is pure gold and a few places catch the light
-            goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
+                    val d = r * Dial
+
+                    // Colour arcs are parked for now — plain ticks.
+                    dial(c, d)
+                    ticks(c, d) { null }
+                    numbers(c, d)
+
+                    hand(c, d, hourAngle, 0.52f, HourShape)
+                    hand(c, d, -shown / 10f, 0.73f, MinuteShape)
+                    rotate(if (running) -shown * 6f else 0f, c) {
+                        val base = c + Offset(0f, d * 0.18f)
+                        val tip = c - Offset(0f, d * 0.72f)
+                        drawLine(
+                            brush = Brush.linearGradient(listOf(Color(0xFF141618), FocusGold), start = base, end = tip),
+                            start = base, end = tip, strokeWidth = d * 0.008f, cap = StrokeCap.Round,
+                        )
+                    }
+                    drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
+                    drawCircle(Ink, d * 0.018f, c)
+                    glass(c, r * Dial)
+                    // polished edge of the case catching the light
+                    crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
+                    crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
+                    crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
+                } }
+                chainsFront(shownChains, t, c, r, m, gold)
+                goldDust(t, session.value, r, m)
+                // after 95% the metal is pure gold and a few places catch the light
+                goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
+            }
+
+            // Fixed black fade at the bottom: by the red-line height (55% down) the
+            // chain is still 15% visible, and it is solid black from 65%.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(maxHeight * 0.55f)
+                    .graphicsLayer { alpha = 1f - progress.value }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,      // 45% down
+                            0.09f to Color(0x33000000),  // 50% down
+                            0.18f to Color(0xD9000000),  // 55% down — 15% chain left
+                            0.36f to Color.Black,        // 65% down
+                            1f to Color.Black,
+                        ),
+                    ),
+            )
+
+            // full screen: black fading up from the bottom, behind the break capsule
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(maxHeight * 0.30f)
+                    .graphicsLayer { alpha = progress.value }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.40f to Color(0x66000000),
+                            0.75f to Color(0xE6000000),
+                            1f to Color.Black,
+                        ),
+                    ),
+            )
+
         }
-
-        // Fixed black fade at the bottom: by the red-line height (55% down) the
-        // chain is still 15% visible, and it is solid black from 65%.
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(maxHeight * 0.55f)
-                .graphicsLayer { alpha = 1f - progress.value }
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,      // 45% down
-                        0.09f to Color(0x33000000),  // 50% down
-                        0.18f to Color(0xD9000000),  // 55% down — 15% chain left
-                        0.36f to Color.Black,        // 65% down
-                        1f to Color.Black,
-                    ),
-                ),
-        )
-
-        // full screen: black fading up from the bottom, behind the break capsule
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(maxHeight * 0.30f)
-                .graphicsLayer { alpha = progress.value }
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.40f to Color(0x66000000),
-                        0.75f to Color(0xE6000000),
-                        1f to Color.Black,
-                    ),
-                ),
-        )
 
         // Tag, Timer / Pomodoro (or the presets), the timer and Start — top to bottom, placed from the design.
         // Every size is a fraction of the screen, so it sits in the same spot on any phone.
@@ -555,6 +569,7 @@ fun TimerScreen() {
                     tagH = tagH,
                     rowH = modeH,
                     gap = gapCapsule,
+                    backdrop = glassBackdrop,
                     tag = tag,
                     tagOpen = tagOpen,
                     onTagToggle = {
@@ -990,6 +1005,7 @@ private fun ModeRow(
     height: Dp,
     active: Int,
     onPick: (Int) -> Unit,
+    backdrop: LayerBackdrop?,
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -1011,11 +1027,29 @@ private fun ModeRow(
     }
     val pillH = height - inset * 2f
 
+    val shape = RoundedCornerShape(height / 2f)
+    // Frosted dark glass over the page, with no rim or highlight. Older phones keep the black face.
+    val face = if (backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val blurPx = with(density) { (height * 0.45f).toPx() }
+        Modifier
+            .clip(shape)
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = { backdropBlur(blurPx) },
+                highlight = null,
+                shadow = null,
+                onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.32f)) },
+            )
+    } else {
+        Modifier.premiumFace(height / 2f, height)
+    }
+
     Box(
         Modifier
             .width(width)
             .height(height)
-            .premiumFace(height / 2f, height),
+            .then(face),
     ) {
         Row(
             Modifier.fillMaxSize().padding(horizontal = inset, vertical = inset),
@@ -1085,6 +1119,7 @@ private fun TopBlock(
     tagH: Dp,
     rowH: Dp,
     gap: Dp,
+    backdrop: LayerBackdrop?,
     tag: String,
     tagOpen: Boolean,
     onTagToggle: () -> Unit,
@@ -1100,15 +1135,23 @@ private fun TopBlock(
         fontWeight = FontWeight.SemiBold,
         fontSize = (tagH.value * 0.53f).sp,
     )
-
-    val areaH = tagH + gap + rowH             // same gap above and below the mode capsule
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val textH = remember(tagStyle, density) {
+        with(density) { measurer.measure("Tag", tagStyle).size.height.toDp() }
+    }
+    // The tag row has empty space above and below its glyphs; take it out of the layout gap so
+    // the visible gap to the capsule matches the capsule-to-timer gap.
+    val glyphPad = ((tagH - textH) / 2f).coerceAtLeast(0.dp)
+    val layoutGap = (gap - glyphPad).coerceAtLeast(0.dp)
+    val areaH = tagH + layoutGap + rowH
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
             visible = !tagOpen && !showPresets,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(tween(200, delayMillis = 90)),
             exit = fadeOut(tween(110)),
-        ) { ModeRow(width, rowH, mode, onMode) }
+        ) { ModeRow(width, rowH, mode, onMode, backdrop) }
 
         AnimatedVisibility(
             visible = !tagOpen && showPresets,
