@@ -510,7 +510,7 @@ fun TimerScreen() {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(maxHeight * 0.55f)
+                .height(screenH * 0.55f)
                 .graphicsLayer { alpha = 1f - progress.value }
                 .background(
                     Brush.verticalGradient(
@@ -528,7 +528,7 @@ fun TimerScreen() {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(maxHeight * 0.30f)
+                .height(screenH * 0.30f)
                 .graphicsLayer { alpha = progress.value }
                 .background(
                     Brush.verticalGradient(
