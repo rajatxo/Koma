@@ -2,6 +2,7 @@ package com.rajatxo.koma.ui.foundation
 
 import android.content.Context
 import android.os.VibrationEffect
+import android.os.Build
 import android.os.Vibrator
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -66,6 +67,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.rajatxo.koma.ui.components.GlassPanel
+import com.rajatxo.koma.ui.components.LiquidGlass
+import io.github.neoruaa.glasmio.glass.render.Backdrop
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -170,6 +174,7 @@ fun KomaTabCapsule(
     onTabSelected: (KomaTab) -> Unit,
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") showLabels: Boolean = false,
+    backdrop: Backdrop? = null,
 ) {
     val context = LocalContext.current
 
@@ -202,6 +207,7 @@ fun KomaTabCapsule(
             tabs = orderedTabs,
             activeTab = activeTab,
             onSelect = select,
+            backdrop = backdrop,
         )
     }
 }
@@ -270,6 +276,7 @@ private fun KomaCapsule(
     tabs: List<KomaTab>,
     activeTab: KomaTab,
     onSelect: (KomaTab) -> Unit,
+    backdrop: Backdrop?,
 ) {
     val density = LocalDensity.current
     val sidePadPx = with(density) { metrics.sidePad.toPx() }
@@ -337,23 +344,36 @@ private fun KomaCapsule(
         label = "navPillLift",
     )
 
-    Box(
+    // Liquid glass on: Glasmio draws the capsule. Off: the plain drawn capsule, no blur.
+    val liquid = backdrop != null && LiquidGlass.on && Build.VERSION.SDK_INT >= 31
+    GlassPanel(
+        corner = metrics.barHeight / 2f,
+        backdrop = backdrop,
+        // When glass is off this capsule draws its own face.
+        plainFallback = liquid,
         modifier = Modifier
             .width(metrics.barWidth)
             .height(metrics.barHeight)
-            .shadow(
-                elevation = metrics.barHeight * 0.30f,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = NavShadowAmbient,
-                spotColor = NavShadowSpot,
+            .then(
+                if (liquid) {
+                    Modifier
+                } else {
+                    Modifier
+                        .shadow(
+                            elevation = metrics.barHeight * 0.30f,
+                            shape = CircleShape,
+                            clip = false,
+                            ambientColor = NavShadowAmbient,
+                            spotColor = NavShadowSpot,
+                        )
+                        .clip(CircleShape)
+                        .drawWithContent {
+                            drawCapsuleFace()
+                            drawContent()
+                            drawRim(edgeTop = 0.16f, edgeMid = 0.04f, edgeBottom = 0.20f, specular = 0.24f)
+                        }
+                },
             )
-            .clip(CircleShape)
-            .drawWithContent {
-                drawCapsuleFace()
-                drawContent()
-                drawRim(edgeTop = 0.16f, edgeMid = 0.04f, edgeBottom = 0.20f, specular = 0.24f)
-            }
             .pointerInput(sidePadPx, slotPx) {
                 // Hold + drag. Runs on the Initial pass (before the tab items see the touch),
                 // keeps following the finger even when it slides off the bar, and only takes

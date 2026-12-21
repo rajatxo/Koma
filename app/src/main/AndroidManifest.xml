@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Glasmio declares minSdk 31. We override it so Android 10/11 can still install Koma:
+         the glass surfaces are only composed behind a Build.VERSION.SDK_INT >= 31 check,
+         everything else falls back to the plain dark theme. -->
+    <uses-sdk tools:overrideLibrary="io.github.neoruaa.glasmio.core,io.github.neoruaa.glasmio.glass,io.github.neoruaa.glasmio.icons,io.github.neoruaa.glasmio.ui" />
+
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- The running session keeps a foreground service, so the phone cannot freeze it. -->

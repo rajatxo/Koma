@@ -1,5 +1,6 @@
 package com.rajatxo.koma.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -43,7 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
+import com.rajatxo.koma.ui.components.LiquidGlass
 import com.rajatxo.koma.ui.components.glowBackground
+import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.komaIsLandscape
 import com.rajatxo.koma.ui.foundation.KomaTab
@@ -86,6 +91,23 @@ fun HomeScreen() {
             warmChains(watchR, context.cacheDir)
         }
 
+        // Nav bar backdrop: the page content only, recorded while Liquid glass is on.
+        val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
+        val liquid = LiquidGlass.on
+        val navBackdrop = if (liquid && !watchFull && Build.VERSION.SDK_INT >= 31) rememberLayerBackdrop() else null
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (navBackdrop != null) {
+                        Modifier
+                            .glassBackdropSource(navBackdrop)
+                            .trackBackdropPosition(navBackdrop)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
         // Top glow on every page except Timer, which lights its own clock instead.
         if (activeTab != KomaTab.Timer) Box(Modifier.fillMaxSize().glowBackground())
 
@@ -105,7 +127,6 @@ fun HomeScreen() {
         }
 
         // Timer has no header, just its page title top-left.
-        val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
         AnimatedVisibility(
             visible = activeTab == KomaTab.Timer && !watchFull,
             enter = fadeIn(tween(260)),
@@ -174,6 +195,8 @@ fun HomeScreen() {
             )
         }
 
+        }
+
         // White nav capsule, centred at the bottom, nav inset owned here.
         AnimatedVisibility(
             visible = !watchFull,
@@ -196,6 +219,7 @@ fun HomeScreen() {
                     tabs = KomaTab.entries.toList(),
                     activeTab = activeTab,
                     onTabSelected = { activeTab = it },
+                    backdrop = navBackdrop,
                 )
             }
         }
