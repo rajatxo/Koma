@@ -1,10 +1,15 @@
 package com.rajatxo.koma.ui.screens
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -28,10 +33,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +78,14 @@ import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 // ── Lutea playlist cover scroll-away constants (Mochy's CoverSoft) ──
@@ -152,17 +165,17 @@ private fun blendStops(bg: Color): Array<Pair<Float, Color>> {
     return stops.toTypedArray()
 }
 
-// Detox covers. These are temporary Pinterest references; AI artwork can
-// replace them with the same 3:4 portrait ratio and filenames.
+// Detox covers. Sunbath / Reading / Nature are temporary Pinterest references
+// (replace with 3:4 portrait AI art later); Walk is a live Compose Canvas scene.
 private data class DetoxActivity(
-    val cover: Int,
+    val cover: Int?,
     val title: String,
     val duration: String,
 )
 
 private val DetoxActivities = listOf(
     DetoxActivity(R.drawable.detox_cover_sunbath, "Sunbath", "15m"),
-    DetoxActivity(R.drawable.detox_cover_walk, "Walk", "30m"),
+    DetoxActivity(null, "Walk", "30m"),
     DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30m"),
     DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1h"),
 )
@@ -467,20 +480,28 @@ private fun DetoxCoverPage(
                     }
                 },
         ) {
-            Image(
-                painter = painterResource(activity.cover),
-                contentDescription = activity.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val d = pageOffset().coerceIn(-1f, 1f)
-                        val scale = 1f + 2f * SWIPE_MEDIA_TRAVEL * abs(d)
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = d * size.width * SWIPE_MEDIA_TRAVEL
-                    },
-            )
+            val mediaModifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val d = pageOffset().coerceIn(-1f, 1f)
+                    val scale = 1f + 2f * SWIPE_MEDIA_TRAVEL * abs(d)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = d * size.width * SWIPE_MEDIA_TRAVEL
+                }
+            val cover = activity.cover
+            if (cover != null) {
+                Image(
+                    painter = painterResource(cover),
+                    contentDescription = activity.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = mediaModifier,
+                )
+            } else {
+                WillowWalkScene(
+                    modifier = mediaModifier,
+                )
+            }
             // Lutea's cover -> background blend: bottom of the art dissolves into pure black.
             Box(
                 modifier = Modifier
@@ -526,6 +547,312 @@ private fun DetoxCoverPage(
                         curve = swipeCurve(),
                     )
                 },
+        )
+    }
+}
+
+private const val WillowTau = 6.2831855f
+
+private data class WillowStrandSpec(
+    val anchorX: Float,
+    val topY: Float,
+    val length: Float,
+    val sway: Float,
+    val phase: Float,
+    val leaves: Int,
+    val tone: Int,
+)
+
+// Filled with normalized positions; deterministic so the grove never reshuffles.
+private val WillowStrands = List(24) { i ->
+    WillowStrandSpec(
+        anchorX = 0.01f + (i / 23f) * 0.98f + 0.018f * sin(i * 2.4f),
+        topY = 0.035f + 0.16f * (0.5f + 0.5f * sin(i * 1.9f + 0.3f)),
+        length = 0.34f + 0.44f * (0.5f + 0.5f * sin(i * 2.7f + 1.1f)),
+        sway = 0.010f + 0.012f * (0.5f + 0.5f * sin(i * 1.3f + 0.5f)),
+        phase = i * 0.83f,
+        leaves = 7 + (i % 4),
+        tone = i % 3,
+    )
+}
+
+/**
+ * Hand-drawn willow grove for the Walk cover: slow branch sway, sun bloom,
+ * drifting pollen and soft light shafts. Barely moving on purpose.
+ */
+@Composable
+private fun WillowWalkScene(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE)
+    }
+    var reduceMotion by remember(prefs) {
+        mutableStateOf(prefs.getBoolean(ReduceMotionKey, false))
+    }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            if (key == ReduceMotionKey) {
+                reduceMotion = sp.getBoolean(ReduceMotionKey, false)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    val infinite = rememberInfiniteTransition(label = "willowWalk")
+    val windState by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = WillowTau,
+        animationSpec = infiniteRepeatable(tween(22_000, easing = LinearEasing)),
+        label = "willowWind",
+    )
+    val driftState by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(30_000, easing = LinearEasing)),
+        label = "willowDrift",
+    )
+    val glowState by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing)),
+        label = "willowGlow",
+    )
+
+    val wind = if (reduceMotion) 0.9f else windState
+    val drift = if (reduceMotion) 0.3f else driftState
+    val glow = if (reduceMotion) 0.5f else glowState
+
+    Canvas(modifier.fillMaxSize()) {
+        drawWillowWalk(wind, drift, glow)
+    }
+}
+
+private fun DrawScope.drawWillowWalk(wind: Float, drift: Float, glow: Float) {
+    val w = size.width
+    val h = size.height
+    val pulse = (sin(glow * WillowTau) + 1f) / 2f
+
+    // Sky -> grove haze.
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color(0xFF8FD1C6),
+            0.20f to Color(0xFF6AB3A0),
+            0.44f to Color(0xFF32765C),
+            0.72f to Color(0xFF163E2B),
+            1f to Color(0xFF07160F),
+        ),
+    )
+
+    // Soft sun bloom behind the canopy.
+    val sunX = w * (0.74f + 0.018f * sin(wind * 0.5f))
+    val sunY = h * 0.14f
+    val sunRadius = w * 0.62f
+    drawCircle(
+        brush = Brush.radialGradient(
+            0f to Color(0xFFFFF3C8).copy(alpha = 0.36f + 0.05f * pulse),
+            0.32f to Color(0xFFFFE5A2).copy(alpha = 0.14f),
+            1f to Color.Transparent,
+            center = Offset(sunX, sunY),
+            radius = sunRadius,
+        ),
+        radius = sunRadius,
+        center = Offset(sunX, sunY),
+    )
+
+    // Slow light shafts through the leaves.
+    val shaftShift = w * 0.024f * sin(wind * 0.7f)
+    for (i in 0..2) {
+        val topX = w * (0.58f + i * 0.12f) + shaftShift
+        val bottomX = w * (0.20f + i * 0.17f) + shaftShift * 0.4f
+        val shaft = Path().apply {
+            moveTo(topX, -h * 0.04f)
+            lineTo(topX + w * 0.045f, -h * 0.04f)
+            lineTo(bottomX + w * 0.16f, h * 0.96f)
+            lineTo(bottomX, h * 0.96f)
+            close()
+        }
+        drawPath(
+            path = shaft,
+            brush = Brush.verticalGradient(
+                0f to Color(0xFFFFF2CC).copy(alpha = 0.11f),
+                0.55f to Color(0xFFFFEFC0).copy(alpha = 0.035f),
+                1f to Color.Transparent,
+            ),
+        )
+    }
+
+    fun canopy(
+        cx: Float,
+        cy: Float,
+        rx: Float,
+        ry: Float,
+        alpha: Float,
+        color: Color,
+    ) {
+        drawOval(
+            brush = Brush.radialGradient(
+                0f to color.copy(alpha = alpha),
+                0.68f to color.copy(alpha = alpha * 0.78f),
+                1f to Color.Transparent,
+                center = Offset(cx, cy),
+                radius = max(rx, ry),
+            ),
+            topLeft = Offset(cx - rx, cy - ry),
+            size = Size(rx * 2f, ry * 2f),
+        )
+    }
+
+    // Layered distant canopy clumps.
+    val canopySway = w * 0.008f * sin(wind)
+    canopy(w * 0.05f + canopySway, h * 0.06f, w * 0.50f, h * 0.26f, 0.80f, Color(0xFF2B6036))
+    canopy(w * 0.48f + canopySway * 0.6f, h * 0.02f, w * 0.46f, h * 0.25f, 0.68f, Color(0xFF35743E))
+    canopy(w * 0.96f - canopySway * 0.7f, h * 0.16f, w * 0.44f, h * 0.30f, 0.76f, Color(0xFF285B35))
+    canopy(w * 0.08f + canopySway * 1.2f, h * 0.38f, w * 0.36f, h * 0.28f, 0.62f, Color(0xFF2E6537))
+    canopy(w * 0.92f - canopySway, h * 0.44f, w * 0.38f, h * 0.32f, 0.68f, Color(0xFF1F4D2D))
+
+    // Trunk and reaching limbs.
+    val trunk = Path().apply {
+        moveTo(w * 0.76f, h * 1.02f)
+        cubicTo(w * 0.72f, h * 0.82f, w * 0.67f, h * 0.64f, w * 0.63f, h * 0.47f)
+        cubicTo(w * 0.60f, h * 0.34f, w * 0.54f, h * 0.24f, w * 0.43f, h * 0.17f)
+        lineTo(w * 0.46f, h * 0.13f)
+        cubicTo(w * 0.59f, h * 0.19f, w * 0.67f, h * 0.31f, w * 0.70f, h * 0.46f)
+        cubicTo(w * 0.74f, h * 0.64f, w * 0.81f, h * 0.82f, w * 0.86f, h * 1.02f)
+        close()
+    }
+    drawPath(
+        path = trunk,
+        brush = Brush.linearGradient(
+            0f to Color(0xFF3B5433),
+            0.55f to Color(0xFF223923),
+            1f to Color(0xFF0D1F15),
+            start = Offset(w * 0.46f, h * 0.14f),
+            end = Offset(w * 0.78f, h),
+        ),
+    )
+
+    val limbSway = w * 0.007f * sin(wind + 0.4f)
+    fun limb(build: Path.() -> Unit, width: Float) {
+        val path = Path().apply(build)
+        drawPath(
+            path = path,
+            color = Color(0xFF1B3321),
+            style = Stroke(width = width, cap = StrokeCap.Round),
+        )
+    }
+    limb({
+        moveTo(w * 0.46f, h * 0.15f)
+        cubicTo(w * 0.34f, h * 0.08f, w * 0.16f, h * 0.13f, -w * 0.03f + limbSway, h * 0.31f)
+    }, w * 0.026f)
+    limb({
+        moveTo(w * 0.47f, h * 0.15f)
+        cubicTo(w * 0.61f, h * 0.08f, w * 0.74f, h * 0.10f, w * 0.89f + limbSway, h * 0.22f)
+    }, w * 0.023f)
+    limb({
+        moveTo(w * 0.64f, h * 0.43f)
+        cubicTo(w * 0.74f, h * 0.38f, w * 0.88f, h * 0.40f, w * 1.02f + limbSway, h * 0.49f)
+    }, w * 0.020f)
+    limb({
+        moveTo(w * 0.44f, h * 0.16f)
+        cubicTo(w * 0.44f, h * 0.10f, w * 0.49f, h * 0.05f, w * 0.55f + limbSway, h * 0.01f)
+    }, w * 0.017f)
+
+    // Drooping strands with tiny leaves, swaying on slow, out-of-phase clocks.
+    val strandPath = Path()
+    for (strand in WillowStrands) {
+        val anchorX = w * strand.anchorX
+        val topY = h * strand.topY
+        val sway = w * strand.sway *
+            (sin(wind + strand.phase) + 0.30f * sin(wind * 1.8f + strand.phase * 1.4f))
+        val length = h * strand.length
+        val tipX = anchorX + sway
+        val tipY = topY + length
+        val c1x = anchorX + sway * 0.15f
+        val c1y = topY + length * 0.34f
+        val c2x = anchorX + sway * 0.62f
+        val c2y = topY + length * 0.72f
+
+        val stemColor = when (strand.tone) {
+            0 -> Color(0xFF27542E)
+            1 -> Color(0xFF3E773A)
+            else -> Color(0xFF6B9E4D)
+        }
+        val leafColor = when (strand.tone) {
+            0 -> Color(0xFF2E6536)
+            1 -> Color(0xFF4D8E43)
+            else -> Color(0xFF8BBE5F)
+        }
+        val alpha = when (strand.tone) {
+            0 -> 0.56f
+            1 -> 0.74f
+            else -> 0.84f
+        }
+
+        strandPath.reset()
+        strandPath.moveTo(anchorX, topY)
+        strandPath.cubicTo(c1x, c1y, c2x, c2y, tipX, tipY)
+        drawPath(
+            path = strandPath,
+            color = stemColor.copy(alpha = alpha),
+            style = Stroke(
+                width = w * if (strand.tone == 0) 0.006f else 0.005f,
+                cap = StrokeCap.Round,
+            ),
+        )
+
+        for (j in 1..strand.leaves) {
+            val t = j / (strand.leaves + 0.5f)
+            val u = 1f - t
+            val px = u * u * u * anchorX + 3f * u * u * t * c1x +
+                3f * u * t * t * c2x + t * t * t * tipX
+            val py = u * u * u * topY + 3f * u * u * t * c1y +
+                3f * u * t * t * c2y + t * t * t * tipY
+            val tx = 3f * u * u * (c1x - anchorX) + 6f * u * t * (c2x - c1x) +
+                3f * t * t * (tipX - c2x)
+            val ty = 3f * u * u * (c1y - topY) + 6f * u * t * (c2y - c1y) +
+                3f * t * t * (tipY - c2y)
+            val tangent = atan2(ty, tx)
+            val side = if (j % 2 == 0) 0.62f else -0.62f
+            val flutter = 0.20f * sin(wind * 1.4f + strand.phase + j * 0.7f)
+            val angle = tangent + side + flutter
+            val leafLength = w * (0.026f + 0.006f * (j % 3)) *
+                (1f + 0.07f * sin(wind * 2f + strand.phase + j))
+            val lx = px + cos(angle) * leafLength
+            val ly = py + sin(angle) * leafLength
+            val leafAlpha = alpha * (0.72f + 0.22f * sin(wind * 1.5f + j + strand.phase))
+            drawLine(
+                color = leafColor.copy(alpha = leafAlpha.coerceIn(0.25f, 1f)),
+                start = Offset(px, py),
+                end = Offset(lx, ly),
+                strokeWidth = w * 0.0075f,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+
+    // Soft vignette to pull the eye toward the grove and keep the type readable.
+    drawRect(
+        brush = Brush.radialGradient(
+            0f to Color.Transparent,
+            0.66f to Color.Transparent,
+            1f to Color(0xFF03100A).copy(alpha = 0.55f),
+            center = Offset(w * 0.58f, h * 0.32f),
+            radius = w * 1.05f,
+        ),
+    )
+
+    // Slow golden pollen motes.
+    for (i in 0 until 14) {
+        val phase = (drift + i * 0.137f + 0.11f * sin(wind + i * 1.7f)) % 1f
+        val x = w * ((i * 0.193f + 0.07f) % 1f) + w * 0.02f * sin(wind * 0.8f + i * 2.1f)
+        val y = h * (0.94f - phase * 0.78f)
+        val r = w * (0.006f + 0.004f * (i % 3))
+        val alpha = 0.07f + 0.13f * ((sin(wind * 1.6f + i * 1.9f) + 1f) / 2f)
+        drawCircle(
+            color = Color(0xFFFFF1C9).copy(alpha = alpha),
+            radius = r,
+            center = Offset(x, y),
         )
     }
 }
