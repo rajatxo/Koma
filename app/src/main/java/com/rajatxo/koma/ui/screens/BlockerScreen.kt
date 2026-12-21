@@ -1,126 +1,224 @@
 package com.rajatxo.koma.ui.screens
 
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
-import com.rajatxo.koma.ui.komaDesignWidth
-import com.rajatxo.koma.ui.theme.CalSansFamily
-import com.rajatxo.koma.ui.theme.KomaColors
+import com.rajatxo.koma.R
+import kotlin.math.min
+
+// ── Lutea playlist cover scroll-away constants (Mochy's CoverSoft) ──
+private const val COVER_HEIGHT_FRACTION = 0.60f
+private const val COVER_FOLLOW = 0.8f
+private const val COVER_ZOOM = 0.22f
+private const val COVER_FADE_FROM = 0.2f
+private const val COVER_FADE_TO = 0.85f
+private const val COVER_DIM = 0.22f
+private const val DISSOLVE_RAMP_TO = 0.8f
+private const val BLUR_MAX_RADIUS_PX = 30f
+private const val BLUR_IN_TO = 0.55f
+private val ZoomOrigin = TransformOrigin(0.5f, 0.35f)
+
+// Test covers for now — swap for real Detox artwork later.
+private val DetoxCovers = listOf(
+    R.drawable.detox_cover_1,
+    R.drawable.detox_cover_2,
+    R.drawable.detox_cover_3,
+    R.drawable.detox_cover_4,
+)
+
+private fun smoothstep(from: Float, to: Float, x: Float): Float {
+    val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
 
 /**
  * Detox tab page. The "Detox" title top-left and bottom nav are owned by HomeScreen.
  *
- * A scrolling row of detox presets, Opal-style: big rounded cards, name, note and the
- * length of the reset. Cards are not tappable yet — the block engine comes next, so no
- * button is drawn that would do nothing.
+ * A full-bleed, swipeable cover carousel at the top (four test images for now).
+ * Scrolling up rides the cover away and blurs it exactly like Lutea's playlist page;
+ * the space below is ready for the blocker cards.
  */
 @Composable
 fun BlockerScreen(modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val w = komaDesignWidth(maxWidth, maxHeight)
-        val cardW = w * 0.62f
-        val cardH = cardW * 1.25f
-        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + maxHeight * 0.085f
-        val edge = w * 0.065f
+        val screenW = maxWidth
+        val screenH = maxHeight
+        val density = LocalDensity.current
+        // Same square cover rule as the Lutea playlist page: full width on a phone,
+        // never taller than 60% of the screen.
+        val coverH = minOf(screenW, screenH * COVER_HEIGHT_FRACTION)
+        val coverPx = with(density) { coverH.toPx() }.coerceAtLeast(1f)
 
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = top)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(w * 0.035f),
+        val listState = rememberLazyListState()
+        val progress = remember(listState, coverPx) {
+            derivedStateOf {
+                val offset = listState.firstVisibleItemScrollOffset.toFloat()
+                if (listState.firstVisibleItemIndex == 0) {
+                    (offset / coverPx).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Spacer(Modifier.width(edge))
-            Presets.forEach { DetoxCard(it, cardW, cardH) }
-            Spacer(Modifier.width(edge))
+            item(key = "cover") {
+                DetoxCoverCarousel(
+                    height = coverH,
+                    scrollProgress = { progress.value },
+                )
+            }
+            // Blocker cards land here next; this spacer gives the cover room to scroll
+            // away and blur for now.
+            item(key = "content") {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(screenH),
+                )
+            }
         }
     }
 }
 
-private class DetoxPreset(
-    val name: String,
-    val note: String,
-    val duration: String,
-    val top: Color,
-    val bottom: Color,
-)
-
-private val Presets = listOf(
-    DetoxPreset("Deep work", "No distracting apps", "2 hours", Color(0xFF1B3A42), Color(0xFF050809)),
-    DetoxPreset("Quiet hours", "No distracting apps", "8 hours", Color(0xFF2C3B2C), Color(0xFF070907)),
-    DetoxPreset("Day off", "No distracting apps", "1 day", Color(0xFF3B3122), Color(0xFF090705)),
-)
-
 @Composable
-private fun DetoxCard(preset: DetoxPreset, width: Dp, height: Dp) {
+private fun DetoxCoverCarousel(
+    height: Dp,
+    scrollProgress: () -> Float,
+) {
+    val pagerState = rememberPagerState(pageCount = { DetoxCovers.size })
+    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     Box(
-        Modifier
-            .width(width)
+        modifier = Modifier
+            .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(width * 0.10f))
-            .background(Brush.linearGradient(listOf(preset.top, preset.bottom)))
-            .background(
-                Brush.linearGradient(
-                    0f to Color.White.copy(alpha = 0.10f),
-                    0.55f to Color.Transparent,
-                ),
-            ),
+            .graphicsLayer {
+                val p = scrollProgress().coerceIn(0f, 1f)
+                translationY = p * size.height * -COVER_FOLLOW
+                val zoom = 1f + p * COVER_ZOOM
+                scaleX = zoom
+                scaleY = zoom
+                transformOrigin = ZoomOrigin
+                alpha = 1f - smoothstep(COVER_FADE_FROM, COVER_FADE_TO, p)
+                compositingStrategy =
+                    if (p > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            }
+            .drawWithContent {
+                drawContent()
+                val p = scrollProgress().coerceIn(0f, 1f)
+                if (p > 0f) {
+                    drawRect(Color.Black.copy(alpha = COVER_DIM * p))
+                    val clear = 0.1f + 0.45f * smoothstep(0f, DISSOLVE_RAMP_TO, p)
+                    val top = size.height * (1f - clear)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black,
+                            1f to Color.Transparent,
+                            startY = top,
+                            endY = size.height,
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                        size = androidx.compose.ui.geometry.Size(size.width, size.height - top),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
     ) {
-        Column(
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            Image(
+                painter = painterResource(DetoxCovers[page]),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (canBlur) {
+                            val p = scrollProgress().coerceIn(0f, 1f)
+                            val amount = smoothstep(0f, BLUR_IN_TO, p)
+                            if (amount > 0.01f) {
+                                val r = BLUR_MAX_RADIUS_PX * amount
+                                renderEffect = RenderEffect.createBlurEffect(
+                                    r, r, Shader.TileMode.CLAMP,
+                                ).asComposeRenderEffect()
+                            } else {
+                                renderEffect = null
+                            }
+                        }
+                    },
+            )
+        }
+
+        // Top/bottom scrims so the Detox title and nav stay readable over bright covers.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.38f),
+                        0.28f to Color.Transparent,
+                        0.70f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.55f),
+                    )
+                ),
+        )
+
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(width * 0.075f),
+                .align(Alignment.BottomCenter)
+                .padding(bottom = height * 0.055f),
+            horizontalArrangement = Arrangement.spacedBy(height * 0.018f),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = preset.name,
-                color = KomaColors.Cream,
-                fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.085f).sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(width * 0.012f))
-            Text(
-                text = preset.note,
-                color = KomaColors.Cream.copy(alpha = 0.62f),
-                fontFamily = CalSansFamily,
-                fontSize = (width.value * 0.052f).sp,
-            )
-            Spacer(Modifier.height(width * 0.06f))
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.13f))
-                    .padding(horizontal = width * 0.05f, vertical = width * 0.022f),
-            ) {
-                Text(
-                    text = preset.duration,
-                    color = KomaColors.Cream,
-                    fontFamily = CalSansFamily,
-                    fontSize = (width.value * 0.048f).sp,
+            repeat(DetoxCovers.size) { i ->
+                val active = pagerState.currentPage == i
+                Box(
+                    Modifier
+                        .size(if (active) height * 0.018f else height * 0.013f)
+                        .background(
+                            Color.White.copy(alpha = if (active) 0.95f else 0.42f),
+                            CircleShape,
+                        ),
                 )
             }
         }
