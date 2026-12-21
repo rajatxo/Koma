@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -177,6 +178,7 @@ fun HomeScreen() {
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -187,11 +189,11 @@ fun HomeScreen() {
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
-                Spacer(Modifier.width(width * 0.028f))
+                // Compact borderless fade-black capsule: search | three-dot menu.
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(width * 0.105f)
+                        .width(width * 0.205f)
+                        .height(width * 0.095f)
                         .clip(RoundedCornerShape(percent = 50))
                         .background(
                             Brush.horizontalGradient(
@@ -199,23 +201,37 @@ fun HomeScreen() {
                                 0.55f to Color.Black.copy(alpha = 0.42f),
                                 1f to Color.Black.copy(alpha = 0.62f),
                             ),
-                        )
-                        .padding(horizontal = width * 0.038f),
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DetoxSearchGlyph(
-                        size = width * 0.048f,
-                        tint = KomaColors.Cream.copy(alpha = 0.72f),
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DetoxSearchGlyph(
+                            size = width * 0.045f,
+                            tint = KomaColors.Cream.copy(alpha = 0.78f),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(width * 0.095f * 0.55f)
+                            .background(KomaColors.Cream.copy(alpha = 0.22f)),
                     )
-                    Spacer(Modifier.width(width * 0.022f))
-                    Text(
-                        text = "Search",
-                        color = KomaColors.Cream.copy(alpha = 0.72f),
-                        fontFamily = CalSansFamily,
-                        fontSize = with(LocalDensity.current) { (width * 0.038f).toSp() },
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 1,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DetoxMoreGlyph(
+                            size = width * 0.045f,
+                            tint = KomaColors.Cream.copy(alpha = 0.78f),
+                        )
+                    }
                 }
             }
         }
@@ -260,6 +276,20 @@ fun HomeScreen() {
         ) {
             SettingsScreen(onClose = { settingsOpen = false })
         }
+    }
+}
+
+/** Three-dot menu glyph for the Detox capsule (drawn in code, no drawable). */
+@Composable
+private fun DetoxMoreGlyph(size: Dp, tint: Color) {
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension * 0.135f
+        val cy = this.size.height / 2f
+        val cx = this.size.width / 2f
+        val gap = this.size.width * 0.29f
+        drawCircle(tint, r, Offset(cx - gap, cy))
+        drawCircle(tint, r, Offset(cx, cy))
+        drawCircle(tint, r, Offset(cx + gap, cy))
     }
 }
 

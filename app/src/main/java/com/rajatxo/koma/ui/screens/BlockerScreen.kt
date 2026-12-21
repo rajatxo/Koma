@@ -1,5 +1,6 @@
 package com.rajatxo.koma.ui.screens
 
+import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -27,9 +28,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -55,8 +59,10 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -161,11 +167,14 @@ private val DetoxActivities = listOf(
     DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1h"),
 )
 
-// Open on the willow-tree walking cover; the pager loops in both directions.
+// First run opens on the willow-tree walking cover; after that the pager
+// resumes the last settled cover. The huge virtual count loops both ways.
 private const val DetoxDefaultIndex = 1
+private const val DetoxLastCoverKey = "detox_last_cover"
+private const val DetoxPrefs = "koma_prefs"
 private const val DetoxPageCount = 1_000_000
-private val DetoxStartPage =
-    (DetoxPageCount / 2 / DetoxActivities.size) * DetoxActivities.size + DetoxDefaultIndex
+private fun detoxStartPage(index: Int): Int =
+    (DetoxPageCount / 2 / DetoxActivities.size) * DetoxActivities.size + index
 
 private fun smoothstep(from: Float, to: Float, x: Float): Float {
     val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
@@ -232,10 +241,26 @@ private fun DetoxCoverCarousel(
     height: Dp,
     scrollProgress: () -> Float,
 ) {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences(DetoxPrefs, Context.MODE_PRIVATE)
+    }
+    val startPage = remember(prefs) {
+        val saved = prefs.getInt(DetoxLastCoverKey, DetoxDefaultIndex)
+            .coerceIn(0, DetoxActivities.size - 1)
+        detoxStartPage(saved)
+    }
     val pagerState = rememberPagerState(
-        initialPage = DetoxStartPage,
+        initialPage = startPage,
         pageCount = { DetoxPageCount },
     )
+    LaunchedEffect(pagerState, prefs) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            prefs.edit()
+                .putInt(DetoxLastCoverKey, page % DetoxActivities.size)
+                .apply()
+        }
+    }
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     // Curved while the finger is dragging/flinging, flattening as it settles.
     val swipeCurve by animateFloatAsState(
@@ -386,7 +411,7 @@ private fun DetoxCoverCarousel(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = height * 0.075f),
+                .padding(bottom = height * 0.105f),
             horizontalArrangement = Arrangement.spacedBy(height * 0.018f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -516,6 +541,20 @@ private fun DetoxCoverOverlay(
     val titleSize = with(density) { (width * 0.068f).toSp() }
     val timerSize = with(density) { (width * 0.042f).toSp() }
     val startSize = with(density) { (width * 0.044f).toSp() }
+    val titleShadow = with(density) {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.74f),
+            offset = Offset(0f, 2.dp.toPx()),
+            blurRadius = 7.dp.toPx(),
+        )
+    }
+    val timerShadow = with(density) {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.72f),
+            offset = Offset(0f, 1.5.dp.toPx()),
+            blurRadius = 5.dp.toPx(),
+        )
+    }
     val cream = KomaColors.Cream
 
     Box(
@@ -547,6 +586,7 @@ private fun DetoxCoverOverlay(
                 fontFamily = CalSansFamily,
                 fontSize = titleSize,
                 fontWeight = FontWeight.SemiBold,
+                style = TextStyle(shadow = titleShadow),
                 maxLines = 1,
             )
             Spacer(Modifier.height(height * 0.024f))
@@ -564,6 +604,7 @@ private fun DetoxCoverOverlay(
                     fontFamily = CalSansFamily,
                     fontSize = timerSize,
                     fontWeight = FontWeight.Normal,
+                    style = TextStyle(shadow = timerShadow),
                     maxLines = 1,
                 )
             }
@@ -595,6 +636,7 @@ private fun DetoxCoverOverlay(
                     fontFamily = CalSansFamily,
                     fontSize = startSize,
                     fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(shadow = timerShadow),
                     maxLines = 1,
                 )
             }
