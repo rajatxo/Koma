@@ -21,10 +21,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -51,6 +52,55 @@ private const val DISSOLVE_RAMP_TO = 0.8f
 private const val BLUR_MAX_RADIUS_PX = 30f
 private const val BLUR_IN_TO = 0.55f
 private val ZoomOrigin = TransformOrigin(0.5f, 0.35f)
+
+// Blend gradient copied from Lutea's PlaylistCoverBackground: clear until 0.56,
+// 78% background at 0.84, solid background at 1.0.
+private const val BLEND_CLEAR_UNTIL = 0.56f
+private const val BLEND_MID_AT = 0.84f
+private const val BLEND_MID_ALPHA = 0.78f
+private const val BLEND_JOIN_SLOPE = 1.5f
+private const val BLEND_STEPS = 8
+private const val SCRIM_ALPHA = 0.34f
+private const val SCRIM_END = 0.24f
+
+private val TopScrimBrush: Brush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = SCRIM_ALPHA),
+    SCRIM_END to Color.Black.copy(alpha = 0f),
+    1f to Color.Black.copy(alpha = 0f),
+)
+
+/** Cubic Hermite (same as Lutea's blend). */
+private fun hermite(t: Float, p0: Float, m0: Float, p1: Float, m1: Float): Float {
+    val t2 = t * t
+    val t3 = t2 * t
+    return (2f * t3 - 3f * t2 + 1f) * p0 +
+        (t3 - 2f * t2 + t) * m0 +
+        (-2f * t3 + 3f * t2) * p1 +
+        (t3 - t2) * m1
+}
+
+/** Cover -> black blend stops, copied from Lutea's blendStops. */
+private fun blendStops(bg: Color): Array<Pair<Float, Color>> {
+    val clear = bg.copy(alpha = 0f)
+    val stops = ArrayList<Pair<Float, Color>>(2 + BLEND_STEPS * 2)
+    stops.add(0f to clear)
+    stops.add(BLEND_CLEAR_UNTIL to clear)
+
+    val firstLen = BLEND_MID_AT - BLEND_CLEAR_UNTIL
+    for (i in 1..BLEND_STEPS) {
+        val t = i / BLEND_STEPS.toFloat()
+        val a = hermite(t, 0f, 0f, BLEND_MID_ALPHA, BLEND_JOIN_SLOPE * firstLen)
+        stops.add((BLEND_CLEAR_UNTIL + firstLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
+    }
+
+    val secondLen = 1f - BLEND_MID_AT
+    for (i in 1..BLEND_STEPS) {
+        val t = i / BLEND_STEPS.toFloat()
+        val a = hermite(t, BLEND_MID_ALPHA, BLEND_JOIN_SLOPE * secondLen, 1f, 0f)
+        stops.add((BLEND_MID_AT + secondLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
+    }
+    return stops.toTypedArray()
+}
 
 // Test covers for now — swap for real Detox artwork later.
 private val DetoxCovers = listOf(
@@ -162,51 +212,59 @@ private fun DetoxCoverCarousel(
                 }
             },
     ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            Image(
-                painter = painterResource(DetoxCovers[page]),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (canBlur) {
-                            val p = scrollProgress().coerceIn(0f, 1f)
-                            val amount = smoothstep(0f, BLUR_IN_TO, p)
-                            if (amount > 0.01f) {
-                                val r = BLUR_MAX_RADIUS_PX * amount
-                                renderEffect = RenderEffect.createBlurEffect(
-                                    r, r, Shader.TileMode.CLAMP,
-                                ).asComposeRenderEffect()
-                            } else {
-                                renderEffect = null
-                            }
+        // Blur the whole pager layer with scroll progress (same 0 -> 30px look as Lutea's cover).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (canBlur) {
+                        val p = scrollProgress().coerceIn(0f, 1f)
+                        val amount = smoothstep(0f, BLUR_IN_TO, p)
+                        if (amount > 0.01f) {
+                            val r = BLUR_MAX_RADIUS_PX * amount
+                            renderEffect = RenderEffect.createBlurEffect(
+                                r, r, Shader.TileMode.CLAMP,
+                            ).asComposeRenderEffect()
+                        } else {
+                            renderEffect = null
                         }
-                    },
-            )
+                    }
+                },
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                Image(
+                    painter = painterResource(DetoxCovers[page]),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
-        // Top/bottom scrims so the Detox title and nav stay readable over bright covers.
+        // Lutea's cover -> background blend: bottom of the art dissolves into pure black.
         Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.38f),
-                        0.28f to Color.Transparent,
-                        0.70f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.55f),
-                    )
-                ),
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val brush = Brush.verticalGradient(*blendStops(Color.Black))
+                    onDrawBehind { drawRect(brush) }
+                },
+        )
+
+        // Top scrim (status bar / Detox title legibility), same as Lutea.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind { drawRect(TopScrimBrush) },
         )
 
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = height * 0.055f),
+                .padding(bottom = height * 0.075f),
             horizontalArrangement = Arrangement.spacedBy(height * 0.018f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
