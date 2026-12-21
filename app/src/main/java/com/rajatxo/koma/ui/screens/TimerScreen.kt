@@ -1030,13 +1030,7 @@ private fun ModeRow(
                         .weight(1f)
                         .height(pillH)
                         .clip(CircleShape)
-                        .background(
-                            if (selected) {
-                                Brush.verticalGradient(listOf(Color(0xFF9DA1A7), Color(0xFF6E7278)))
-                            } else {
-                                SolidColor(Color.Transparent)
-                            },
-                        )
+                        .background(if (selected) Color.White else Color.Transparent)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -1860,9 +1854,7 @@ private fun FocusButton(modifier: Modifier, fontSize: TextUnit, onClick: () -> U
     Box(
         modifier
             .clip(CircleShape)
-            .background(GoldSilverBrush)
-            .background(GoldGloss)
-            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+            .background(Color.White)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
