@@ -525,7 +525,7 @@ fun TimerScreen() {
         val contentW = telegramNavMetrics(maxWidth, maxHeight).barWidth
         val tagH = maxHeight * TagHeightF          // the tag word
         val modeH = maxHeight * ModeHeightF        // and the three mode labels right under it
-        val gapCapsule = maxHeight * 0.0149f
+        val gapCapsule = maxHeight * 0.023f
         val pillH = maxHeight * PillHeightF
         val openH = maxHeight * 0.138f
         val gapStart = maxHeight * 0.024f
@@ -554,6 +554,7 @@ fun TimerScreen() {
                     width = contentW,
                     tagH = tagH,
                     rowH = modeH,
+                    gap = gapCapsule,
                     tag = tag,
                     tagOpen = tagOpen,
                     onTagToggle = {
@@ -992,7 +993,7 @@ private fun ModeRow(
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val inset = height * 0.085f
+    val inset = height * 0.105f              // just a little slimmer than the outer capsule
     val icon = height * 0.36f
     val gap = height * 0.065f
     val slotW = (width - inset * 2f) / 3f
@@ -1029,7 +1030,13 @@ private fun ModeRow(
                         .weight(1f)
                         .height(pillH)
                         .clip(CircleShape)
-                        .background(if (selected) ChipGreySelected else Color.Transparent)
+                        .background(
+                            if (selected) {
+                                Brush.verticalGradient(listOf(Color(0xFF9DA1A7), Color(0xFF6E7278)))
+                            } else {
+                                SolidColor(Color.Transparent)
+                            },
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -1083,6 +1090,7 @@ private fun TopBlock(
     width: Dp,
     tagH: Dp,
     rowH: Dp,
+    gap: Dp,
     tag: String,
     tagOpen: Boolean,
     onTagToggle: () -> Unit,
@@ -1099,8 +1107,7 @@ private fun TopBlock(
         fontSize = (tagH.value * 0.53f).sp,
     )
 
-    val tagGap = tagH * 0.30f                 // breathing room between the tag and the mode capsule
-    val areaH = tagH + tagGap + rowH
+    val areaH = tagH + gap + rowH             // same gap above and below the mode capsule
     Box(Modifier.width(width).height(areaH)) {
         AnimatedVisibility(
             visible = !tagOpen && !showPresets,
