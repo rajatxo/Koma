@@ -34,12 +34,13 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import com.rajatxo.koma.R
-import kotlin.math.min
 
 // ── Lutea playlist cover scroll-away constants (Mochy's CoverSoft) ──
 private const val COVER_HEIGHT_FRACTION = 0.60f
@@ -60,12 +61,17 @@ private const val BLEND_MID_AT = 0.84f
 private const val BLEND_MID_ALPHA = 0.78f
 private const val BLEND_JOIN_SLOPE = 1.5f
 private const val BLEND_STEPS = 8
-private const val SCRIM_ALPHA = 0.34f
-private const val SCRIM_END = 0.24f
+
+// Mochy-style top band: the cover is softly blurred under the header and fades
+// more dark toward the status bar so the title + search capsule stay legible.
+private const val TOP_BLUR_FRACTION = 0.46f
+private const val TOP_BLUR_RADIUS_PX = 22f
+private const val TOP_MASK_STEPS = 24
 
 private val TopScrimBrush: Brush = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = SCRIM_ALPHA),
-    SCRIM_END to Color.Black.copy(alpha = 0f),
+    0f to Color.Black.copy(alpha = 0.58f),
+    0.18f to Color.Black.copy(alpha = 0.26f),
+    0.42f to Color.Black.copy(alpha = 0f),
     1f to Color.Black.copy(alpha = 0f),
 )
 
@@ -125,12 +131,11 @@ private fun smoothstep(from: Float, to: Float, x: Float): Float {
 @Composable
 fun BlockerScreen(modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val screenW = maxWidth
         val screenH = maxHeight
         val density = LocalDensity.current
-        // Same square cover rule as the Lutea playlist page: full width on a phone,
-        // never taller than 60% of the screen.
-        val coverH = minOf(screenW, screenH * COVER_HEIGHT_FRACTION)
+        // Mochy hero placement: full width from the very top (behind the status
+        // bar), 60% of the screen height tall rather than a square.
+        val coverH = screenH * COVER_HEIGHT_FRACTION
         val coverPx = with(density) { coverH.toPx() }.coerceAtLeast(1f)
 
         val listState = rememberLazyListState()
@@ -175,6 +180,16 @@ private fun DetoxCoverCarousel(
 ) {
     val pagerState = rememberPagerState(pageCount = { DetoxCovers.size })
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // Recorded once so the top band can draw the same frame blurred without a
+    // second pager; at rest the recording is still cheap (one blit).
+    val coverLayer = rememberGraphicsLayer()
+    val topMask = remember {
+        Array(TOP_MASK_STEPS + 1) { i ->
+            val t = i / TOP_MASK_STEPS.toFloat()
+            val eased = t * t * (3f - 2f * t)
+            t to Color.Black.copy(alpha = 1f - eased)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -212,34 +227,87 @@ private fun DetoxCoverCarousel(
                 }
             },
     ) {
-        // Blur the whole pager layer with scroll progress (same 0 -> 30px look as Lutea's cover).
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
+                .then(
                     if (canBlur) {
-                        val p = scrollProgress().coerceIn(0f, 1f)
-                        val amount = smoothstep(0f, BLUR_IN_TO, p)
-                        if (amount > 0.01f) {
-                            val r = BLUR_MAX_RADIUS_PX * amount
-                            renderEffect = RenderEffect.createBlurEffect(
-                                r, r, Shader.TileMode.CLAMP,
-                            ).asComposeRenderEffect()
-                        } else {
-                            renderEffect = null
+                        Modifier.drawWithContent {
+                            // Re-record as the pager moves so the blurred band tracks the visible page.
+                            pagerState.currentPage
+                            pagerState.currentPageOffsetFraction
+                            coverLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(coverLayer)
                         }
-                    }
-                },
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                Image(
-                    painter = painterResource(DetoxCovers[page]),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+            // Blur the whole pager layer with scroll progress (same 0 -> 30px look as Lutea's cover).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (canBlur) {
+                            val p = scrollProgress().coerceIn(0f, 1f)
+                            val amount = smoothstep(0f, BLUR_IN_TO, p)
+                            val r = BLUR_MAX_RADIUS_PX * amount
+                            if (r > 0.5f) {
+                                renderEffect = RenderEffect.createBlurEffect(
+                                    r, r, Shader.TileMode.CLAMP,
+                                ).asComposeRenderEffect()
+                            } else {
+                                renderEffect = null
+                            }
+                        }
+                    },
+            ) {
+                HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    Image(
+                        painter = painterResource(DetoxCovers[page]),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        // Dark blurred band on top: a blurred copy of the cover under the header,
+        // melted into the sharp art with a smoothstep mask (no visible edge).
+        if (canBlur) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(height * TOP_BLUR_FRACTION)
+                    .graphicsLayer {
+                        clip = true
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(*topMask),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            clip = true
+                            renderEffect = RenderEffect.createBlurEffect(
+                                TOP_BLUR_RADIUS_PX,
+                                TOP_BLUR_RADIUS_PX,
+                                Shader.TileMode.CLAMP,
+                            ).asComposeRenderEffect()
+                        }
+                        .drawBehind { drawLayer(coverLayer) },
                 )
             }
         }

@@ -5,6 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +36,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -151,27 +159,65 @@ fun HomeScreen() {
             )
         }
 
-        // Detox has no header either; its page title sits top-left like Focus.
+        // Detox has no header either; its page title sits top-left like Focus,
+        // with the long borderless fade-black search capsule beside it.
         AnimatedVisibility(
             visible = activeTab == KomaTab.Blocker,
             enter = fadeIn(tween(260)),
             exit = fadeOut(tween(160)),
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .fillMaxWidth()
                 .padding(
                     start = width * 0.065f,
+                    end = width * 0.065f,
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         height * 0.012f,
                 ),
         ) {
-            Text(
-                text = "Detox",
-                color = KomaColors.Cream,
-                fontFamily = CalSansFamily,
-                fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Detox",
+                    color = KomaColors.Cream,
+                    fontFamily = CalSansFamily,
+                    fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(width * 0.028f))
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(width * 0.105f)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to Color.Black.copy(alpha = 0.20f),
+                                0.55f to Color.Black.copy(alpha = 0.42f),
+                                1f to Color.Black.copy(alpha = 0.62f),
+                            ),
+                        )
+                        .padding(horizontal = width * 0.038f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DetoxSearchGlyph(
+                        size = width * 0.048f,
+                        tint = KomaColors.Cream.copy(alpha = 0.72f),
+                    )
+                    Spacer(Modifier.width(width * 0.022f))
+                    Text(
+                        text = "Search",
+                        color = KomaColors.Cream.copy(alpha = 0.72f),
+                        fontFamily = CalSansFamily,
+                        fontSize = with(LocalDensity.current) { (width * 0.038f).toSp() },
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
         // White nav capsule, centred at the bottom, nav inset owned here.
@@ -214,6 +260,24 @@ fun HomeScreen() {
         ) {
             SettingsScreen(onClose = { settingsOpen = false })
         }
+    }
+}
+
+/** Magnifier glyph for the Detox search capsule (drawn in code, no drawable). */
+@Composable
+private fun DetoxSearchGlyph(size: Dp, tint: Color) {
+    Canvas(Modifier.size(size)) {
+        val stroke = this.size.minDimension * 0.10f
+        val r = this.size.minDimension * 0.30f
+        val c = Offset(this.size.width * 0.42f, this.size.height * 0.42f)
+        drawCircle(color = tint, radius = r, center = c, style = Stroke(width = stroke))
+        drawLine(
+            color = tint,
+            start = Offset(c.x + r * 0.72f, c.y + r * 0.72f),
+            end = Offset(this.size.width * 0.86f, this.size.height * 0.86f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
     }
 }
 
