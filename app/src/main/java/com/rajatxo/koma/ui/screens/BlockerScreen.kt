@@ -164,7 +164,7 @@ private object DetoxHeader {
         return smoothstep(track.takeoverY(), anchor.y, track.centerY())
     }
 
-    /** 0 = "Group Blocking", 1 = "App limits" has fully taken its place. */
+    /** 0 = "Group Blocking", 1 = "Mindful Launch" has fully taken its place. */
     fun morphLimits(): Float {
         val anchor = title
         val track = limits
@@ -248,7 +248,7 @@ fun DetoxMorphTitle(
             maxLines = 1,
         )
         Text(
-            text = "App limits",
+            text = "Mindful Launch",
             modifier = Modifier.graphicsLayer {
                 val t = DetoxHeader.morphLimits()
                 val track = DetoxHeader.limits
@@ -533,7 +533,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 }
                             }
                             Spacer(Modifier.height(headingGap))
-                            // Heading, boxes and App limits scroll as one block, nudged up a little.
+                            // Heading, boxes and Mindful Launch scroll as one block, nudged up a little.
                             Column(
                                 modifier = Modifier.offset(y = -(uiW * 0.04f)),
                             ) {
@@ -559,10 +559,10 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
                             DetoxGroupsSection(width = uiW)
-                            // Same gap as above the boxes: card labels -> App limits.
+                            // Same gap as above the boxes: card labels -> Mindful Launch.
                             Spacer(Modifier.height(uiW * 0.04f))
                             Text(
-                                text = "App limits",
+                                text = "Mindful Launch",
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onGloballyPositioned {
@@ -581,7 +581,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                             )
-                            // App limits content can follow in this same block.
+                            // Mindful Launch content can follow in this same block.
                             }
                         }
                     }

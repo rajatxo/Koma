@@ -39,6 +39,14 @@ val CalSansFamily = FontFamily(
     Font(R.font.cal_sans_semibold, FontWeight.Bold),
 )
 
+/** Poppins, bundled in res/font/poppins_*.ttf. Detox card labels. */
+val PoppinsFamily = FontFamily(
+    Font(R.font.poppins_regular, FontWeight.Normal),
+    Font(R.font.poppins_medium, FontWeight.Medium),
+    Font(R.font.poppins_medium, FontWeight.SemiBold),
+    Font(R.font.poppins_medium, FontWeight.Bold),
+)
+
 /** Cakra, bundled in res/font/cakra_normal.otf (SIL OFL 1.1). Splash wordmark. */
 val CakraFamily = FontFamily(
     Font(R.font.cakra_normal, FontWeight.Normal),

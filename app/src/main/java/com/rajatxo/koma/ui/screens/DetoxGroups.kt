@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -248,7 +249,7 @@ private fun DetoxGroupCard(
     group: DetoxAppGroup,
 ) {
     val density = LocalDensity.current
-    val titleSize = with(density) { (cardWidth * 0.098f).toSp() }
+    val titleSize = with(density) { (cardWidth * 0.092f).toSp() }
     val cardScale = 0.93f
     val iconSize = cardWidth * 0.315f * cardScale
     val gap = cardWidth * 0.085f * cardScale
@@ -294,6 +295,7 @@ private fun DetoxGroupCard(
             color = KomaColors.Cream,
             fontFamily = CalSansFamily,
             fontSize = titleSize,
+            fontFamily = PoppinsFamily,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
@@ -362,7 +364,7 @@ private fun OverflowSlot(extra: Int, size: Dp) {
 @Composable
 private fun DetoxCustomGroupCard(cardWidth: Dp) {
     val density = LocalDensity.current
-    val titleSize = with(density) { (cardWidth * 0.098f).toSp() }
+    val titleSize = with(density) { (cardWidth * 0.092f).toSp() }
     Column(
         modifier = Modifier.width(cardWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -418,6 +420,7 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
             color = KomaColors.Cream,
             fontFamily = CalSansFamily,
             fontSize = titleSize,
+            fontFamily = PoppinsFamily,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
