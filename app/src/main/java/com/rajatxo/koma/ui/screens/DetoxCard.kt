@@ -5,10 +5,14 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -24,18 +28,31 @@ private const val CORNER = 0.31f
 private const val CORNER_CURVE = 2.7f
 private const val CORNER_STEPS = 24
 
+// One fixed card colour pair, same grey as before, whatever cover is showing.
+private val CardDark = Color(0xFF0C0C0E)
+private val CardLight = Color(0xFF92929D)
+
 /** Smooth "squircle" outline of the card. */
 val DetoxCardShape = GenericShape { size, _ -> squircle(size) }
 
-/** Plain dark card, no border, light gathered at the top centre. */
+/** Dark card lit by the soft white light mask, tinted with one fixed grey. */
 fun Modifier.detoxCard(): Modifier = drawWithCache {
-    val light = cachedLight(
-        size.width.roundToInt().coerceAtLeast(1),
-        size.height.roundToInt().coerceAtLeast(1),
-    )
-    val brush = ShaderBrush(ImageShader(light.asImageBitmap()))
+    val width = size.width.roundToInt().coerceAtLeast(1)
+    val height = size.height.roundToInt().coerceAtLeast(1)
+    val light = cachedLight(width, height)
     val outline = Path().apply { squircle(size) }
-    onDrawBehind { drawPath(outline, brush) }
+    val dstSize = IntSize(width, height)
+    onDrawBehind {
+        clipPath(outline) {
+            drawRect(CardDark)
+            drawImage(
+                image = light,
+                dstOffset = IntOffset.Zero,
+                dstSize = dstSize,
+                colorFilter = ColorFilter.tint(CardLight),
+            )
+        }
+    }
 }
 
 private fun Path.squircle(size: Size) {
@@ -62,14 +79,17 @@ private fun Path.squircle(size: Size) {
 
 private fun bend(value: Float): Float = sign(value) * abs(value).pow(2f / CORNER_CURVE)
 
-// All cards are the same size, so they share one bitmap.
-private var lightCache: Bitmap? = null
+// All cards are the same size, so they share one mask bitmap.
+private var maskCache: Bitmap? = null
 
-private fun cachedLight(width: Int, height: Int): Bitmap =
-    lightCache?.takeIf { it.width == width && it.height == height }
-        ?: cardLight(width, height).also { lightCache = it }
+private fun cachedLight(width: Int, height: Int): ImageBitmap {
+    val bitmap = maskCache?.takeIf { it.width == width && it.height == height }
+        ?: lightMask(width, height).also { maskCache = it }
+    return bitmap.asImageBitmap()
+}
 
-private fun cardLight(width: Int, height: Int): Bitmap {
+/** White pixels whose opacity is the amount of light on the card. */
+private fun lightMask(width: Int, height: Int): Bitmap {
     val pixels = IntArray(width * height)
     val noise = Random(1) // tiny dither, prevents colour banding
     for (row in 0 until height) {
@@ -87,16 +107,15 @@ private fun cardLight(width: Int, height: Int): Bitmap {
             val side = (1f - ramp(0f, 0.17f, min(u, 1f - u))) *
                 ramp(0.02f, 0.24f, v) * (1f - ramp(0.22f, 0.60f, v)) * 0.34f
 
-            val amount = 1f - (1f - top) * (1f - side)
-            val dither = noise.nextFloat() * 1.2f - 0.6f
-            fun channel(dark: Int, lit: Int) =
-                (dark + (lit - dark) * amount + dither).roundToInt().coerceIn(0, 255)
+            // A little extra light in both upper corners.
+            val corner = 0.16f *
+                exp(-((fromCentre - 0.31f) / 0.13f).pow(2) - ((v - 0.20f) / 0.12f).pow(2))
 
-            pixels[row * width + col] = android.graphics.Color.rgb(
-                channel(12, 146),
-                channel(12, 146),
-                channel(14, 157),
-            )
+            val amount = 1f - (1f - top) * (1f - side) * (1f - corner)
+            val alpha = (amount * 255f + noise.nextFloat() - 0.5f)
+                .roundToInt()
+                .coerceIn(0, 255)
+            pixels[row * width + col] = android.graphics.Color.argb(alpha, 255, 255, 255)
         }
     }
     return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)

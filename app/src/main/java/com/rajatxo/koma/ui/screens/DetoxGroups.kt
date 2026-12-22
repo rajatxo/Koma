@@ -220,7 +220,7 @@ internal fun DetoxGroupsSection(width: Dp) {
             .fillMaxWidth()
             .padding(top = width * 0.005f, bottom = width * 0.14f),
         contentPadding = PaddingValues(horizontal = width * 0.065f),
-        horizontalArrangement = Arrangement.spacedBy(width * 0.035f),
+        horizontalArrangement = Arrangement.spacedBy(width * 0.026f),
     ) {
         state.groups.forEach { group ->
             item(key = group.kind.name) {
