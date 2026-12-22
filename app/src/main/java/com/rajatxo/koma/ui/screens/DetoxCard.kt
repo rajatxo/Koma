@@ -39,14 +39,13 @@ val DetoxCardShape = GenericShape { size, _ -> squircle(size) }
 fun Modifier.detoxCard(): Modifier = drawWithCache {
     val width = size.width.roundToInt().coerceAtLeast(1)
     val height = size.height.roundToInt().coerceAtLeast(1)
-    val light = cachedLight(width, height)
     val outline = Path().apply { squircle(size) }
     val dstSize = IntSize(width, height)
     onDrawBehind {
         clipPath(outline) {
             drawRect(CardDark)
             drawImage(
-                image = light,
+                image = sharedMask,
                 dstOffset = IntOffset.Zero,
                 dstSize = dstSize,
                 colorFilter = ColorFilter.tint(CardLight),
@@ -79,22 +78,17 @@ private fun Path.squircle(size: Size) {
 
 private fun bend(value: Float): Float = sign(value) * abs(value).pow(2f / CORNER_CURVE)
 
-// One shared mask per card size (group boxes and the custom box differ slightly).
-private val MaskCache = java.util.concurrent.ConcurrentHashMap<Long, ImageBitmap>()
+// The mask is smooth, so one small bitmap stretched to any card size looks identical.
+private const val MASK_WIDTH = 256
+private const val MASK_HEIGHT = 251 // 1.02 card aspect
 
-private fun maskKey(width: Int, height: Int): Long =
-    (width.toLong() shl 32) or (height.toLong() and 0xffffffffL)
-
-private fun cachedLight(width: Int, height: Int): ImageBitmap {
-    val key = maskKey(width, height)
-    MaskCache[key]?.let { return it }
-    val bitmap = lightMask(width, height).asImageBitmap()
-    return MaskCache.putIfAbsent(key, bitmap) ?: bitmap
+private val sharedMask: ImageBitmap by lazy {
+    lightMask(MASK_WIDTH, MASK_HEIGHT).asImageBitmap()
 }
 
-/** Build a card light mask ahead of time (e.g. during the splash). */
-internal fun warmDetoxCardLight(widthPx: Int, heightPx: Int) {
-    if (widthPx > 0 && heightPx > 0) cachedLight(widthPx, heightPx)
+/** Build the card light mask ahead of time (e.g. during the splash). */
+internal fun warmDetoxCardLight() {
+    sharedMask
 }
 
 /** White pixels whose opacity is the amount of light on the card. */

@@ -1,6 +1,7 @@
 package com.rajatxo.koma.ui.screens
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -37,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -53,11 +55,13 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -80,6 +84,8 @@ import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
@@ -313,6 +319,39 @@ private val DetoxActivities = listOf(
     DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30m"),
     DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1h"),
 )
+
+// Decoded cover art, warmed during the splash so the carousel opens instantly.
+private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
+
+internal fun warmDetoxCovers(context: Context) {
+    val res = context.applicationContext.resources
+    DetoxActivities.forEach { activity ->
+        if (!DetoxCoverCache.containsKey(activity.cover)) {
+            runCatching {
+                BitmapFactory.decodeResource(res, activity.cover)?.let {
+                    DetoxCoverCache[activity.cover] = it.asImageBitmap()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberDetoxCover(id: Int): ImageBitmap? {
+    val context = LocalContext.current
+    val bitmap by produceState(initialValue = DetoxCoverCache[id], key1 = id) {
+        if (value == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    BitmapFactory.decodeResource(context.resources, id)?.asImageBitmap()
+                }.getOrNull()
+            }
+            if (loaded != null) DetoxCoverCache[id] = loaded
+            value = loaded
+        }
+    }
+    return bitmap
+}
 
 // First run opens on the willow-tree walking cover; after that the pager
 // resumes the last settled cover. The huge virtual count loops both ways.
@@ -696,6 +735,7 @@ private fun DetoxCoverPage(
     height: Dp,
 ) {
     val activity = DetoxActivities[page % DetoxActivities.size]
+    val cover = rememberDetoxCover(activity.cover)
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
@@ -724,20 +764,30 @@ private fun DetoxCoverPage(
                     }
                 },
         ) {
-            Image(
-                painter = painterResource(activity.cover),
-                contentDescription = activity.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val d = pageOffset().coerceIn(-1f, 1f)
-                        val scale = 1f + 2f * SWIPE_MEDIA_TRAVEL * abs(d)
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = d * size.width * SWIPE_MEDIA_TRAVEL
-                    },
-            )
+            val coverModifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val d = pageOffset().coerceIn(-1f, 1f)
+                    val scale = 1f + 2f * SWIPE_MEDIA_TRAVEL * abs(d)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = d * size.width * SWIPE_MEDIA_TRAVEL
+                }
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = activity.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = coverModifier,
+                )
+            } else {
+                Image(
+                    painter = painterResource(activity.cover),
+                    contentDescription = activity.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = coverModifier,
+                )
+            }
             // Lutea's cover -> background blend: bottom of the art dissolves into pure black.
             Box(
                 modifier = Modifier
