@@ -212,7 +212,7 @@ fun DetoxMorphTitle(
                 if (t > 0f && track != null) {
                     // Starts exactly over the in-list heading, ends as the title.
                     val from = track.textSizePx / titlePx
-                    scaleX = from + (1f - from) * t
+                    scaleX = from * (1f + 0.2f * t)
                     scaleY = scaleX
                     transformOrigin = TransformOrigin(0f, 0.5f)
                     translationX = (track.left() - DetoxHeader.title.x) * (1f - t)
@@ -328,6 +328,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             initialPage = startPage,
             pageCount = { DetoxPageCount },
         )
+        val accent = rememberDetoxAccent(pagerState, DetoxActivities.map { it.cover })
         LaunchedEffect(pagerState, prefs) {
             snapshotFlow { pagerState.settledPage }.collect { page ->
                 prefs.edit()
@@ -481,7 +482,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            DetoxGroupsSection(width = uiW)
+                            DetoxGroupsSection(width = uiW, accent = accent)
                             // More Detox options (blocker, notification summary, mindful launch)
                             // can follow in this same block.
                         }

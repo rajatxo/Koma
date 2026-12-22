@@ -200,7 +200,7 @@ internal fun warmDetoxGroups(context: Context) {
 }
 
 @Composable
-internal fun DetoxGroupsSection(width: Dp) {
+internal fun DetoxGroupsSection(width: Dp, accent: () -> Color) {
     val context = LocalContext.current
     val cached = DetoxGroupsCache
     val state by produceState(
@@ -228,6 +228,7 @@ internal fun DetoxGroupsSection(width: Dp) {
                     cardWidth = cardWidth,
                     group = group,
                     loaded = state.loaded,
+                    accent = accent,
                 )
             }
         }
@@ -242,25 +243,26 @@ private fun DetoxGroupCard(
     cardWidth: Dp,
     group: DetoxAppGroup,
     loaded: Boolean,
+    accent: () -> Color,
 ) {
     val shape = RoundedCornerShape(cardWidth * 0.13f)
     val density = LocalDensity.current
     val titleSize = with(density) { (cardWidth * 0.105f).toSp() }
     val subSize = with(density) { (cardWidth * 0.084f).toSp() }
-    val iconSize = cardWidth * 0.315f
-    val gap = cardWidth * 0.085f
+    val cardScale = 0.93f
+    val iconSize = cardWidth * 0.315f * cardScale
+    val gap = cardWidth * 0.085f * cardScale
     Column(
         modifier = Modifier.width(cardWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(cardScale)
                 .aspectRatio(1.02f)
                 .clip(shape)
-                .background(Color(0xFF1B1B1D))
-                .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
-                .padding(cardWidth * 0.10f),
+                .detoxGlow(accent)
+                .padding(cardWidth * 0.10f * cardScale),
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
