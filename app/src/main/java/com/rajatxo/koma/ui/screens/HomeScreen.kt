@@ -181,13 +181,8 @@ fun HomeScreen() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Detox",
-                    color = KomaColors.Cream,
-                    fontFamily = CalSansFamily,
+                DetoxMorphTitle(
                     fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
                 )
                 // Compact borderless fade-black capsule: search | three-dot menu.
                 Row(
