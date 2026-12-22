@@ -371,10 +371,8 @@ private fun OverflowSlot(extra: Int, size: Dp) {
 
 @Composable
 private fun DetoxCustomGroupCard(cardWidth: Dp) {
-    val shape = RoundedCornerShape(cardWidth * 0.13f)
     val density = LocalDensity.current
     val titleSize = with(density) { (cardWidth * 0.105f).toSp() }
-    val subSize = with(density) { (cardWidth * 0.084f).toSp() }
     Column(
         modifier = Modifier.width(cardWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -383,57 +381,55 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.02f)
-                .clip(shape)
-                .background(Color(0xFF171719))
-                .border(1.dp, Color.White.copy(alpha = 0.11f), shape),
+                .detoxCard(),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(cardWidth * 0.32f)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2A2A2D))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(Modifier.size(cardWidth * 0.14f)) {
-                    val stroke = size.minDimension * 0.11f
-                    val color = KomaColors.Cream
-                    drawLine(
-                        color,
-                        androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.12f),
-                        androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.88f),
-                        stroke,
-                        StrokeCap.Round,
-                    )
-                    drawLine(
-                        color,
-                        androidx.compose.ui.geometry.Offset(size.width * 0.12f, size.height * 0.5f),
-                        androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.5f),
-                        stroke,
-                        StrokeCap.Round,
-                    )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Create group block",
+                    color = KomaColors.Cream,
+                    fontFamily = CalSansFamily,
+                    fontSize = with(density) { (cardWidth * 0.084f).toSp() },
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(cardWidth * 0.09f))
+                Box(
+                    modifier = Modifier
+                        .size(cardWidth * 0.26f)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2A2A2D)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(cardWidth * 0.12f)) {
+                        val stroke = size.minDimension * 0.11f
+                        val color = KomaColors.Cream
+                        drawLine(
+                            color,
+                            androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.12f),
+                            androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.88f),
+                            stroke,
+                            StrokeCap.Round,
+                        )
+                        drawLine(
+                            color,
+                            androidx.compose.ui.geometry.Offset(size.width * 0.12f, size.height * 0.5f),
+                            androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.5f),
+                            stroke,
+                            StrokeCap.Round,
+                        )
+                    }
                 }
             }
         }
         Spacer(Modifier.height(cardWidth * 0.085f))
         Text(
-            text = "Custom group",
+            text = "Custom blocking",
             color = KomaColors.Cream,
             fontFamily = CalSansFamily,
             fontSize = titleSize,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-        )
-        Spacer(Modifier.height(cardWidth * 0.02f))
-        Text(
-            text = "Create custom group block",
-            color = KomaColors.Cream.copy(alpha = 0.52f),
-            fontFamily = CalSansFamily,
-            fontSize = subSize,
-            fontWeight = FontWeight.Normal,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
         )
     }
 }

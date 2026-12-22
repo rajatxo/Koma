@@ -36,7 +36,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,7 +67,6 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -150,11 +148,20 @@ private object DetoxHeader {
     /** Left edge and vertical centre of HomeScreen's title. */
     var title by mutableStateOf(Offset.Unspecified)
     var heading by mutableStateOf<HeadingTrack?>(null)
+    var limits by mutableStateOf<HeadingTrack?>(null)
 
     /** 0 = "Detox", 1 = "Group Blocking" has fully taken its place. */
     fun morph(): Float {
         val anchor = title
         val track = heading
+        if (anchor == Offset.Unspecified || track == null) return 0f
+        return smoothstep(track.takeoverY(), anchor.y, track.centerY())
+    }
+
+    /** 0 = "Group Blocking", 1 = "App limits" has fully taken its place. */
+    fun morphLimits(): Float {
+        val anchor = title
+        val track = limits
         if (anchor == Offset.Unspecified || track == null) return 0f
         return smoothstep(track.takeoverY(), anchor.y, track.centerY())
     }
@@ -207,7 +214,38 @@ fun DetoxMorphTitle(
             text = "Group Blocking",
             modifier = Modifier.graphicsLayer {
                 val t = DetoxHeader.morph()
+                val out = DetoxHeader.morphLimits()
                 val track = DetoxHeader.heading
+                alpha = (if (t > 0f) 1f else 0f) * (1f - smoothstep(0f, 0.6f, out))
+                if (t > 0f && track != null) {
+                    // Starts exactly over the in-list heading, ends as the title.
+                    val from = track.textSizePx / titlePx
+                    scaleX = from * (1f + 0.2f * t)
+                    scaleY = scaleX
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    translationX = (track.left() - DetoxHeader.title.x) * (1f - t)
+                    translationY = (track.centerY() - DetoxHeader.title.y).coerceAtLeast(0f) -
+                        out * size.height * 0.6f
+                }
+                renderEffect = if (canBlur && out > 0f && out < 1f) {
+                    RenderEffect.createBlurEffect(
+                        out * exitBlurPx, out * exitBlurPx, Shader.TileMode.DECAL,
+                    ).asComposeRenderEffect()
+                } else {
+                    null
+                }
+            },
+            color = color,
+            fontFamily = CalSansFamily,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+        )
+        Text(
+            text = "App limits",
+            modifier = Modifier.graphicsLayer {
+                val t = DetoxHeader.morphLimits()
+                val track = DetoxHeader.limits
                 alpha = if (t > 0f) 1f else 0f
                 if (t > 0f && track != null) {
                     // Starts exactly over the in-list heading, ends as the title.
@@ -361,40 +399,34 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        // Follow the in-list heading so the header title can take over from it.
-        var headingHeight by remember { mutableIntStateOf(0) }
+        // Follow the in-list headings so the header title can take over from them.
+        var groupCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
+        var limitsCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
         val headingStart = uiW * 0.065f
         val headingSize = uiW * 0.055f
-        val headingCenterY = remember(listState, coverH, density) {
-            derivedStateOf {
-                val block = listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.key == "content" }
-                when {
-                    block != null -> with(density) {
-                        rootOrigin.y + block.offset +
-                            (dotsRowHeight + headingGap - contentLift).toPx() +
-                            headingHeight / 2f
-                    }
-                    listState.firstVisibleItemIndex > 1 -> Float.NEGATIVE_INFINITY
-                    else -> Float.POSITIVE_INFINITY
-                }
+        DisposableEffect(density, uiW, topBand) {
+            val startPx = with(density) { headingStart.toPx() }
+            val bandPx = with(density) { topBand.toPx() }
+            val sizePx = with(density) { headingSize.toPx() }
+            DetoxHeader.heading = HeadingTrack(
+                left = { rootOrigin.x + startPx },
+                centerY = { groupCenter },
+                takeoverY = { rootOrigin.y + bandPx },
+                textSizePx = sizePx,
+            )
+            DetoxHeader.limits = HeadingTrack(
+                left = { rootOrigin.x + startPx },
+                centerY = { limitsCenter },
+                takeoverY = { rootOrigin.y + bandPx },
+                textSizePx = sizePx,
+            )
+            onDispose {
+                DetoxHeader.heading = null
+                DetoxHeader.limits = null
             }
-        }
-        DisposableEffect(headingCenterY, density, uiW, topBand) {
-            DetoxHeader.heading = with(density) {
-                val startPx = headingStart.toPx()
-                val bandPx = topBand.toPx()
-                HeadingTrack(
-                    left = { rootOrigin.x + startPx },
-                    centerY = { headingCenterY.value },
-                    takeoverY = { rootOrigin.y + bandPx },
-                    textSizePx = headingSize.toPx(),
-                )
-            }
-            onDispose { DetoxHeader.heading = null }
         }
         val pageLayer = rememberGraphicsLayer()
 
@@ -466,7 +498,9 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 text = "Group Blocking",
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .onSizeChanged { headingHeight = it.height }
+                                    .onGloballyPositioned {
+                                        groupCenter = it.positionInRoot().y + it.size.height / 2f
+                                    }
                                     // Hidden while the header copy is carrying it.
                                     .graphicsLayer {
                                         alpha = if (DetoxHeader.morph() > 0f) 0f else 1f
@@ -482,8 +516,28 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
                             DetoxGroupsSection(width = uiW)
-                            // More Detox options (blocker, notification summary, mindful launch)
-                            // can follow in this same block.
+                            Spacer(Modifier.height(uiW * 0.02f))
+                            Text(
+                                text = "App limits",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned {
+                                        limitsCenter = it.positionInRoot().y + it.size.height / 2f
+                                    }
+                                    // Hidden while the header copy is carrying it.
+                                    .graphicsLayer {
+                                        alpha = if (DetoxHeader.morphLimits() > 0f) 0f else 1f
+                                    }
+                                    .padding(start = headingStart),
+                                color = KomaColors.Cream,
+                                fontFamily = CalSansFamily,
+                                fontSize = with(LocalDensity.current) {
+                                    headingSize.toSp()
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                            // App limits content can follow in this same block.
                         }
                     }
                     // Tail space so the whole cover can scroll off screen.
