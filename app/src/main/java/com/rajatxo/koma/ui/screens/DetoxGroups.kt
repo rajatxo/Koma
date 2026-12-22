@@ -44,8 +44,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 private enum class DetoxGroupKind(val title: String) {
     Distracting("Distracting"),
@@ -133,31 +137,43 @@ private fun classifyApp(packageName: String, label: String, category: Int): Deto
     return DetoxGroupKind.AlwaysAllowed
 }
 
-private fun loadGroups(context: Context): List<DetoxAppGroup> = runCatching {
-    val pm = context.packageManager
-    val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val candidates = pm.queryIntentActivities(launcherIntent, 0)
-        .asSequence()
-        .mapNotNull { it.activityInfo?.applicationInfo }
-        .filter { it.packageName != context.packageName }
-        .distinctBy { it.packageName }
-        .map { info ->
-            val label = runCatching { pm.getApplicationLabel(info).toString() }
-                .getOrDefault(info.packageName)
-                .ifBlank { info.packageName }
-            AppCandidate(info, info.packageName, label, classifyApp(info.packageName, label, info.category))
-        }
-        .toList()
+private const val DetoxGroupLimit = 10
 
-    DetoxGroupKind.entries.map { kind ->
-        val apps = candidates.filter { it.kind == kind }.sortedBy { it.label.lowercase() }
-        DetoxAppGroup(
-            kind = kind,
-            count = apps.size,
-            previews = apps.take(3).map { app ->
-                DetoxApp(app.packageName, app.label, loadIcon(pm, app.info))
-            },
-        )
+private suspend fun loadGroups(context: Context): List<DetoxAppGroup> = runCatching {
+    coroutineScope {
+        val pm = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val candidates = pm.queryIntentActivities(launcherIntent, 0)
+            .asSequence()
+            .mapNotNull { it.activityInfo?.applicationInfo }
+            .filter { it.packageName != context.packageName }
+            .distinctBy { it.packageName }
+            .map { info ->
+                val label = runCatching { pm.getApplicationLabel(info).toString() }
+                    .getOrDefault(info.packageName)
+                    .ifBlank { info.packageName }
+                AppCandidate(info, info.packageName, label, classifyApp(info.packageName, label, info.category))
+            }
+            .toList()
+
+        // Launch all preview-icon decodes together instead of one after another.
+        val specs = DetoxGroupKind.entries.map { kind ->
+            val apps = candidates.filter { it.kind == kind }
+                .sortedBy { it.label.lowercase() }
+                .take(DetoxGroupLimit)
+            Triple(
+                kind,
+                apps.size,
+                apps.take(3).map { app ->
+                    async(Dispatchers.IO) {
+                        DetoxApp(app.packageName, app.label, loadIcon(pm, app.info))
+                    }
+                },
+            )
+        }
+        specs.map { (kind, count, previewJobs) ->
+            DetoxAppGroup(kind = kind, count = count, previews = previewJobs.map { it.await() })
+        }
     }
 }.getOrDefault(DetoxGroupKind.entries.map { DetoxAppGroup(it) })
 
@@ -170,13 +186,27 @@ private fun loadIcon(pm: android.content.pm.PackageManager, info: ApplicationInf
         bitmap.asImageBitmap()
     }.getOrNull()
 
+private val DetoxGroupsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val DetoxGroupsLock = Any()
+private var DetoxGroupsJob: Deferred<List<DetoxAppGroup>>? = null
+
+private fun groupsJob(context: Context): Deferred<List<DetoxAppGroup>> =
+    synchronized(DetoxGroupsLock) {
+        DetoxGroupsJob ?: DetoxGroupsScope.async {
+            loadGroups(context.applicationContext)
+        }.also { DetoxGroupsJob = it }
+    }
+
+/** Start the installed-app scan at launch so Detox opens with the groups ready. */
+internal fun warmDetoxGroups(context: Context) {
+    groupsJob(context)
+}
+
 @Composable
 internal fun DetoxGroupsSection(width: Dp) {
     val context = LocalContext.current
     val state by produceState(DetoxGroupsState(), context) {
-        value = withContext(Dispatchers.IO) {
-            DetoxGroupsState(loaded = true, groups = loadGroups(context))
-        }
+        value = DetoxGroupsState(loaded = true, groups = groupsJob(context).await())
     }
     val cardWidth = width * 0.41f
     LazyRow(

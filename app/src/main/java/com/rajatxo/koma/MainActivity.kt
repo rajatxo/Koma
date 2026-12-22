@@ -8,6 +8,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.rajatxo.koma.ui.KomaRoot
 import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.screens.warmChains
+import com.rajatxo.koma.ui.screens.warmDetoxGroups
 import com.rajatxo.koma.ui.screens.watchRadius
 import com.rajatxo.koma.ui.theme.KomaTheme
 
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
         // Heaviest artwork in the app; build it now so the Timer intro is instant.
         warmChains(watchRadius(resources.displayMetrics.widthPixels.toFloat()), cacheDir)
+        warmDetoxGroups(this)
         FocusService.prepare(this)
 
         // A run that was still going when the app died keeps its countdown in the shade.

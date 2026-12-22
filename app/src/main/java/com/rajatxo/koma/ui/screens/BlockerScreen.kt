@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -226,6 +227,10 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             item(key = "groups") {
                 DetoxGroupsSection(width = uiW)
             }
+            // Tail space so the whole cover can scroll off screen.
+            item(key = "scroll_tail") {
+                Spacer(Modifier.height(screenH * 0.85f))
+            }
         }
     }
 }
@@ -431,6 +436,7 @@ private fun DetoxCoverCarousel(
                 text = "Group Blocking",
                 modifier = Modifier
                     .fillMaxWidth()
+                    .offset(y = height * 0.040f)
                     .padding(start = width * 0.065f),
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
