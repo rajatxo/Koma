@@ -96,14 +96,13 @@ private const val COVER_DIM = 0.22f
 private const val DISSOLVE_RAMP_TO = 0.8f
 private const val BLUR_MAX_RADIUS_PX = 30f
 private const val BLUR_IN_TO = 0.55f
-// Zoom pivots on the play capsule, so the gap between it and the dots never changes.
-private val ZoomOrigin = TransformOrigin(0.5f, 0.71f)
+// Zoom pivots on the Start pill, so the gap between it and the dots never changes.
+private val ZoomOrigin = TransformOrigin(0.5f, 0.75f)
 
-// Lutea's blend gradient, moved up: clear until 0.50, 78% background at 0.77,
-// solid background from 0.94.
-private const val BLEND_CLEAR_UNTIL = 0.50f
-private const val BLEND_MID_AT = 0.77f
-private const val BLEND_SOLID_AT = 0.94f
+// Blend gradient copied from Lutea's PlaylistCoverBackground: clear until 0.56,
+// 78% background at 0.84, solid background at 1.0.
+private const val BLEND_CLEAR_UNTIL = 0.56f
+private const val BLEND_MID_AT = 0.84f
 private const val BLEND_MID_ALPHA = 0.78f
 private const val BLEND_JOIN_SLOPE = 1.5f
 private const val BLEND_STEPS = 8
@@ -253,13 +252,12 @@ private fun blendStops(bg: Color): Array<Pair<Float, Color>> {
         stops.add((BLEND_CLEAR_UNTIL + firstLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
     }
 
-    val secondLen = BLEND_SOLID_AT - BLEND_MID_AT
+    val secondLen = 1f - BLEND_MID_AT
     for (i in 1..BLEND_STEPS) {
         val t = i / BLEND_STEPS.toFloat()
         val a = hermite(t, BLEND_MID_ALPHA, BLEND_JOIN_SLOPE * secondLen, 1f, 0f)
         stops.add((BLEND_MID_AT + secondLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
     }
-    stops.add(1f to bg)
     return stops.toTypedArray()
 }
 
@@ -272,10 +270,10 @@ private data class DetoxActivity(
 )
 
 private val DetoxActivities = listOf(
-    DetoxActivity(R.drawable.detox_cover_sunbath, "Sunbath", "15 min"),
-    DetoxActivity(R.drawable.detox_cover_walk, "Walk", "30 min"),
-    DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30 min"),
-    DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1 hour"),
+    DetoxActivity(R.drawable.detox_cover_sunbath, "Sunbath", "15m"),
+    DetoxActivity(R.drawable.detox_cover_walk, "Walk", "30m"),
+    DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30m"),
+    DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1h"),
 )
 
 // First run opens on the willow-tree walking cover; after that the pager
@@ -365,7 +363,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
 
         // Follow the in-list heading so the header title can take over from it.
         var headingHeight by remember { mutableIntStateOf(0) }
-        val contentLift = coverH * 0.20f
+        val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
         val headingStart = uiW * 0.065f
