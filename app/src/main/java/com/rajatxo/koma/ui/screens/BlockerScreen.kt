@@ -494,6 +494,10 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 }
                             }
                             Spacer(Modifier.height(headingGap))
+                            // Heading, boxes and App limits scroll as one block, nudged up a little.
+                            Column(
+                                modifier = Modifier.offset(y = -(uiW * 0.04f)),
+                            ) {
                             Text(
                                 text = "Group Blocking",
                                 modifier = Modifier
@@ -516,7 +520,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
                             DetoxGroupsSection(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.02f))
+                            // Same gap as above the boxes: card labels -> App limits.
+                            Spacer(Modifier.height(uiW * 0.04f))
                             Text(
                                 text = "App limits",
                                 modifier = Modifier
@@ -538,6 +543,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             // App limits content can follow in this same block.
+                            }
                         }
                     }
                     // Tail space so the whole cover can scroll off screen.

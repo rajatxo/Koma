@@ -79,13 +79,22 @@ private fun Path.squircle(size: Size) {
 
 private fun bend(value: Float): Float = sign(value) * abs(value).pow(2f / CORNER_CURVE)
 
-// All cards are the same size, so they share one mask bitmap.
-private var maskCache: Bitmap? = null
+// One shared mask per card size (group boxes and the custom box differ slightly).
+private val MaskCache = java.util.concurrent.ConcurrentHashMap<Long, ImageBitmap>()
+
+private fun maskKey(width: Int, height: Int): Long =
+    (width.toLong() shl 32) or (height.toLong() and 0xffffffffL)
 
 private fun cachedLight(width: Int, height: Int): ImageBitmap {
-    val bitmap = maskCache?.takeIf { it.width == width && it.height == height }
-        ?: lightMask(width, height).also { maskCache = it }
-    return bitmap.asImageBitmap()
+    val key = maskKey(width, height)
+    MaskCache[key]?.let { return it }
+    val bitmap = lightMask(width, height).asImageBitmap()
+    return MaskCache.putIfAbsent(key, bitmap) ?: bitmap
+}
+
+/** Build a card light mask ahead of time (e.g. during the splash). */
+internal fun warmDetoxCardLight(widthPx: Int, heightPx: Int) {
+    if (widthPx > 0 && heightPx > 0) cachedLight(widthPx, heightPx)
 }
 
 /** White pixels whose opacity is the amount of light on the card. */

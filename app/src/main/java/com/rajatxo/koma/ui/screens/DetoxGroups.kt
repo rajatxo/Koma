@@ -190,7 +190,13 @@ private var DetoxGroupsCache: List<DetoxAppGroup>? = null
 private fun groupsJob(context: Context): Deferred<List<DetoxAppGroup>> =
     synchronized(DetoxGroupsLock) {
         DetoxGroupsJob ?: DetoxGroupsScope.async {
-            loadGroups(context.applicationContext).also { DetoxGroupsCache = it }
+            val app = context.applicationContext
+            val groups = loadGroups(app)
+            DetoxGroupsCache = groups
+            // Load the visible icons too, so the cards appear complete.
+            val pm = app.packageManager
+            groups.flatMap { it.previews }.forEach { loadIcon(pm, it.packageName) }
+            groups
         }.also { DetoxGroupsJob = it }
     }
 
@@ -218,7 +224,7 @@ internal fun DetoxGroupsSection(width: Dp) {
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = width * 0.005f, bottom = width * 0.14f),
+            .padding(top = width * 0.005f),
         contentPadding = PaddingValues(horizontal = width * 0.065f),
         horizontalArrangement = Arrangement.spacedBy(width * 0.026f),
     ) {
