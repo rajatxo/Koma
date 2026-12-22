@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -86,7 +89,6 @@ private const val COVER_DIM = 0.22f
 private const val DISSOLVE_RAMP_TO = 0.8f
 private const val BLUR_MAX_RADIUS_PX = 30f
 private const val BLUR_IN_TO = 0.55f
-private const val CONTENT_BLUR_MAX_PX = 18f
 private val ZoomOrigin = TransformOrigin(0.5f, 0.35f)
 
 // Blend gradient copied from Lutea's PlaylistCoverBackground: clear until 0.56,
@@ -97,10 +99,9 @@ private const val BLEND_MID_ALPHA = 0.78f
 private const val BLEND_JOIN_SLOPE = 1.5f
 private const val BLEND_STEPS = 8
 
-// Mochy-style top band: the cover is softly blurred under the header and fades
-// more dark toward the status bar so the title + search capsule stay legible.
-private const val TOP_BLUR_FRACTION = 0.46f
-private const val TOP_BLUR_RADIUS_PX = 22f
+// Lutea-style fixed top frost: appears once the Start pill climbs to the title
+// row, then blurs anything scrolling behind the header.
+private val TopBlurRadius = 16.dp
 private const val TOP_MASK_STEPS = 24
 
 // Swipe between covers: a feathered curved wipe with a soft blur while pages move.
@@ -193,6 +194,7 @@ private fun smoothstep(from: Float, to: Float, x: Float): Float {
 @Composable
 fun BlockerScreen(modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val context = LocalContext.current
         val screenH = maxHeight
         val density = LocalDensity.current
         val uiW = komaDesignWidth(maxWidth, maxHeight)
@@ -200,6 +202,26 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         // bar), 60% of the screen height tall rather than a square.
         val coverH = screenH * COVER_HEIGHT_FRACTION
         val coverPx = with(density) { coverH.toPx() }.coerceAtLeast(1f)
+
+        val prefs = remember(context) {
+            context.getSharedPreferences(DetoxPrefs, Context.MODE_PRIVATE)
+        }
+        val startPage = remember(prefs) {
+            val saved = prefs.getInt(DetoxLastCoverKey, DetoxDefaultIndex)
+                .coerceIn(0, DetoxActivities.size - 1)
+            detoxStartPage(saved)
+        }
+        val pagerState = rememberPagerState(
+            initialPage = startPage,
+            pageCount = { DetoxPageCount },
+        )
+        LaunchedEffect(pagerState, prefs) {
+            snapshotFlow { pagerState.settledPage }.collect { page ->
+                prefs.edit()
+                    .putInt(DetoxLastCoverKey, page % DetoxActivities.size)
+                    .apply()
+            }
+        }
 
         val listState = rememberLazyListState()
         val progress = remember(listState, coverPx) {
@@ -212,71 +234,167 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
-        // Everything under the cover blurs with the same scroll gesture, then clears
-        // once the cover is fully gone and the options are ready to read.
-        val contentBlur = remember(listState, coverPx) {
+        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val topBand = statusBarTop + uiW * 0.30f
+        val topBlurPx = with(density) { TopBlurRadius.toPx() }
+        val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        // Scroll point where the Start pill climbs to the fixed Detox title row.
+        val startReachTitleP = remember(coverPx, uiW, screenH, statusBarTop, density) {
+            val titleCenterPx = with(density) {
+                statusBarTop.toPx() +
+                    (screenH * 0.012f).toPx() +
+                    (uiW * 0.085f * 0.55f).toPx()
+            }
+            val startCenterPx = coverPx * (0.555f + 0.024f + 0.045f) +
+                with(density) {
+                    (uiW * (0.068f * 1.2f + 0.046f + 0.056f)).toPx()
+                }
+            ((startCenterPx - titleCenterPx) / (1.8f * coverPx)).coerceIn(0.08f, 0.9f)
+        }
+        val topBlurAlpha = remember(progress, startReachTitleP) {
             derivedStateOf {
                 val p = progress.value
-                if (p <= 0f || p >= 1f) {
+                if (p <= 0f) {
                     0f
                 } else {
-                    smoothstep(0f, 0.30f, p) * (1f - smoothstep(0.72f, 1f, p))
+                    smoothstep(startReachTitleP * 0.55f, startReachTitleP, p)
                 }
             }
         }
-        val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        val groupsPull = screenH * 0.045f
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item(key = "cover") {
-                DetoxCoverCarousel(
-                    width = uiW,
-                    height = coverH,
-                    scrollProgress = { progress.value },
-                )
+        val topBlurActive by remember(progress) {
+            derivedStateOf { progress.value > 0.001f }
+        }
+        val topMask = remember {
+            Array(TOP_MASK_STEPS + 1) { i ->
+                val t = i / TOP_MASK_STEPS.toFloat()
+                val eased = t * t * (3f - 2f * t)
+                t to Color.Black.copy(alpha = 1f - eased)
             }
-            // Heading and every option below it live in one scrolling block, so they
-            // never separate and the scroll blur covers the whole page.
-            item(key = "content") {
-                Column(
-                    modifier = Modifier
-                        .offset(y = -groupsPull)
-                        .graphicsLayer {
-                            if (canBlur) {
-                                val r = CONTENT_BLUR_MAX_PX * contentBlur.value
-                                renderEffect = if (r > 0.5f) {
-                                    RenderEffect.createBlurEffect(
-                                        r, r, Shader.TileMode.CLAMP,
-                                    ).asComposeRenderEffect()
-                                } else {
-                                    null
+        }
+        val pageLayer = rememberGraphicsLayer()
+
+        Box(Modifier.fillMaxSize()) {
+            // Capture the live page so the fixed top frost can blur whatever
+            // is scrolling behind the header, not just the cover image.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val p = progress.value
+                        if (topBlurActive && p > 0f) {
+                            // Observe scroll + pager so the captured page tracks every frame.
+                            pagerState.currentPage
+                            pagerState.currentPageOffsetFraction
+                            pageLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(pageLayer)
+                        } else {
+                            drawContent()
+                        }
+                    },
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    item(key = "cover") {
+                        DetoxCoverCarousel(
+                            pagerState = pagerState,
+                            width = uiW,
+                            height = coverH,
+                            scrollProgress = { progress.value },
+                        )
+                    }
+                    // Dots, heading and every option live in one block so fixed
+                    // spacings hold together as the block scrolls.
+                    item(key = "content") {
+                        Column(
+                            modifier = Modifier.offset(y = -(coverH * 0.165f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    coverH * 0.018f,
+                                    Alignment.CenterHorizontally,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                repeat(DetoxActivities.size) { i ->
+                                    val active =
+                                        pagerState.currentPage % DetoxActivities.size == i
+                                    Box(
+                                        Modifier
+                                            .size(
+                                                if (active) coverH * 0.018f else coverH * 0.013f,
+                                            )
+                                            .background(
+                                                Color.White.copy(
+                                                    alpha = if (active) 0.95f else 0.42f,
+                                                ),
+                                                CircleShape,
+                                            ),
+                                    )
                                 }
                             }
-                        },
-                ) {
-                    Text(
-                        text = "Group Blocking",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = uiW * 0.065f),
-                        color = KomaColors.Cream,
-                        fontFamily = CalSansFamily,
-                        fontSize = with(LocalDensity.current) { (uiW * 0.055f).toSp() },
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(uiW * 0.035f))
-                    DetoxGroupsSection(width = uiW)
-                    // More Detox options (blocker, notification summary, mindful launch)
-                    // can follow in this same block.
+                            Spacer(Modifier.height(coverH * 0.072f))
+                            Text(
+                                text = "Group Blocking",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = uiW * 0.065f),
+                                color = KomaColors.Cream,
+                                fontFamily = CalSansFamily,
+                                fontSize = with(LocalDensity.current) {
+                                    (uiW * 0.055f).toSp()
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(uiW * 0.035f))
+                            DetoxGroupsSection(width = uiW)
+                            // More Detox options (blocker, notification summary, mindful launch)
+                            // can follow in this same block.
+                        }
+                    }
+                    // Tail space so the whole cover can scroll off screen.
+                    item(key = "scroll_tail") {
+                        Spacer(Modifier.height(screenH * 0.85f))
+                    }
                 }
             }
-            // Tail space so the whole cover can scroll off screen.
-            item(key = "scroll_tail") {
-                Spacer(Modifier.height(screenH * 0.85f))
+
+            if (canBlur && topBlurActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(topBand)
+                        .graphicsLayer {
+                            alpha = topBlurAlpha.value
+                            clip = true
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Color.Black.copy(alpha = 0.14f))
+                            drawRect(
+                                brush = Brush.verticalGradient(*topMask),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                clip = true
+                                renderEffect = RenderEffect.createBlurEffect(
+                                    topBlurPx,
+                                    topBlurPx,
+                                    Shader.TileMode.CLAMP,
+                                ).asComposeRenderEffect()
+                            }
+                            .drawBehind { drawLayer(pageLayer) },
+                    )
+                }
             }
         }
     }
@@ -284,30 +402,11 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
 
 @Composable
 private fun DetoxCoverCarousel(
+    pagerState: PagerState,
     width: Dp,
     height: Dp,
     scrollProgress: () -> Float,
 ) {
-    val context = LocalContext.current
-    val prefs = remember(context) {
-        context.getSharedPreferences(DetoxPrefs, Context.MODE_PRIVATE)
-    }
-    val startPage = remember(prefs) {
-        val saved = prefs.getInt(DetoxLastCoverKey, DetoxDefaultIndex)
-            .coerceIn(0, DetoxActivities.size - 1)
-        detoxStartPage(saved)
-    }
-    val pagerState = rememberPagerState(
-        initialPage = startPage,
-        pageCount = { DetoxPageCount },
-    )
-    LaunchedEffect(pagerState, prefs) {
-        snapshotFlow { pagerState.settledPage }.collect { page ->
-            prefs.edit()
-                .putInt(DetoxLastCoverKey, page % DetoxActivities.size)
-                .apply()
-        }
-    }
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     // Curved while the finger is dragging/flinging, flattening as it settles.
     val swipeCurve by animateFloatAsState(
@@ -315,16 +414,6 @@ private fun DetoxCoverCarousel(
         animationSpec = tween(durationMillis = 260),
         label = "detoxSwipeCurve",
     )
-    // Recorded once so the top band can draw the same frame blurred without a
-    // second pager; at rest the recording is still cheap (one blit).
-    val coverLayer = rememberGraphicsLayer()
-    val topMask = remember {
-        Array(TOP_MASK_STEPS + 1) { i ->
-            val t = i / TOP_MASK_STEPS.toFloat()
-            val eased = t * t * (3f - 2f * t)
-            t to Color.Black.copy(alpha = 1f - eased)
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -362,88 +451,35 @@ private fun DetoxCoverCarousel(
                 }
             },
     ) {
+        // Blur the whole pager layer with scroll progress (same 0 -> 30px look as Lutea's cover).
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
+                .graphicsLayer {
                     if (canBlur) {
-                        Modifier.drawWithContent {
-                            // Re-record as the pager moves so the blurred band tracks the visible page.
-                            pagerState.currentPage
-                            pagerState.currentPageOffsetFraction
-                            coverLayer.record { this@drawWithContent.drawContent() }
-                            drawLayer(coverLayer)
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            // Blur the whole pager layer with scroll progress (same 0 -> 30px look as Lutea's cover).
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (canBlur) {
-                            val p = scrollProgress().coerceIn(0f, 1f)
-                            val amount = smoothstep(0f, BLUR_IN_TO, p)
-                            val r = BLUR_MAX_RADIUS_PX * amount
-                            if (r > 0.5f) {
-                                renderEffect = RenderEffect.createBlurEffect(
-                                    r, r, Shader.TileMode.CLAMP,
-                                ).asComposeRenderEffect()
-                            } else {
-                                renderEffect = null
-                            }
-                        }
-                    },
-            ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                    DetoxCoverPage(
-                        page = page,
-                        pagerState = pagerState,
-                        swipeCurve = { swipeCurve },
-                        width = width,
-                        height = height,
-                    )
-                }
-            }
-        }
-
-        // Dark blurred band on top: a blurred copy of the cover under the header,
-        // melted into the sharp art with a smoothstep mask (no visible edge).
-        if (canBlur) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(height * TOP_BLUR_FRACTION)
-                    .graphicsLayer {
-                        clip = true
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(*topMask),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            clip = true
+                        val p = scrollProgress().coerceIn(0f, 1f)
+                        val amount = smoothstep(0f, BLUR_IN_TO, p)
+                        val r = BLUR_MAX_RADIUS_PX * amount
+                        if (r > 0.5f) {
                             renderEffect = RenderEffect.createBlurEffect(
-                                TOP_BLUR_RADIUS_PX,
-                                TOP_BLUR_RADIUS_PX,
-                                Shader.TileMode.CLAMP,
+                                r, r, Shader.TileMode.CLAMP,
                             ).asComposeRenderEffect()
+                        } else {
+                            renderEffect = null
                         }
-                        .drawBehind { drawLayer(coverLayer) },
+                    }
+                },
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                DetoxCoverPage(
+                    page = page,
+                    pagerState = pagerState,
+                    swipeCurve = { swipeCurve },
+                    width = width,
+                    height = height,
                 )
             }
         }
@@ -454,31 +490,6 @@ private fun DetoxCoverCarousel(
                 .matchParentSize()
                 .drawBehind { drawRect(TopScrimBrush) },
         )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = height * 0.147f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(height * 0.018f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(DetoxActivities.size) { i ->
-                    val active = pagerState.currentPage % DetoxActivities.size == i
-                    Box(
-                        Modifier
-                            .size(if (active) height * 0.018f else height * 0.013f)
-                            .background(
-                                Color.White.copy(alpha = if (active) 0.95f else 0.42f),
-                                CircleShape,
-                            ),
-                    )
-                }
-            }
-        }
     }
 }
 
