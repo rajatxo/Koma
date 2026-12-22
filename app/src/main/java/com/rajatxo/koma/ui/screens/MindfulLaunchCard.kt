@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -47,45 +46,24 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
         tween(450, easing = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)),
         label = "expand",
     )
-    val shape = RoundedCornerShape(u * 32)
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(open) {
+        if (open) {
+            while (true) {
+                val remaining = ((360f - sweep.value) / 360f * 60_000f).toInt().coerceAtLeast(16)
+                sweep.animateTo(360f, tween(remaining, easing = LinearEasing))
+                sweep.snapTo(0f)
+            }
+        }
+    }
 
     Column(
         modifier
+            // Same side margin as the headings: width * 0.065 each side.
             .fillMaxWidth()
             .wrapContentWidth(Alignment.CenterHorizontally)
-            .width(u * 374)
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    0f to Color(0xFF46464C),
-                    0.45f to Color(0xFF1D1D21),
-                    1f to Color(0xFF08080A),
-                ),
-            )
-            // Soft white inner glow on the bottom edge, only while closed.
-            .drawWithContent {
-                drawContent()
-                val strength = (1f - p).coerceIn(0f, 1f)
-                if (strength > 0f) {
-                    val glow = Brush.verticalGradient(
-                        0.45f to Color.Transparent,
-                        1f to Color.White.copy(alpha = 0.035f * strength),
-                    )
-                    val radius = CornerRadius((u * 32).toPx())
-                    for (i in 1..8) {
-                        drawRoundRect(
-                            brush = glow,
-                            cornerRadius = radius,
-                            style = Stroke(width = (u * (i * 3f)).toPx()),
-                        )
-                    }
-                }
-            }
-            .border(
-                1.dp,
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)),
-                shape,
-            ),
+            .width(u * 390f * 0.87f)
+            .detoxCard(),
     ) {
         // Header: tap to open / close
         Box(
@@ -96,11 +74,12 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
                 .clickable(role = Role.Button) { open = !open },
         ) {
             Clock(
-                Modifier
+                sweep = { sweep.value },
+                modifier = Modifier
                     .align(Alignment.TopEnd)
                     .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .offset(x = u * 4, y = u * 14)
-                    .requiredSize(u * 172),
+                    .offset(x = u * 4, y = u * 8)
+                    .requiredSize(u * 132),
             )
             Label("Pause before\nyou open", u * 23, Modifier.offset(u * 24, u * 16))
             Row(
@@ -235,15 +214,9 @@ private fun DrawScope.softRing(c: Offset, r: Float, color: Color, width: Float, 
     }
 }
 
-/** 3D clock, drawn on a 216 x 216 grid. */
+/** 3D clock, drawn on a 216 x 216 grid. Only ticks while expanded. */
 @Composable
-private fun Clock(modifier: Modifier) {
-    val sweep = rememberInfiniteTransition(label = "clock").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing)),
-        label = "second",
-    )
+private fun Clock(sweep: () -> Float, modifier: Modifier) {
     val minute = remember { svgPath("M97.5 99L131 44.5Q136 42 136.5 47.5L104.5 103Z") }
     val hour = remember { svgPath("M97 103L104 99L120 138Q119 145 113 142Z") }
     val glass = remember {
@@ -349,7 +322,7 @@ private fun Clock(modifier: Modifier) {
             drawPath(hour, hand)
 
             // double second hand
-            rotate(sweep.value, c) {
+            rotate(sweep(), c) {
                 val red = Color(0xFFEA3B46)
                 drawLine(red, Offset(108f, 115f), Offset(64f, 49f), 1.8f, StrokeCap.Round)
                 drawLine(red, Offset(112f, 112f), Offset(68f, 46f), 1.8f, StrokeCap.Round)
