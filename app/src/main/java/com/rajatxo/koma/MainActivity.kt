@@ -35,10 +35,11 @@ class MainActivity : ComponentActivity() {
         FocusService.prepare(this)
 
         // Everything else the tabs need, built while the splash is on screen.
+        val appContext = applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             warmTimerBackground()
             warmDetoxCardLight()
-            warmDetoxCovers(this)
+            warmDetoxCovers(appContext)
         }
 
         // A run that was still going when the app died keeps its countdown in the shade.
