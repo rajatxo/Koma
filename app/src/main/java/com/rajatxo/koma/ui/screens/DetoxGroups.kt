@@ -293,9 +293,8 @@ private fun DetoxGroupCard(
         Text(
             text = group.kind.title,
             color = KomaColors.Cream,
-            fontFamily = CalSansFamily,
-            fontSize = titleSize,
             fontFamily = PoppinsFamily,
+            fontSize = titleSize,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
@@ -418,9 +417,8 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
         Text(
             text = "Custom blocking",
             color = KomaColors.Cream,
-            fontFamily = CalSansFamily,
-            fontSize = titleSize,
             fontFamily = PoppinsFamily,
+            fontSize = titleSize,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
