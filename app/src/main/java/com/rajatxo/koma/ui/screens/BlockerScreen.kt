@@ -32,6 +32,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -56,11 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -96,13 +95,14 @@ private const val COVER_DIM = 0.22f
 private const val DISSOLVE_RAMP_TO = 0.8f
 private const val BLUR_MAX_RADIUS_PX = 30f
 private const val BLUR_IN_TO = 0.55f
-// Zoom pivots on the Start pill, so the gap between it and the dots never changes.
-private val ZoomOrigin = TransformOrigin(0.5f, 0.75f)
+// Zoom pivots on the play capsule, so the gap between it and the dots never changes.
+private val ZoomOrigin = TransformOrigin(0.5f, 0.71f)
 
-// Blend gradient copied from Lutea's PlaylistCoverBackground: clear until 0.56,
-// 78% background at 0.84, solid background at 1.0.
-private const val BLEND_CLEAR_UNTIL = 0.56f
-private const val BLEND_MID_AT = 0.84f
+// Lutea's blend gradient, moved up: clear until 0.50, 78% background at 0.77,
+// solid background from 0.94.
+private const val BLEND_CLEAR_UNTIL = 0.50f
+private const val BLEND_MID_AT = 0.77f
+private const val BLEND_SOLID_AT = 0.94f
 private const val BLEND_MID_ALPHA = 0.78f
 private const val BLEND_JOIN_SLOPE = 1.5f
 private const val BLEND_STEPS = 8
@@ -252,12 +252,13 @@ private fun blendStops(bg: Color): Array<Pair<Float, Color>> {
         stops.add((BLEND_CLEAR_UNTIL + firstLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
     }
 
-    val secondLen = 1f - BLEND_MID_AT
+    val secondLen = BLEND_SOLID_AT - BLEND_MID_AT
     for (i in 1..BLEND_STEPS) {
         val t = i / BLEND_STEPS.toFloat()
         val a = hermite(t, BLEND_MID_ALPHA, BLEND_JOIN_SLOPE * secondLen, 1f, 0f)
         stops.add((BLEND_MID_AT + secondLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
     }
+    stops.add(1f to bg)
     return stops.toTypedArray()
 }
 
@@ -270,10 +271,10 @@ private data class DetoxActivity(
 )
 
 private val DetoxActivities = listOf(
-    DetoxActivity(R.drawable.detox_cover_sunbath, "Sunbath", "15m"),
-    DetoxActivity(R.drawable.detox_cover_walk, "Walk", "30m"),
-    DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30m"),
-    DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1h"),
+    DetoxActivity(R.drawable.detox_cover_sunbath, "Sunbath", "15 min"),
+    DetoxActivity(R.drawable.detox_cover_walk, "Walk", "30 min"),
+    DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30 min"),
+    DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1 hour"),
 )
 
 // First run opens on the willow-tree walking cover; after that the pager
@@ -328,6 +329,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             initialPage = startPage,
             pageCount = { DetoxPageCount },
         )
+        // Card light follows the dominant colour of the cover being swiped.
+        val accent = rememberDetoxAccent(pagerState, DetoxActivities.map { it.cover })
         LaunchedEffect(pagerState, prefs) {
             snapshotFlow { pagerState.settledPage }.collect { page ->
                 prefs.edit()
@@ -363,7 +366,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
 
         // Follow the in-list heading so the header title can take over from it.
         var headingHeight by remember { mutableIntStateOf(0) }
-        val contentLift = coverH * 0.165f
+        val contentLift = coverH * 0.20f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
         val headingStart = uiW * 0.065f
@@ -481,7 +484,9 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            DetoxGroupsSection(width = uiW)
+                            CompositionLocalProvider(LocalDetoxAccent provides accent) {
+                                DetoxGroupsSection(width = uiW)
+                            }
                             // More Detox options (blocker, notification summary, mindful launch)
                             // can follow in this same block.
                         }
@@ -727,7 +732,7 @@ private fun DetoxCoverPage(
     }
 }
 
-/** Opal-style card text: title, timer and Start button centered low in the art. */
+/** Card text: the title and a white play capsule, centered low in the art. */
 @Composable
 private fun DetoxCoverOverlay(
     activity: DetoxActivity,
@@ -736,8 +741,7 @@ private fun DetoxCoverOverlay(
 ) {
     val density = LocalDensity.current
     val titleSize = with(density) { (width * 0.068f).toSp() }
-    val timerSize = with(density) { (width * 0.042f).toSp() }
-    val startSize = with(density) { (width * 0.044f).toSp() }
+    val durationSize = with(density) { (width * 0.046f).toSp() }
     val titleShadow = with(density) {
         Shadow(
             color = Color.Black.copy(alpha = 0.42f),
@@ -745,14 +749,7 @@ private fun DetoxCoverOverlay(
             blurRadius = 3.5.dp.toPx(),
         )
     }
-    val timerShadow = with(density) {
-        Shadow(
-            color = Color.Black.copy(alpha = 0.40f),
-            offset = Offset(0f, 1.dp.toPx()),
-            blurRadius = 2.5.dp.toPx(),
-        )
-    }
-    val cream = KomaColors.Cream
+    val ink = Color(0xFF111111)
 
     Box(
         modifier = Modifier
@@ -761,10 +758,10 @@ private fun DetoxCoverOverlay(
                 // Protect the type on bright covers; the art already fades to black lower down.
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0.46f to Color.Transparent,
-                        0.60f to Color.Black.copy(alpha = 0.26f),
-                        0.78f to Color.Black.copy(alpha = 0.32f),
-                        0.92f to Color.Black.copy(alpha = 0.16f),
+                        0.44f to Color.Transparent,
+                        0.58f to Color.Black.copy(alpha = 0.26f),
+                        0.74f to Color.Black.copy(alpha = 0.32f),
+                        0.88f to Color.Black.copy(alpha = 0.16f),
                         1f to Color.Transparent,
                     ),
                 )
@@ -774,66 +771,43 @@ private fun DetoxCoverOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = height * 0.555f),
+                .padding(top = height * 0.575f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = activity.title,
-                color = cream,
+                color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
                 fontSize = titleSize,
                 fontWeight = FontWeight.SemiBold,
                 style = TextStyle(shadow = titleShadow),
                 maxLines = 1,
             )
-            Spacer(Modifier.height(height * 0.024f))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(width * 0.018f),
-            ) {
-                DetoxTimerGlyph(
-                    size = width * 0.046f,
-                    tint = cream.copy(alpha = 0.90f),
-                )
-                Text(
-                    text = activity.duration,
-                    color = cream.copy(alpha = 0.90f),
-                    fontFamily = CalSansFamily,
-                    fontSize = timerSize,
-                    fontWeight = FontWeight.Normal,
-                    style = TextStyle(shadow = timerShadow),
-                    maxLines = 1,
-                )
-            }
-            Spacer(Modifier.height(height * 0.045f))
+            Spacer(Modifier.height(height * 0.030f))
             Row(
                 modifier = Modifier
-                    .height(width * 0.112f)
+                    .height(width * 0.125f)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f))
-                    .padding(horizontal = width * 0.042f),
+                    .background(Color.White)
+                    .padding(start = width * 0.014f, end = width * 0.052f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(width * 0.022f),
+                horizontalArrangement = Arrangement.spacedBy(width * 0.030f),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width * 0.060f)
+                        .size(width * 0.097f)
                         .clip(CircleShape)
-                        .background(cream),
+                        .background(ink),
                     contentAlignment = Alignment.Center,
                 ) {
-                    DetoxPlayGlyph(
-                        size = width * 0.030f,
-                        tint = Color(0xFF161616),
-                    )
+                    DetoxPlayGlyph(size = width * 0.042f, tint = Color.White)
                 }
                 Text(
-                    text = "Start",
-                    color = cream,
+                    text = activity.duration,
+                    color = ink,
                     fontFamily = CalSansFamily,
-                    fontSize = startSize,
+                    fontSize = durationSize,
                     fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(shadow = timerShadow),
                     maxLines = 1,
                 )
             }
@@ -841,24 +815,7 @@ private fun DetoxCoverOverlay(
     }
 }
 
-/** Small stopwatch glyph for the card timer (drawn in code, no drawable). */
-@Composable
-private fun DetoxTimerGlyph(size: Dp, tint: Color) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = w * 0.09f
-        val c = Offset(w * 0.50f, h * 0.57f)
-        val r = w * 0.33f
-        drawCircle(color = tint, radius = r, center = c, style = Stroke(width = stroke))
-        drawLine(tint, Offset(w * 0.40f, h * 0.08f), Offset(w * 0.60f, h * 0.08f), stroke, StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.50f, h * 0.08f), Offset(w * 0.50f, c.y - r), stroke, StrokeCap.Round)
-        drawLine(tint, c, Offset(c.x, c.y - r * 0.55f), stroke, StrokeCap.Round)
-        drawLine(tint, c, Offset(c.x + r * 0.42f, c.y + r * 0.22f), stroke, StrokeCap.Round)
-    }
-}
-
-/** Play triangle inside the Start pill's circle. */
+/** Play triangle inside the capsule's circle. */
 @Composable
 private fun DetoxPlayGlyph(size: Dp, tint: Color) {
     Canvas(Modifier.size(size)) {

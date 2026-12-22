@@ -249,6 +249,7 @@ private fun DetoxGroupCard(
     val cardScale = 0.93f
     val iconSize = cardWidth * 0.315f * cardScale
     val gap = cardWidth * 0.085f * cardScale
+    val accent = LocalDetoxAccent.current
     Column(
         modifier = Modifier.width(cardWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -257,7 +258,7 @@ private fun DetoxGroupCard(
             modifier = Modifier
                 .fillMaxWidth(cardScale)
                 .aspectRatio(1.02f)
-                .detoxCard()
+                .detoxCard(accent)
                 .padding(cardWidth * 0.10f * cardScale),
         ) {
             Column(
