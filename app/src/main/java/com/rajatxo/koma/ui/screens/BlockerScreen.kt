@@ -222,14 +222,9 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                     scrollProgress = { progress.value },
                 )
             }
-            // Blocker cards land here next; this spacer gives the cover room to scroll
-            // away and blur for now.
-            item(key = "content") {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(screenH),
-                )
+            // App groups sit below the cover heading and scroll up under the cover blur.
+            item(key = "groups") {
+                DetoxGroupsSection(width = uiW)
             }
         }
     }
@@ -412,7 +407,7 @@ private fun DetoxCoverCarousel(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = height * 0.085f),
+                .padding(bottom = height * 0.075f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
@@ -431,7 +426,7 @@ private fun DetoxCoverCarousel(
                     )
                 }
             }
-            Spacer(Modifier.height(height * 0.020f))
+            Spacer(Modifier.height(height * 0.022f))
             Text(
                 text = "Group Blocking",
                 modifier = Modifier
@@ -439,7 +434,7 @@ private fun DetoxCoverCarousel(
                     .padding(start = width * 0.065f),
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
-                fontSize = with(LocalDensity.current) { (width * 0.046f).toSp() },
+                fontSize = with(LocalDensity.current) { (width * 0.055f).toSp() },
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
