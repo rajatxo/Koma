@@ -581,6 +581,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                             )
+                            Spacer(Modifier.height(uiW * 0.035f))
+                            MindfulLaunchCard(width = uiW)
                             // Mindful Launch content can follow in this same block.
                             }
                         }
