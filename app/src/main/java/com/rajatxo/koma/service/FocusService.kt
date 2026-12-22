@@ -39,10 +39,7 @@ class FocusService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(Channel, "Focus session", NotificationManager.IMPORTANCE_LOW)
-                .apply { setShowBadge(false); setSound(null, null) },
-        )
+        prepare(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -210,6 +207,14 @@ class FocusService : Service() {
         /** The end of the run in wall time, or 0 for a session with no end. */
         private fun endOf(minutes: Int, startWall: Long): Long =
             if (minutes > 0) startWall + minutes * 60_000L else 0L
+
+        /** Create the shade channel before the first session so start-up does not hitch. */
+        fun prepare(context: Context) {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(Channel, "Focus session", NotificationManager.IMPORTANCE_LOW)
+                    .apply { setShowBadge(false); setSound(null, null) },
+            )
+        }
 
         /** Omit [music] to leave the track as it is; pass true/false to set it. */
         fun start(context: Context, music: Boolean? = null) = ContextCompat.startForegroundService(

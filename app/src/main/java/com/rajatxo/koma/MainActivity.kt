@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
         // Heaviest artwork in the app; build it now so the Timer intro is instant.
         warmChains(watchRadius(resources.displayMetrics.widthPixels.toFloat()), cacheDir)
+        FocusService.prepare(this)
 
         // A run that was still going when the app died keeps its countdown in the shade.
         if (FocusService.loadRun(this) != null) FocusService.start(this)

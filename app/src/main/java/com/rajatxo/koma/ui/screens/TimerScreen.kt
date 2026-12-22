@@ -218,7 +218,6 @@ fun TimerScreen() {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     val running = startedAt > 0L
-    val needsGold = running || done
     val onBreak = breakEnd > 0L
     val clock = if (onBreak) breakStart else now      // the focus clock stands still during a break
     val elapsed = if (running) ((clock - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
@@ -350,9 +349,10 @@ fun TimerScreen() {
     }
     val session = animateFloatAsState(progressNow, tween<Float>(if (running) 120 else 900), label = "session")
     var watchGold by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(watch, needsGold) {
-        val source = watch
-        if (needsGold && source != null && watchGold == null) {
+    // Pay the gold conversion cost off-screen, so the first full-screen animation stays smooth.
+    LaunchedEffect(watch) {
+        val source = watch ?: return@LaunchedEffect
+        if (watchGold == null) {
             watchGold = withContext(Dispatchers.Default) { goldCopy(source.asAndroidBitmap()) }
         }
     }
@@ -422,9 +422,9 @@ fun TimerScreen() {
         val ready = chains != null && watch != null
         TimerBackground(animated = !reduceMotion, visible = ready)
         var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
-        LaunchedEffect(chains, needsGold) {
-            val scene = chains
-            if (needsGold && scene != null && goldChains == null) {
+        LaunchedEffect(chains) {
+            val scene = chains ?: return@LaunchedEffect
+            if (goldChains == null) {
                 goldChains = withContext(Dispatchers.Default) { scene.withGold() }
             }
         }

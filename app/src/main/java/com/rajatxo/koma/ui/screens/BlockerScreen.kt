@@ -408,24 +408,41 @@ private fun DetoxCoverCarousel(
                 .drawBehind { drawRect(TopScrimBrush) },
         )
 
-        Row(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = height * 0.105f),
-            horizontalArrangement = Arrangement.spacedBy(height * 0.018f),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxWidth()
+                .padding(bottom = height * 0.085f),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            repeat(DetoxActivities.size) { i ->
-                val active = pagerState.currentPage % DetoxActivities.size == i
-                Box(
-                    Modifier
-                        .size(if (active) height * 0.018f else height * 0.013f)
-                        .background(
-                            Color.White.copy(alpha = if (active) 0.95f else 0.42f),
-                            CircleShape,
-                        ),
-                )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(height * 0.018f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(DetoxActivities.size) { i ->
+                    val active = pagerState.currentPage % DetoxActivities.size == i
+                    Box(
+                        Modifier
+                            .size(if (active) height * 0.018f else height * 0.013f)
+                            .background(
+                                Color.White.copy(alpha = if (active) 0.95f else 0.42f),
+                                CircleShape,
+                            ),
+                    )
+                }
             }
+            Spacer(Modifier.height(height * 0.020f))
+            Text(
+                text = "Group Blocking",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = width * 0.065f),
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { (width * 0.046f).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -543,16 +560,16 @@ private fun DetoxCoverOverlay(
     val startSize = with(density) { (width * 0.044f).toSp() }
     val titleShadow = with(density) {
         Shadow(
-            color = Color.Black.copy(alpha = 0.74f),
-            offset = Offset(0f, 2.dp.toPx()),
-            blurRadius = 7.dp.toPx(),
+            color = Color.Black.copy(alpha = 0.42f),
+            offset = Offset(0f, 1.5.dp.toPx()),
+            blurRadius = 3.5.dp.toPx(),
         )
     }
     val timerShadow = with(density) {
         Shadow(
-            color = Color.Black.copy(alpha = 0.72f),
-            offset = Offset(0f, 1.5.dp.toPx()),
-            blurRadius = 5.dp.toPx(),
+            color = Color.Black.copy(alpha = 0.40f),
+            offset = Offset(0f, 1.dp.toPx()),
+            blurRadius = 2.5.dp.toPx(),
         )
     }
     val cream = KomaColors.Cream
