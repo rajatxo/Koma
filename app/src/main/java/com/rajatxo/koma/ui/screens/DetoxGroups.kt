@@ -49,7 +49,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 private enum class DetoxGroupKind(val title: String) {
     Distracting("Distracting"),
@@ -60,7 +60,6 @@ private enum class DetoxGroupKind(val title: String) {
 private data class DetoxApp(
     val packageName: String,
     val label: String,
-    val icon: ImageBitmap?,
 )
 
 private data class DetoxAppGroup(
@@ -139,61 +138,59 @@ private fun classifyApp(packageName: String, label: String, category: Int): Deto
 
 private const val DetoxGroupLimit = 10
 
-private suspend fun loadGroups(context: Context): List<DetoxAppGroup> = runCatching {
-    coroutineScope {
-        val pm = context.packageManager
-        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val candidates = pm.queryIntentActivities(launcherIntent, 0)
-            .asSequence()
-            .mapNotNull { it.activityInfo?.applicationInfo }
-            .filter { it.packageName != context.packageName }
-            .distinctBy { it.packageName }
-            .map { info ->
-                val label = runCatching { pm.getApplicationLabel(info).toString() }
-                    .getOrDefault(info.packageName)
-                    .ifBlank { info.packageName }
-                AppCandidate(info, info.packageName, label, classifyApp(info.packageName, label, info.category))
-            }
-            .toList()
+private fun loadGroups(context: Context): List<DetoxAppGroup> = runCatching {
+    val pm = context.packageManager
+    val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val candidates = pm.queryIntentActivities(launcherIntent, 0)
+        .asSequence()
+        .mapNotNull { it.activityInfo?.applicationInfo }
+        .filter { it.packageName != context.packageName }
+        .distinctBy { it.packageName }
+        .map { info ->
+            val label = runCatching { pm.getApplicationLabel(info).toString() }
+                .getOrDefault(info.packageName)
+                .ifBlank { info.packageName }
+            AppCandidate(info, info.packageName, label, classifyApp(info.packageName, label, info.category))
+        }
+        .toList()
 
-        // Launch all preview-icon decodes together instead of one after another.
-        val specs = DetoxGroupKind.entries.map { kind ->
-            val apps = candidates.filter { it.kind == kind }
-                .sortedBy { it.label.lowercase() }
-                .take(DetoxGroupLimit)
-            Triple(
-                kind,
-                apps.size,
-                apps.take(3).map { app ->
-                    async(Dispatchers.IO) {
-                        DetoxApp(app.packageName, app.label, loadIcon(pm, app.info))
-                    }
-                },
-            )
-        }
-        specs.map { (kind, count, previewJobs) ->
-            DetoxAppGroup(kind = kind, count = count, previews = previewJobs.map { it.await() })
-        }
+    DetoxGroupKind.entries.map { kind ->
+        val apps = candidates.filter { it.kind == kind }
+            .sortedBy { it.label.lowercase() }
+            .take(DetoxGroupLimit)
+        DetoxAppGroup(
+            kind = kind,
+            count = apps.size,
+            previews = apps.take(3).map { DetoxApp(it.packageName, it.label) },
+        )
     }
 }.getOrDefault(DetoxGroupKind.entries.map { DetoxAppGroup(it) })
 
-private fun loadIcon(pm: android.content.pm.PackageManager, info: ApplicationInfo): ImageBitmap? =
-    runCatching {
+private val DetoxIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+private fun loadIcon(pm: android.content.pm.PackageManager, packageName: String): ImageBitmap? {
+    DetoxIconCache[packageName]?.let { return it }
+    return runCatching {
+        val info = pm.getApplicationInfo(packageName, 0)
         val side = 144
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         pm.getApplicationIcon(info).apply { setBounds(0, 0, side, side) }
             .draw(android.graphics.Canvas(bitmap))
-        bitmap.asImageBitmap()
+        bitmap.asImageBitmap().also { DetoxIconCache[packageName] = it }
     }.getOrNull()
+}
 
 private val DetoxGroupsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 private val DetoxGroupsLock = Any()
 private var DetoxGroupsJob: Deferred<List<DetoxAppGroup>>? = null
 
+@Volatile
+private var DetoxGroupsCache: List<DetoxAppGroup>? = null
+
 private fun groupsJob(context: Context): Deferred<List<DetoxAppGroup>> =
     synchronized(DetoxGroupsLock) {
         DetoxGroupsJob ?: DetoxGroupsScope.async {
-            loadGroups(context.applicationContext)
+            loadGroups(context.applicationContext).also { DetoxGroupsCache = it }
         }.also { DetoxGroupsJob = it }
     }
 
@@ -205,7 +202,16 @@ internal fun warmDetoxGroups(context: Context) {
 @Composable
 internal fun DetoxGroupsSection(width: Dp) {
     val context = LocalContext.current
-    val state by produceState(DetoxGroupsState(), context) {
+    val cached = DetoxGroupsCache
+    val state by produceState(
+        initialValue = if (cached != null) {
+            DetoxGroupsState(loaded = true, groups = cached)
+        } else {
+            DetoxGroupsState()
+        },
+        key1 = context,
+    ) {
+        if (value.loaded) return@produceState
         value = DetoxGroupsState(loaded = true, groups = groupsJob(context).await())
     }
     val cardWidth = width * 0.41f
@@ -241,8 +247,8 @@ private fun DetoxGroupCard(
     val density = LocalDensity.current
     val titleSize = with(density) { (cardWidth * 0.105f).toSp() }
     val subSize = with(density) { (cardWidth * 0.084f).toSp() }
-    val iconSize = cardWidth * 0.275f
-    val gap = cardWidth * 0.075f
+    val iconSize = cardWidth * 0.315f
+    val gap = cardWidth * 0.085f
     Column(
         modifier = Modifier.width(cardWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -254,14 +260,24 @@ private fun DetoxGroupCard(
                 .clip(shape)
                 .background(Color(0xFF1B1B1D))
                 .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
-                .padding(cardWidth * 0.105f),
+                .padding(cardWidth * 0.10f),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     AppIconSlot(group.previews.getOrNull(0), iconSize)
                     AppIconSlot(group.previews.getOrNull(1), iconSize)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     AppIconSlot(group.previews.getOrNull(2), iconSize)
                     if (group.count > 3) {
                         OverflowSlot(group.count - 3, iconSize)
@@ -302,6 +318,17 @@ private fun AppIconSlot(app: DetoxApp?, size: Dp) {
         Spacer(Modifier.size(size))
         return
     }
+    val context = LocalContext.current
+    val icon by produceState(
+        initialValue = DetoxIconCache[app.packageName],
+        key1 = app.packageName,
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                loadIcon(context.packageManager, app.packageName)
+            }
+        }
+    }
     Box(
         modifier = Modifier
             .size(size)
@@ -309,10 +336,10 @@ private fun AppIconSlot(app: DetoxApp?, size: Dp) {
             .background(Color.White.copy(alpha = 0.08f)),
         contentAlignment = Alignment.Center,
     ) {
-        val icon = app.icon
-        if (icon != null) {
+        val bitmap = icon
+        if (bitmap != null) {
             Image(
-                bitmap = icon,
+                bitmap = bitmap,
                 contentDescription = app.label,
                 modifier = Modifier
                     .fillMaxSize()

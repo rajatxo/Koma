@@ -86,6 +86,7 @@ private const val COVER_DIM = 0.22f
 private const val DISSOLVE_RAMP_TO = 0.8f
 private const val BLUR_MAX_RADIUS_PX = 30f
 private const val BLUR_IN_TO = 0.55f
+private const val CONTENT_BLUR_MAX_PX = 18f
 private val ZoomOrigin = TransformOrigin(0.5f, 0.35f)
 
 // Blend gradient copied from Lutea's PlaylistCoverBackground: clear until 0.56,
@@ -211,6 +212,20 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+        // Everything under the cover blurs with the same scroll gesture, then clears
+        // once the cover is fully gone and the options are ready to read.
+        val contentBlur = remember(listState, coverPx) {
+            derivedStateOf {
+                val p = progress.value
+                if (p <= 0f || p >= 1f) {
+                    0f
+                } else {
+                    smoothstep(0f, 0.30f, p) * (1f - smoothstep(0.72f, 1f, p))
+                }
+            }
+        }
+        val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val groupsPull = screenH * 0.045f
 
         LazyColumn(
             state = listState,
@@ -223,9 +238,41 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                     scrollProgress = { progress.value },
                 )
             }
-            // App groups sit below the cover heading and scroll up under the cover blur.
-            item(key = "groups") {
-                DetoxGroupsSection(width = uiW)
+            // Heading and every option below it live in one scrolling block, so they
+            // never separate and the scroll blur covers the whole page.
+            item(key = "content") {
+                Column(
+                    modifier = Modifier
+                        .offset(y = -groupsPull)
+                        .graphicsLayer {
+                            if (canBlur) {
+                                val r = CONTENT_BLUR_MAX_PX * contentBlur.value
+                                renderEffect = if (r > 0.5f) {
+                                    RenderEffect.createBlurEffect(
+                                        r, r, Shader.TileMode.CLAMP,
+                                    ).asComposeRenderEffect()
+                                } else {
+                                    null
+                                }
+                            }
+                        },
+                ) {
+                    Text(
+                        text = "Group Blocking",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = uiW * 0.065f),
+                        color = KomaColors.Cream,
+                        fontFamily = CalSansFamily,
+                        fontSize = with(LocalDensity.current) { (uiW * 0.055f).toSp() },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(uiW * 0.035f))
+                    DetoxGroupsSection(width = uiW)
+                    // More Detox options (blocker, notification summary, mindful launch)
+                    // can follow in this same block.
+                }
             }
             // Tail space so the whole cover can scroll off screen.
             item(key = "scroll_tail") {
@@ -412,7 +459,7 @@ private fun DetoxCoverCarousel(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = height * 0.075f),
+                .padding(bottom = height * 0.147f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
@@ -431,19 +478,6 @@ private fun DetoxCoverCarousel(
                     )
                 }
             }
-            Spacer(Modifier.height(height * 0.022f))
-            Text(
-                text = "Group Blocking",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .offset(y = height * 0.040f)
-                    .padding(start = width * 0.065f),
-                color = KomaColors.Cream,
-                fontFamily = CalSansFamily,
-                fontSize = with(LocalDensity.current) { (width * 0.055f).toSp() },
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
         }
     }
 }
