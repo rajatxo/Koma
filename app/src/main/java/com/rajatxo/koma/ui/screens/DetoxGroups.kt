@@ -233,7 +233,6 @@ internal fun DetoxGroupsSection(width: Dp) {
                 DetoxGroupCard(
                     cardWidth = cardWidth,
                     group = group,
-                    loaded = state.loaded,
                 )
             }
         }
@@ -247,11 +246,9 @@ internal fun DetoxGroupsSection(width: Dp) {
 private fun DetoxGroupCard(
     cardWidth: Dp,
     group: DetoxAppGroup,
-    loaded: Boolean,
 ) {
     val density = LocalDensity.current
-    val titleSize = with(density) { (cardWidth * 0.105f).toSp() }
-    val subSize = with(density) { (cardWidth * 0.084f).toSp() }
+    val titleSize = with(density) { (cardWidth * 0.098f).toSp() }
     val cardScale = 0.93f
     val iconSize = cardWidth * 0.315f * cardScale
     val gap = cardWidth * 0.085f * cardScale
@@ -298,19 +295,6 @@ private fun DetoxGroupCard(
             fontFamily = CalSansFamily,
             fontSize = titleSize,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(cardWidth * 0.02f))
-        Text(
-            text = when {
-                !loaded -> "…"
-                group.count == 1 -> "1 item"
-                else -> "${group.count} items"
-            },
-            color = KomaColors.Cream.copy(alpha = 0.52f),
-            fontFamily = CalSansFamily,
-            fontSize = subSize,
-            fontWeight = FontWeight.Normal,
             maxLines = 1,
         )
     }
@@ -378,7 +362,7 @@ private fun OverflowSlot(extra: Int, size: Dp) {
 @Composable
 private fun DetoxCustomGroupCard(cardWidth: Dp) {
     val density = LocalDensity.current
-    val titleSize = with(density) { (cardWidth * 0.105f).toSp() }
+    val titleSize = with(density) { (cardWidth * 0.098f).toSp() }
     Column(
         modifier = Modifier.width(cardWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
