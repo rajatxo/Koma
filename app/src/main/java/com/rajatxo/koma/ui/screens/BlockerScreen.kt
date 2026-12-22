@@ -328,7 +328,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             initialPage = startPage,
             pageCount = { DetoxPageCount },
         )
-        val accent = rememberDetoxAccent(pagerState, DetoxActivities.map { it.cover })
         LaunchedEffect(pagerState, prefs) {
             snapshotFlow { pagerState.settledPage }.collect { page ->
                 prefs.edit()
@@ -482,7 +481,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            DetoxGroupsSection(width = uiW, accent = accent)
+                            DetoxGroupsSection(width = uiW)
                             // More Detox options (blocker, notification summary, mindful launch)
                             // can follow in this same block.
                         }

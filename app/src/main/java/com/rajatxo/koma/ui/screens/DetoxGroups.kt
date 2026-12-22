@@ -200,7 +200,7 @@ internal fun warmDetoxGroups(context: Context) {
 }
 
 @Composable
-internal fun DetoxGroupsSection(width: Dp, accent: () -> Color) {
+internal fun DetoxGroupsSection(width: Dp) {
     val context = LocalContext.current
     val cached = DetoxGroupsCache
     val state by produceState(
@@ -228,7 +228,6 @@ internal fun DetoxGroupsSection(width: Dp, accent: () -> Color) {
                     cardWidth = cardWidth,
                     group = group,
                     loaded = state.loaded,
-                    accent = accent,
                 )
             }
         }
@@ -243,9 +242,7 @@ private fun DetoxGroupCard(
     cardWidth: Dp,
     group: DetoxAppGroup,
     loaded: Boolean,
-    accent: () -> Color,
 ) {
-    val shape = RoundedCornerShape(cardWidth * 0.13f)
     val density = LocalDensity.current
     val titleSize = with(density) { (cardWidth * 0.105f).toSp() }
     val subSize = with(density) { (cardWidth * 0.084f).toSp() }
@@ -260,8 +257,7 @@ private fun DetoxGroupCard(
             modifier = Modifier
                 .fillMaxWidth(cardScale)
                 .aspectRatio(1.02f)
-                .clip(shape)
-                .detoxGlow(accent)
+                .detoxCard()
                 .padding(cardWidth * 0.10f * cardScale),
         ) {
             Column(
