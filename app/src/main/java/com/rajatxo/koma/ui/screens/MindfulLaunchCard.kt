@@ -293,7 +293,7 @@ fun BlockerCard(
     }
 }
 
-/** Arrow button, small title + subtitle, faded logo stamp and 3D art. */
+/** Arrow button, small icon + title + subtitle and a faded art logo stamp. */
 @Composable
 private fun BlockerHeader(
     u: Dp,
@@ -311,28 +311,14 @@ private fun BlockerHeader(
             .height(h)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        // Big faded logo stamp, bleeding off the top edge.
-        BlockerSectionIcon(
-            index,
-            Modifier
-                .offset(w * 0.45f, -(h * 0.12f))
-                .size(h * 0.80f)
-                .graphicsLayer {
-                    alpha = 0.10f
-                    rotationZ = -12f
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(skin.ink, blendMode = BlendMode.SrcIn)
-                },
-        )
+        // Art logo used as a soft stamp watermark on the gradient.
         Image(
             painter = painterResource(skin.art),
             contentDescription = null,
             modifier = Modifier
                 .offset(w * skin.artX, h * skin.artY)
-                .size(w * skin.artW, h * skin.artH),
+                .size(w * skin.artW, h * skin.artH)
+                .graphicsLayer { alpha = 0.30f },
             contentScale = ContentScale.Fit,
             alignment = Alignment.BottomCenter,
         )
@@ -355,16 +341,23 @@ private fun BlockerHeader(
                 }
             }
         }
-        Column(Modifier.offset(w * 0.24f, h * 0.20f).width(w * 0.42f)) {
-            Label(skin.title, u * 17, maxLines = 2)
-            Spacer(Modifier.height(u * 6))
-            Label(
-                skin.subtitle,
-                u * 11,
-                color = skin.sub,
-                fontFamily = PoppinsFamily,
-                maxLines = 2,
-            )
+        Row(
+            Modifier.offset(w * 0.165f, h * 0.20f).width(w * 0.44f),
+            verticalAlignment = Alignment.Top,
+        ) {
+            BlockerSectionIcon(index, Modifier.size(u * 20), color = skin.ink)
+            Spacer(Modifier.width(u * 8))
+            Column(Modifier.weight(1f)) {
+                Label(skin.title, u * 17, maxLines = 2)
+                Spacer(Modifier.height(u * 6))
+                Label(
+                    skin.subtitle,
+                    u * 11,
+                    color = skin.sub,
+                    fontFamily = PoppinsFamily,
+                    maxLines = 2,
+                )
+            }
         }
     }
 }

@@ -55,16 +55,20 @@ private val BlockerGlyphs = listOf(
     ),
 )
 
-/** Draws the supplied white section glyph. */
+/** Draws the supplied section glyph tinted with [color]. */
 @Composable
-fun BlockerSectionIcon(index: Int, modifier: Modifier = Modifier) {
+fun BlockerSectionIcon(
+    index: Int,
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
     val glyph = BlockerGlyphs.getOrNull(index) ?: return
     val path = remember(glyph.path) { PathParser().parsePathString(glyph.path).toPath() }
     Canvas(modifier) {
         val s = size.width / glyph.viewBox
         scale(s, pivot = Offset.Zero) {
             translate(top = glyph.shiftY) {
-                drawPath(path, Color.White.copy(alpha = 0.92f))
+                drawPath(path, color.copy(alpha = 0.92f))
             }
         }
     }
