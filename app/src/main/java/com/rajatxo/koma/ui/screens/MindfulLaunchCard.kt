@@ -45,16 +45,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val PornGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF0B0B0B),
-        Color(0xFF3A060D),
-        Color(0xFF6E0B16),
-        Color(0xFF8B0D1A),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
+// Whole card is dark red at rest, pure black while a section is open.
+private val BlockerRed = Color(0xFF6E0B16)
 
 private val BlockerSections = listOf(
     "Mindful Launch",
@@ -77,6 +69,11 @@ fun BlockerCard(
     val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
     var panelTop by remember { mutableStateOf(0f) }
     var panelHeight by remember { mutableStateOf(0f) }
+    val cardColor by animateColorAsState(
+        targetValue = if (open >= 0) Color.Black else BlockerRed,
+        animationSpec = tween(300),
+        label = "cardColor",
+    )
     LaunchedEffect(open) {
         if (open >= 0) {
             delay(380)
@@ -90,7 +87,7 @@ fun BlockerCard(
             .wrapContentWidth(Alignment.CenterHorizontally)
             .width(u * 390f * 0.87f)
             .clip(detoxCardShape(cornerPx))
-            .background(PornGradient),
+            .background(cardColor),
     ) {
         BlockerSections.forEachIndexed { i, title ->
             if (i > 0) SectionDivider(u)
@@ -129,14 +126,11 @@ fun BlockerCard(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = u * 14, end = u * 14, bottom = u * 14)
-                        .clip(RoundedCornerShape(u * 22))
-                        .background(Color.White.copy(alpha = 0.15f))
+                        .padding(start = u * 24, end = u * 24, bottom = u * 14)
                         .onGloballyPositioned {
                             panelTop = it.positionInRoot().y
                             panelHeight = it.size.height.toFloat()
-                        }
-                        .padding(start = u * 16, end = u * 16, bottom = u * 8),
+                        },
                 ) {
                     when (i) {
                         0 -> MindfulOptions(u)
