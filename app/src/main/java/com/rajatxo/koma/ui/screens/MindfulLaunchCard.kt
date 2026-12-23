@@ -42,33 +42,11 @@ import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Golden brown palette from the Helvetica colour reference.
-private val MindfulGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFFF3CE7D),
-        Color(0xFFD99A28),
-        Color(0xFF705018),
-        Color(0xFF3A260C),
-        Color(0xFF211608),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
+// Dark card like the Opal settings groups. Only Porn blocker keeps its crimson palette.
+private val DarkCardGradient = Brush.verticalGradient(
+    listOf(Color(0xFF1E1E22), Color(0xFF121215)),
 )
 
-// Orange tangerine glow palette.
-private val SocialGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF3D1103),
-        Color(0xFFC23A06),
-        Color(0xFFFF6A13),
-        Color(0xFFFFA53D),
-        Color(0xFFFFE6C7),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Black, crimson red and off-white palette.
 private val PornGradient = Brush.linearGradient(
     listOf(
         Color(0xFF0B0B0B),
@@ -80,70 +58,13 @@ private val PornGradient = Brush.linearGradient(
     end = Offset.Infinite,
 )
 
-// Deep blue to icy cyan.
-private val NotificationGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF071B3A),
-        Color(0xFF0E3E8A),
-        Color(0xFF1E6FE0),
-        Color(0xFF57B8FF),
-        Color(0xFFD9F0FF),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Forest green to mint.
-private val GeneralGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF04231B),
-        Color(0xFF0B5E45),
-        Color(0xFF19A974),
-        Color(0xFF79E0B0),
-        Color(0xFFE4FFF4),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Violet to pale lilac.
-private val CustomGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF1B0B2E),
-        Color(0xFF4A1D7A),
-        Color(0xFF8B3DFF),
-        Color(0xFFC58BFF),
-        Color(0xFFF3E6FF),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Rose pink to blush.
-private val AlertsGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF2B0614),
-        Color(0xFF7A1238),
-        Color(0xFFD93A6A),
-        Color(0xFFFF8FA3),
-        Color(0xFFFFE3E8),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
 @Composable
 fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
-        title = "Pause before\nyou open",
-        titleSize = 18f,
-        logoLeft = true,
-        logoShiftX = -7f,
-        logoShiftY = 5f,
-        gradient = MindfulGradient,
+        title = "Mindful Launch",
+        gradient = DarkCardGradient,
         modifier = modifier,
-        logo = { logoModifier, open -> Clock(modifier = logoModifier, open = open) },
         options = { u -> MindfulOptions(u) },
     )
 }
@@ -153,13 +74,9 @@ fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "Social media blocker",
-        logoLeft = false,
-        gradient = SocialGradient,
-        titleOffsetY = 26f,
-        actionOffsetY = 56f,
+        gradient = DarkCardGradient,
         modifier = modifier,
-        logo = { logoModifier, open -> SocialMediaLogo(modifier = logoModifier, open = open) },
-        options = { u -> SocialOptions(u) },
+        options = { u -> ToggleListOptions(u, SocialBlockOptions) },
     )
 }
 
@@ -168,13 +85,9 @@ fun PornBlockerCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "Porn blocker",
-        logoLeft = true,
         gradient = PornGradient,
-        titleOffsetY = 26f,
-        actionOffsetY = 56f,
         modifier = modifier,
-        logo = { logoModifier, open -> PornBlockerLogo(modifier = logoModifier, open = open) },
-        options = { u -> PornOptions(u) },
+        options = { u -> ToggleListOptions(u, PornBlockOptions) },
     )
 }
 
@@ -183,13 +96,9 @@ fun NotificationBlockerCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "Notification blocker",
-        logoLeft = false,
-        gradient = NotificationGradient,
-        titleOffsetY = 26f,
-        actionOffsetY = 56f,
+        gradient = DarkCardGradient,
         modifier = modifier,
-        logo = { _, _ -> },
-        options = { },
+        options = { u -> ToggleListOptions(u, NotificationBlockOptions) },
     )
 }
 
@@ -198,13 +107,9 @@ fun GeneralBlockerCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "General blocker",
-        logoLeft = false,
-        gradient = GeneralGradient,
-        titleOffsetY = 26f,
-        actionOffsetY = 56f,
+        gradient = DarkCardGradient,
         modifier = modifier,
-        logo = { _, _ -> },
-        options = { },
+        options = { u -> ToggleListOptions(u, GeneralBlockOptions) },
     )
 }
 
@@ -213,13 +118,9 @@ fun CustomBlockingCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "Custom blocking",
-        logoLeft = false,
-        gradient = CustomGradient,
-        titleOffsetY = 26f,
-        actionOffsetY = 56f,
+        gradient = DarkCardGradient,
         modifier = modifier,
-        logo = { _, _ -> },
-        options = { },
+        options = { u -> ToggleListOptions(u, CustomBlockOptions) },
     )
 }
 
@@ -228,13 +129,9 @@ fun AlertsReminderCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "Alerts & Reminder",
-        logoLeft = false,
-        gradient = AlertsGradient,
-        titleOffsetY = 26f,
-        actionOffsetY = 56f,
+        gradient = DarkCardGradient,
         modifier = modifier,
-        logo = { _, _ -> },
-        options = { },
+        options = { u -> ToggleListOptions(u, AlertsReminderOptions) },
     )
 }
 
@@ -259,72 +156,92 @@ private fun MindfulOptions(u: Dp) {
     OptionRow(u, "Daily allowance", listOf("3", "5", "Unlimited"), allowance) { allowance = it }
 }
 
-private val SocialBlockOptions = listOf(
-    "Block Whatsapp Channels",
-    "Block Telegram Search",
-    "Block Facebook Search",
-    "Block Instagram Search",
-    "Block Instagram Reels",
-    "Block X (Twitter) Search",
-    "Block Snapchat Search",
-    "Block Snapchat Stories",
-    "Block Youtube Search",
-    "Block Youtube Shorts",
-    "Block Youtube Incognito",
-)
+private data class ToggleSpec(val title: String, val sub: String = "")
 
-/** Row list inside the Social media blocker card; bitmask keeps all toggles saveable. */
 @Composable
-private fun SocialOptions(u: Dp) {
+private fun ToggleListOptions(u: Dp, options: List<ToggleSpec>) {
     var mask by rememberSaveable { mutableStateOf(0) }
     Divider(u)
-    SocialBlockOptions.forEachIndexed { i, title ->
+    options.forEachIndexed { i, spec ->
         val bit = 1 shl i
-        ToggleRow(u, title, "", mask and bit != 0) { mask = mask xor bit }
+        ToggleRow(u, spec.title, spec.sub, mask and bit != 0) { mask = mask xor bit }
     }
 }
+
+private val SocialBlockOptions = listOf(
+    ToggleSpec("Block Whatsapp Channels"),
+    ToggleSpec("Block Telegram Search"),
+    ToggleSpec("Block Facebook Search"),
+    ToggleSpec("Block Instagram Search"),
+    ToggleSpec("Block Instagram Reels"),
+    ToggleSpec("Block X (Twitter) Search"),
+    ToggleSpec("Block Snapchat Search"),
+    ToggleSpec("Block Snapchat Stories"),
+    ToggleSpec("Block Youtube Search"),
+    ToggleSpec("Block Youtube Shorts"),
+    ToggleSpec("Block Youtube Incognito"),
+)
 
 private val PornBlockOptions = listOf(
-    "Block adult websites",
-    "Block adult apps",
-    "Block adult search results",
-    "Block explicit images",
-    "Block private browsing",
-    "Block Reddit",
-    "Block Reddit NSFW",
-    "Block TikTok",
-    "Block TikTok Live",
-    "Block TikTok Shop",
-    "Block TikTok Search",
+    ToggleSpec("Standard Porn Blocker", "Blocks adult content using a system service"),
+    ToggleSpec("AI Powered Blocking", "Blocks all adult content on your phone"),
+    ToggleSpec("Block Semi-Nude Content", "AI blocking for semi-nude content"),
+    ToggleSpec("Block VPN", "Blocks adult content across the internet"),
+    ToggleSpec("Block adult websites"),
+    ToggleSpec("Block adult apps"),
+    ToggleSpec("Block adult search results"),
+    ToggleSpec("Block explicit images"),
+    ToggleSpec("Block private browsing"),
+    ToggleSpec("Block Reddit"),
+    ToggleSpec("Block Reddit NSFW"),
+    ToggleSpec("Block TikTok"),
+    ToggleSpec("Block TikTok Live"),
+    ToggleSpec("Block TikTok Shop"),
+    ToggleSpec("Block TikTok Search"),
 )
 
-@Composable
-private fun PornOptions(u: Dp) {
-    var mask by rememberSaveable { mutableStateOf(0) }
-    Divider(u)
-    PornBlockOptions.forEachIndexed { i, title ->
-        val bit = 1 shl i
-        ToggleRow(u, title, "", mask and bit != 0) { mask = mask xor bit }
-    }
-}
+private val NotificationBlockOptions = listOf(
+    ToggleSpec("Block all notifications", "Silence every app alert while focusing"),
+    ToggleSpec("Block push notifications", "Stop banner and sound alerts"),
+    ToggleSpec("Block lock screen notifications", "Hide notification content when locked"),
+    ToggleSpec("Block notification badges", "Remove unread count dots"),
+    ToggleSpec("Block heads-up alerts", "Stop alerts popping over apps"),
+)
+
+private val GeneralBlockOptions = listOf(
+    ToggleSpec("Block Setting Section", "Blocks keywords in phone settings"),
+    ToggleSpec("Block Phone Reboot", "Stops restarting your phone"),
+    ToggleSpec("Block In-App Browsing", "Blocks browsers inside all apps"),
+    ToggleSpec("Block Split Screen", "Stops split-screen multitasking"),
+    ToggleSpec("Prevent Uninstall", "Stops removing the app"),
+    ToggleSpec("Block Newly Installed Apps", "Blocks apps installed after setup"),
+    ToggleSpec("Block Newly Installed Browsers", "Blocks new browser installs"),
+    ToggleSpec("Block Unsupported Browsers", "Only allows Chrome, Edge, Brave, Opera and Firefox"),
+)
+
+private val CustomBlockOptions = listOf(
+    ToggleSpec("Lock Koma", "Password locks the Koma app"),
+    ToggleSpec("Custom block screen text", "Message shown when a site is blocked"),
+    ToggleSpec("Custom redirect", "Redirect blocked sites to a URL"),
+)
+
+private val AlertsReminderOptions = listOf(
+    ToggleSpec("Accountability partner", "A partner approves changes to blocking settings"),
+    ToggleSpec("Daily Affirmations", "Phone locks each morning until affirmations are spoken"),
+    ToggleSpec("Streak reminders", "Alerts to keep your detox streak going"),
+    ToggleSpec("Daily usage report", "Summary of focused and blocked time"),
+)
 
 /**
- * Shared expandable feature card. [logoLeft] flips the header so feature cards
- * alternate logo / text sides; [logo] gets the icon box and expanded state.
+ * Shared expandable card in the Opal / BlockP list style: dark rounded card,
+ * title header and a list of toggle rows when opened.
  */
 @Composable
 private fun BlockerFeatureCard(
     width: Dp,
     title: String,
-    logoLeft: Boolean,
     gradient: Brush,
-    titleSize: Float = 21f,
-    titleOffsetY: Float = 10f,
-    actionOffsetY: Float = 63f,
-    logoShiftX: Float = 0f,
-    logoShiftY: Float = 0f,
     modifier: Modifier = Modifier,
-    logo: @Composable (Modifier, Boolean) -> Unit,
     options: @Composable ColumnScope.(Dp) -> Unit,
 ) {
     val u = width / 390f // one design unit
@@ -336,9 +253,6 @@ private fun BlockerFeatureCard(
         tween(450, easing = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)),
         label = "expand",
     )
-    val logoAlign = if (logoLeft) Alignment.TopStart else Alignment.TopEnd
-    val logoX = (if (logoLeft) u * 8 else -(u * 8)) + u * logoShiftX
-    val textX = if (logoLeft) u * 142 else u * 24
 
     Column(
         modifier
@@ -358,36 +272,27 @@ private fun BlockerFeatureCard(
                 .clip(RoundedCornerShape(0.dp))
                 .clickable(role = Role.Button) { open = !open },
         ) {
-            logo(
-                Modifier
-                    .align(logoAlign)
-                    .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .offset(x = logoX, y = u * (1f + logoShiftY))
-                    .requiredSize(u * 104),
-                open,
-            )
-            // Same scale as the section headings, so card titles don't pop.
-            Label(title, u * titleSize, Modifier.offset(textX, u * titleOffsetY))
+            Label(title, u * 21, Modifier.offset(u * 24, u * 26))
             Row(
-                Modifier.offset(textX, u * actionOffsetY),
+                Modifier.offset(u * 24, u * 56),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Canvas(Modifier.size(u * 30)) {
-                    drawCircle(
-                        Brush.linearGradient(
-                            listOf(Color(0xFFFFC4EE), Color(0xFFC7C9FF), Color(0xFFA9ECFF)),
-                        ),
-                    )
+                    drawCircle(SolidColor(Color.White.copy(alpha = 0.12f)))
                     rotate(90f * p) {
                         scale(size.width / 30f, pivot = Offset.Zero) {
                             val arrow = PathParser()
                                 .parsePathString("M13 21L21 13M15 13h6v6").toPath()
-                            drawPath(arrow, Color(0xFF111111), style = Stroke(1.8f))
+                            drawPath(
+                                arrow,
+                                KomaColors.Cream.copy(alpha = 0.85f),
+                                style = Stroke(1.8f),
+                            )
                         }
                     }
                 }
                 Spacer(Modifier.width(u * 10))
-                Label(if (open) "Close" else "Set it up", u * 14, color = Color(0xFFCFCCC4))
+                Label(if (open) "Close" else "Set it up", u * 14, color = Color(0xFFB9B7B0))
             }
         }
 
@@ -439,11 +344,8 @@ private fun AppPickerRow(
                     .height(u * 36)
                     .clip(RoundedCornerShape(u * 12))
                     .background(
-                        if (picking) {
-                            Brush.linearGradient(listOf(Color(0xFFFFC4EE), Color(0xFFA9ECFF)))
-                        } else {
-                            SolidColor(Color(0xFF26262B))
-                        },
+                        if (picking) SolidColor(Color(0xFF8B0D1A))
+                        else SolidColor(Color(0xFF26262B)),
                     )
                     .clickable(role = Role.Button) { picking = !picking }
                     .padding(horizontal = u * 14),
@@ -452,7 +354,7 @@ private fun AppPickerRow(
                 Label(
                     if (picking) "Done" else "Choose",
                     u * 14,
-                    color = if (picking) Color(0xFF111111) else KomaColors.Cream,
+                    color = KomaColors.Cream,
                     fontFamily = PoppinsFamily,
                 )
             }
@@ -486,13 +388,8 @@ private fun AppPickerRow(
                                     .size(u * 48)
                                     .clip(CircleShape)
                                     .background(
-                                        if (on) {
-                                            Brush.linearGradient(
-                                                listOf(Color(0xFFFFC4EE), Color(0xFFA9ECFF)),
-                                            )
-                                        } else {
-                                            SolidColor(Color.White.copy(alpha = 0.10f))
-                                        },
+                                        if (on) SolidColor(Color(0xFF8B0D1A))
+                                        else SolidColor(Color.White.copy(alpha = 0.10f)),
                                     )
                                     .padding(u * 2),
                                 contentAlignment = Alignment.Center,
@@ -584,7 +481,7 @@ private fun OptionRow(
                     .widthIn(min = u * 44)
                     .clip(RoundedCornerShape(u * 14))
                     .background(
-                        if (on) Brush.linearGradient(listOf(Color(0xFFFFC4EE), Color(0xFFA9ECFF)))
+                        if (on) SolidColor(Color(0xFF8B0D1A))
                         else SolidColor(Color(0xFF26262B)),
                     )
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
@@ -594,7 +491,7 @@ private fun OptionRow(
                 Label(
                     option,
                     u * 14,
-                    color = if (on) Color(0xFF111111) else KomaColors.Cream,
+                    color = KomaColors.Cream,
                     fontFamily = PoppinsFamily,
                 )
             }
@@ -630,7 +527,7 @@ private fun ToggleRow(u: Dp, title: String, sub: String = "", checked: Boolean, 
                 .size(u * 48, u * 28)
                 .clip(CircleShape)
                 .background(
-                    if (checked) Brush.horizontalGradient(listOf(Color(0xFFB58CFF), Color(0xFF6FD6F5)))
+                    if (checked) SolidColor(Color(0xFF8B0D1A))
                     else SolidColor(Color(0xFF2A2A2F)),
                 ),
         ) {
@@ -638,162 +535,8 @@ private fun ToggleRow(u: Dp, title: String, sub: String = "", checked: Boolean, 
                 Modifier
                     .offset(thumb, u * 3)
                     .size(u * 22)
-                    .background(Brush.verticalGradient(listOf(Color.White, Color(0xFFC9C9D2))), CircleShape),
+                    .background(Brush.verticalGradient(listOf(Color(0xFFF4F1E8), Color(0xFFD2CFC7))), CircleShape),
             )
-        }
-    }
-}
-
-private fun svgPath(d: String): Path = PathParser().parsePathString(d).toPath()
-
-private fun diagonal(c: Offset, r: Float, vararg stops: Pair<Float, Color>) =
-    Brush.linearGradient(*stops, start = c - Offset(r, r), end = c + Offset(r, r))
-
-/** Soft ring: stacked faint strokes, so no blur API is needed. */
-private fun DrawScope.softRing(c: Offset, r: Float, color: Color, width: Float, alpha: Float) {
-    for (k in 1..4) {
-        drawCircle(color.copy(alpha = alpha / 3f), r, c, style = Stroke(width * k / 2.5f))
-    }
-}
-
-/** 3D clock, drawn on a 216 x 216 grid. Only ticks while expanded. */
-@Composable
-private fun Clock(modifier: Modifier, open: Boolean) {
-    val sweep = remember { Animatable(0f) }
-    LaunchedEffect(open) {
-        if (open) {
-            while (true) {
-                val remaining = ((360f - sweep.value) / 360f * 60_000f).toInt().coerceAtLeast(16)
-                sweep.animateTo(360f, tween(remaining, easing = LinearEasing))
-                sweep.snapTo(0f)
-            }
-        }
-    }
-    val minute = remember { svgPath("M97.5 99L131 44.5Q136 42 136.5 47.5L104.5 103Z") }
-    val hour = remember { svgPath("M97 103L104 99L120 138Q119 145 113 142Z") }
-    val glass = remember {
-        svgPath("M26 88C32 48 66 22 108 22C142 23 166 40 176 63C145 48 118 46 90 55C62 64 42 76 26 88Z")
-    }
-    val glint = remember { svgPath("M14 82A89 89 0 0 1 82 14") }
-    val dial = remember { Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(101f, 101f), 80f)) } }
-
-    Canvas(modifier) {
-        val canvasW = size.width
-        val canvasH = size.height
-        // Mirror horizontally: 3D side wall on the left, cast shadow on the right.
-        scale(scaleX = -1f, scaleY = 1f, pivot = Offset(canvasW / 2f, canvasH / 2f)) {
-        scale(canvasW / 216f, pivot = Offset.Zero) {
-            val c = Offset(101f, 101f)
-
-            // cast shadow
-            val shadowAt = Offset(91f, 115f)
-            drawCircle(
-                Brush.radialGradient(
-                    0.72f to Color.Black.copy(alpha = 0.65f),
-                    1f to Color.Transparent,
-                    center = shadowAt,
-                    radius = 122f,
-                ),
-                122f,
-                shadowAt,
-            )
-
-            // metal side wall
-            for (at in listOf(Offset(112f, 107f), Offset(106f, 104f))) {
-                drawCircle(
-                    diagonal(
-                        at, 99f,
-                        0f to Color(0xFF8B8D96), 0.3f to Color(0xFF24252A),
-                        0.75f to Color(0xFF0B0B0D), 1f to Color(0xFF4A4B52),
-                    ),
-                    99f, at,
-                )
-            }
-
-            // rim
-            val rim = diagonal(
-                c, 99f,
-                0f to Color(0xFFD5D7DF), 0.18f to Color(0xFF64666F), 0.5f to Color(0xFF1D1E23),
-                0.82f to Color(0xFF34353C), 1f to Color(0xFF9A9CA6),
-            )
-            drawCircle(rim, 99f, c)
-            drawCircle(Color.White.copy(alpha = 0.35f), 98.3f, c, style = Stroke(0.8f))
-            drawCircle(Color(0xFF101014), 91f, c)
-
-            // pastel light ring
-            drawCircle(
-                Brush.linearGradient(
-                    0f to Color(0xFFFFE9A8), 0.16f to Color(0xFFFF9ED8), 0.34f to Color(0xFF9EEAFF),
-                    0.52f to Color(0xFFC5B5FF), 0.75f to Color(0xFFF6F3FF), 1f to Color(0xFFC9C5DA),
-                    start = Offset(12f, 48f),
-                    end = Offset(190f, 154f),
-                ),
-                89f, c,
-            )
-
-            // dial
-            drawCircle(
-                Brush.radialGradient(
-                    0f to Color.White, 0.5f to Color(0xFFF4F1FC),
-                    0.85f to Color(0xFFE7E2F4), 1f to Color(0xFFC8C2DC),
-                    center = Offset(95f, 92f),
-                    radius = 93f,
-                ),
-                80f, Offset(102f, 102f),
-            )
-            clipPath(dial) {
-                softRing(Offset(100f, 99f), 80f, Color(0xFF453A70), 7f, 0.38f)
-                softRing(Offset(102f, 103f), 56f, Color(0xFFB5A9D8), 7f, 0.32f)
-                softRing(Offset(99f, 99f), 56f, Color.White, 5f, 0.9f)
-                softRing(Offset(102f, 103f), 32f, Color(0xFFB5A9D8), 6f, 0.32f)
-                softRing(Offset(99f, 99f), 32f, Color.White, 4f, 0.9f)
-            }
-
-            // ticks
-            val tick = Brush.verticalGradient(
-                listOf(Color(0xFF8A8DA3), Color(0xFF34364A)),
-                startY = 30f, endY = 43f,
-            )
-            for (i in 0 until 12) {
-                rotate(i * 30f, c) {
-                    drawRoundRect(
-                        Color(0xFF6D628F).copy(alpha = 0.3f),
-                        Offset(99.6f, 33f), Size(5f, 13f), CornerRadius(2.5f),
-                    )
-                    drawRoundRect(tick, Offset(98.5f, 30f), Size(5f, 13f), CornerRadius(2.5f))
-                }
-            }
-
-            // hand shadows
-            val shade = Color(0xFF3A2F66).copy(alpha = 0.22f)
-            drawLine(shade, Offset(107f, 108f), Offset(139f, 54f), 8f, StrokeCap.Round)
-            drawLine(shade, Offset(107f, 108f), Offset(123f, 144f), 10f, StrokeCap.Round)
-
-            // hour and minute hands
-            val hand = diagonal(
-                c, 45f,
-                0f to Color(0xFF8E91A8), 0.5f to Color(0xFF4A4C62), 1f to Color(0xFF25263A),
-            )
-            drawPath(minute, hand)
-            drawPath(hour, hand)
-
-            // double second hand
-            rotate(-sweep.value, c) {
-                val red = Color(0xFFEA3B46)
-                drawLine(red, Offset(108f, 115f), Offset(64f, 49f), 1.8f, StrokeCap.Round)
-                drawLine(red, Offset(112f, 112f), Offset(68f, 46f), 1.8f, StrokeCap.Round)
-            }
-
-            // hub
-            drawCircle(Color(0xFF2A2450).copy(alpha = 0.3f), 11f, Offset(102f, 103f))
-            drawCircle(rim, 9f, c)
-            drawCircle(Color(0xFFF6F5FC), 5.5f, c)
-            drawCircle(Color(0xFFEA3B46), 2f, c)
-
-            // glass
-            drawPath(glass, Color.White.copy(alpha = 0.28f))
-            drawPath(glint, Color.White.copy(alpha = 0.85f), style = Stroke(2.5f, cap = StrokeCap.Round))
-        }
         }
     }
 }
