@@ -787,7 +787,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             // Bottom blur band: whatever scrolls behind the navigation capsule
             // gets blurred and fades out above it, like the top frost.
             if (canBlur) {
-                val bottomShiftPx = with(density) { (maxHeight - bottomBand).toPx() }
+                val bottomShiftPx = with(density) { (screenH - bottomBand).toPx() }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
