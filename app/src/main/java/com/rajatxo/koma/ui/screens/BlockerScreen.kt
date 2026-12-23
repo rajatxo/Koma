@@ -593,19 +593,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            PornBlockerCard(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.02f))
-                            MindfulLaunchCard(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.02f))
-                            SocialMediaBlockerCard(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.02f))
-                            NotificationBlockerCard(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.02f))
-                            GeneralBlockerCard(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.02f))
-                            CustomBlockingCard(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.02f))
-                            AlertsReminderCard(width = uiW)
+                            BlockerCard(width = uiW)
                             }
                         }
                     }

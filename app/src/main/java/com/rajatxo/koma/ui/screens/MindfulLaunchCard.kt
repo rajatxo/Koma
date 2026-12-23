@@ -42,11 +42,6 @@ import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Dark card like the Opal settings groups. Only Porn blocker keeps its crimson palette.
-private val DarkCardGradient = Brush.verticalGradient(
-    listOf(Color(0xFF1E1E22), Color(0xFF121215)),
-)
-
 private val PornGradient = Brush.linearGradient(
     listOf(
         Color(0xFF0B0B0B),
@@ -58,80 +53,84 @@ private val PornGradient = Brush.linearGradient(
     end = Offset.Infinite,
 )
 
+private val BlockerSections = listOf(
+    "Mindful Launch",
+    "Porn Blocker",
+    "Social media blocker",
+    "Notification blocker",
+    "General blocker",
+    "Custom blocking",
+    "Alerts & Reminder",
+)
+
 @Composable
-fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
-    BlockerFeatureCard(
-        width = width,
-        title = "Mindful Launch",
-        gradient = DarkCardGradient,
-        modifier = modifier,
-        options = { u -> MindfulOptions(u) },
-    )
+fun BlockerCard(width: Dp, modifier: Modifier = Modifier) {
+    val u = width / 390f // one design unit
+    var open by rememberSaveable { mutableStateOf(-1) }
+    val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .width(u * 390f * 0.87f)
+            .clip(detoxCardShape(cornerPx))
+            .background(PornGradient),
+    ) {
+        BlockerSections.forEachIndexed { i, title ->
+            if (i > 0) SectionDivider(u)
+            val expanded = open == i
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { open = if (expanded) -1 else i }
+                    .padding(horizontal = u * 24, vertical = u * 20),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Label(title, u * 19, Modifier.weight(1f))
+                Canvas(Modifier.size(u * 18)) {
+                    rotate(if (expanded) 90f else 0f, pivot = center) {
+                        scale(size.width / 24f, pivot = Offset.Zero) {
+                            val chevron = PathParser()
+                                .parsePathString("M9 5L16 12L9 19").toPath()
+                            drawPath(
+                                chevron,
+                                KomaColors.Cream.copy(alpha = 0.55f),
+                                style = Stroke(1.8f),
+                            )
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(tween(320)) + fadeIn(tween(220)),
+                exit = shrinkVertically(tween(320)) + fadeOut(tween(180)),
+            ) {
+                Column(Modifier.padding(start = u * 24, end = u * 24, bottom = u * 18)) {
+                    when (i) {
+                        0 -> MindfulOptions(u)
+                        1 -> ToggleListOptions(u, PornBlockOptions)
+                        2 -> ToggleListOptions(u, SocialBlockOptions)
+                        3 -> ToggleListOptions(u, NotificationBlockOptions)
+                        4 -> ToggleListOptions(u, GeneralBlockOptions)
+                        5 -> ToggleListOptions(u, CustomBlockOptions)
+                        else -> ToggleListOptions(u, AlertsReminderOptions)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
-    BlockerFeatureCard(
-        width = width,
-        title = "Social media blocker",
-        gradient = DarkCardGradient,
-        modifier = modifier,
-        options = { u -> ToggleListOptions(u, SocialBlockOptions) },
-    )
-}
-
-@Composable
-fun PornBlockerCard(width: Dp, modifier: Modifier = Modifier) {
-    BlockerFeatureCard(
-        width = width,
-        title = "Porn blocker",
-        gradient = PornGradient,
-        modifier = modifier,
-        options = { u -> ToggleListOptions(u, PornBlockOptions) },
-    )
-}
-
-@Composable
-fun NotificationBlockerCard(width: Dp, modifier: Modifier = Modifier) {
-    BlockerFeatureCard(
-        width = width,
-        title = "Notification blocker",
-        gradient = DarkCardGradient,
-        modifier = modifier,
-        options = { u -> ToggleListOptions(u, NotificationBlockOptions) },
-    )
-}
-
-@Composable
-fun GeneralBlockerCard(width: Dp, modifier: Modifier = Modifier) {
-    BlockerFeatureCard(
-        width = width,
-        title = "General blocker",
-        gradient = DarkCardGradient,
-        modifier = modifier,
-        options = { u -> ToggleListOptions(u, GeneralBlockOptions) },
-    )
-}
-
-@Composable
-fun CustomBlockingCard(width: Dp, modifier: Modifier = Modifier) {
-    BlockerFeatureCard(
-        width = width,
-        title = "Custom blocking",
-        gradient = DarkCardGradient,
-        modifier = modifier,
-        options = { u -> ToggleListOptions(u, CustomBlockOptions) },
-    )
-}
-
-@Composable
-fun AlertsReminderCard(width: Dp, modifier: Modifier = Modifier) {
-    BlockerFeatureCard(
-        width = width,
-        title = "Alerts & Reminder",
-        gradient = DarkCardGradient,
-        modifier = modifier,
-        options = { u -> ToggleListOptions(u, AlertsReminderOptions) },
+private fun SectionDivider(u: Dp) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = u * 24)
+            .height(u)
+            .background(Color.White.copy(alpha = 0.12f)),
     )
 }
 
@@ -231,83 +230,6 @@ private val AlertsReminderOptions = listOf(
     ToggleSpec("Streak reminders", "Alerts to keep your detox streak going"),
     ToggleSpec("Daily usage report", "Summary of focused and blocked time"),
 )
-
-/**
- * Shared expandable card in the Opal / BlockP list style: dark rounded card,
- * title header and a list of toggle rows when opened.
- */
-@Composable
-private fun BlockerFeatureCard(
-    width: Dp,
-    title: String,
-    gradient: Brush,
-    modifier: Modifier = Modifier,
-    options: @Composable ColumnScope.(Dp) -> Unit,
-) {
-    val u = width / 390f // one design unit
-    var open by rememberSaveable { mutableStateOf(false) }
-
-    val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
-    val p by animateFloatAsState(
-        if (open) 1f else 0f,
-        tween(450, easing = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)),
-        label = "expand",
-    )
-
-    Column(
-        modifier
-            // Same side margin as the headings: width * 0.065 each side.
-            .fillMaxWidth()
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .width(u * 390f * 0.87f)
-            // Fixed corner so the card keeps its shape while it stretches open.
-            .clip(detoxCardShape(cornerPx))
-            .background(gradient),
-    ) {
-        // Header: tap to open / close
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(u * (100f + 12f * p))
-                .clip(RoundedCornerShape(0.dp))
-                .clickable(role = Role.Button) { open = !open },
-        ) {
-            Label(title, u * 21, Modifier.offset(u * 24, u * 26))
-            Row(
-                Modifier.offset(u * 24, u * 56),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Canvas(Modifier.size(u * 30)) {
-                    drawCircle(SolidColor(Color.White.copy(alpha = 0.12f)))
-                    rotate(90f * p) {
-                        scale(size.width / 30f, pivot = Offset.Zero) {
-                            val arrow = PathParser()
-                                .parsePathString("M13 21L21 13M15 13h6v6").toPath()
-                            drawPath(
-                                arrow,
-                                KomaColors.Cream.copy(alpha = 0.85f),
-                                style = Stroke(1.8f),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(u * 10))
-                Label(if (open) "Close" else "Set it up", u * 14, color = Color(0xFFB9B7B0))
-            }
-        }
-
-        // Expanded options
-        AnimatedVisibility(
-            visible = open,
-            enter = expandVertically(tween(450)) + fadeIn(tween(350)),
-            exit = shrinkVertically(tween(450)) + fadeOut(tween(250)),
-        ) {
-            Column(Modifier.padding(start = u * 24, end = u * 24, bottom = u * 20)) {
-                options(u)
-            }
-        }
-    }
-}
 
 /** First row of an expanded card: pick which apps the feature applies to. */
 @Composable
