@@ -389,7 +389,7 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(0.93f)
                 .aspectRatio(1.02f)
                 .detoxCard(),
             contentAlignment = Alignment.Center,

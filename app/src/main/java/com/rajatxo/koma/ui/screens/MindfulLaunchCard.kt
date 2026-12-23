@@ -145,13 +145,14 @@ private fun BlockerFeatureCard(
             .wrapContentWidth(Alignment.CenterHorizontally)
             .width(u * 390f * 0.87f)
             // Fixed corner so the card keeps its shape while it stretches open.
+            .clip(detoxCardShape(cornerPx))
             .detoxCard(cornerRadiusPx = cornerPx),
     ) {
         // Header: tap to open / close
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(u * (123f + 12f * p))
+                .height(u * (112f + 12f * p))
                 .clip(RoundedCornerShape(0.dp))
                 .clickable(role = Role.Button) { open = !open },
         ) {
@@ -160,12 +161,13 @@ private fun BlockerFeatureCard(
                     .align(logoAlign)
                     .wrapContentHeight(Alignment.Top, unbounded = true)
                     .offset(x = logoX, y = u * 4)
-                    .requiredSize(u * 128),
+                    .requiredSize(u * 120),
                 open,
             )
-            Label(title, u * 23, Modifier.offset(textX, u * 16))
+            // Same scale as the section headings, so card titles don't pop.
+            Label(title, u * 21, Modifier.offset(textX, u * 15))
             Row(
-                Modifier.offset(textX, u * 78),
+                Modifier.offset(textX, u * 70),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Canvas(Modifier.size(u * 34)) {

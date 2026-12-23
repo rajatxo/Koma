@@ -189,7 +189,7 @@ fun HomeScreen() {
                     modifier = Modifier
                         .width(width * 0.205f)
                         .height(width * 0.095f)
-                        .clip(RoundedCornerShape(percent = 50))
+                        .clip(RoundedCornerShape(width * 0.0475f))
                         .background(
                             Brush.horizontalGradient(
                                 0f to Color.Black.copy(alpha = 0.20f),

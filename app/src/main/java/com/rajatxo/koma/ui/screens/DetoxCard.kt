@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.IntOffset
@@ -34,6 +35,11 @@ private val CardLight = Color(0xFF92929D)
 
 /** Smooth "squircle" outline of the card. */
 val DetoxCardShape = GenericShape { size, _ -> squircle(size) }
+
+/** Card outline as a [Shape], so children can be clipped to the same shape. */
+fun detoxCardShape(cornerRadiusPx: Float? = null): Shape = GenericShape { size, _ ->
+    squircle(size, cornerRadiusPx)
+}
 
 /** Dark card lit by the soft white light mask, tinted with one fixed grey. */
 fun Modifier.detoxCard(cornerRadiusPx: Float? = null): Modifier = drawWithCache {
