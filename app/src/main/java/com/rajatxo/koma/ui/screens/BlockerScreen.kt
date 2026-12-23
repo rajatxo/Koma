@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -506,6 +508,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         }
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val topBand = statusBarTop + uiW * 0.30f
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomBand = navBottom + uiW * 0.25f
         val topBlurPx = with(density) { TopBlurRadius.toPx() }
         val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val topBlurActive by remember(progress) {
@@ -515,6 +519,12 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             Array(TOP_MASK_STEPS + 1) { i ->
                 val t = i / TOP_MASK_STEPS.toFloat()
                 t to Color.Black.copy(alpha = 1f - smoothstep(TOP_MASK_SOLID, 1f, t))
+            }
+        }
+        val bottomMask = remember {
+            Array(TOP_MASK_STEPS + 1) { i ->
+                val t = i / TOP_MASK_STEPS.toFloat()
+                t to Color.Black.copy(alpha = smoothstep(0f, 0.34f, t))
             }
         }
 
@@ -572,7 +582,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        if (canBlur && topBlurActive) {
+                        if (canBlur) {
                             // Observe scroll + pager so the captured page tracks every frame.
                             listState.firstVisibleItemIndex
                             listState.firstVisibleItemScrollOffset
@@ -771,6 +781,47 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 .drawBehind { drawLayer(pageLayer) },
                         )
                     }
+                }
+            }
+
+            // Bottom blur band: whatever scrolls behind the navigation capsule
+            // gets blurred and fades out above it, like the top frost.
+            if (canBlur) {
+                val bottomShiftPx = with(density) { (maxHeight - bottomBand).toPx() }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(bottomBand)
+                        .graphicsLayer {
+                            clip = true
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(*bottomMask),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                clip = true
+                                renderEffect = RenderEffect.createBlurEffect(
+                                    topBlurPx,
+                                    topBlurPx,
+                                    Shader.TileMode.CLAMP,
+                                ).asComposeRenderEffect()
+                            }
+                            .drawBehind {
+                                translate(top = -bottomShiftPx) {
+                                    drawLayer(pageLayer)
+                                }
+                            },
+                    )
                 }
             }
         }

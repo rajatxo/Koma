@@ -42,12 +42,51 @@ import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+// Golden brown palette from the Helvetica colour reference.
+private val MindfulGradient = Brush.linearGradient(
+    listOf(
+        Color(0xFFF3CE7D),
+        Color(0xFFD99A28),
+        Color(0xFF705018),
+        Color(0xFF3A260C),
+        Color(0xFF211608),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
+// Orange tangerine glow palette.
+private val SocialGradient = Brush.linearGradient(
+    listOf(
+        Color(0xFF3D1103),
+        Color(0xFFC23A06),
+        Color(0xFFFF6A13),
+        Color(0xFFFFA53D),
+        Color(0xFFFFE6C7),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
+// Black, crimson red and off-white palette.
+private val PornGradient = Brush.linearGradient(
+    listOf(
+        Color(0xFF0B0B0B),
+        Color(0xFF3A060D),
+        Color(0xFF6E0B16),
+        Color(0xFF8B0D1A),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
 @Composable
 fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "Pause before\nyou open",
         logoLeft = true,
+        gradient = MindfulGradient,
         modifier = modifier,
         logo = { logoModifier, open -> Clock(modifier = logoModifier, open = open) },
         options = { u -> MindfulOptions(u) },
@@ -60,6 +99,7 @@ fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "Pause before\nyou scroll",
         logoLeft = false,
+        gradient = SocialGradient,
         modifier = modifier,
         logo = { logoModifier, open -> SocialMediaLogo(modifier = logoModifier, open = open) },
         options = { u -> SocialOptions(u) },
@@ -72,6 +112,7 @@ fun PornBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "Pause before\nyou browse",
         logoLeft = true,
+        gradient = PornGradient,
         modifier = modifier,
         logo = { logoModifier, open -> PornBlockerLogo(modifier = logoModifier, open = open) },
         options = { u -> PornOptions(u) },
@@ -157,6 +198,7 @@ private fun BlockerFeatureCard(
     width: Dp,
     title: String,
     logoLeft: Boolean,
+    gradient: Brush,
     modifier: Modifier = Modifier,
     logo: @Composable (Modifier, Boolean) -> Unit,
     options: @Composable ColumnScope.(Dp) -> Unit,
@@ -172,7 +214,7 @@ private fun BlockerFeatureCard(
     )
     val logoAlign = if (logoLeft) Alignment.TopStart else Alignment.TopEnd
     val logoX = if (logoLeft) u * 8 else -(u * 8)
-    val textX = if (logoLeft) u * 160 else u * 24
+    val textX = if (logoLeft) u * 142 else u * 24
 
     Column(
         modifier
@@ -182,13 +224,13 @@ private fun BlockerFeatureCard(
             .width(u * 390f * 0.87f)
             // Fixed corner so the card keeps its shape while it stretches open.
             .clip(detoxCardShape(cornerPx))
-            .detoxCard(cornerRadiusPx = cornerPx),
+            .background(gradient),
     ) {
         // Header: tap to open / close
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(u * (112f + 12f * p))
+                .height(u * (100f + 12f * p))
                 .clip(RoundedCornerShape(0.dp))
                 .clickable(role = Role.Button) { open = !open },
         ) {
@@ -196,24 +238,24 @@ private fun BlockerFeatureCard(
                 Modifier
                     .align(logoAlign)
                     .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .offset(x = logoX, y = u * 4)
-                    .requiredSize(u * 120),
+                    .offset(x = logoX, y = u * 1)
+                    .requiredSize(u * 104),
                 open,
             )
             // Same scale as the section headings, so card titles don't pop.
-            Label(title, u * 21, Modifier.offset(textX, u * 15))
+            Label(title, u * 21, Modifier.offset(textX, u * 10))
             Row(
-                Modifier.offset(textX, u * 70),
+                Modifier.offset(textX, u * 63),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Canvas(Modifier.size(u * 34)) {
+                Canvas(Modifier.size(u * 30)) {
                     drawCircle(
                         Brush.linearGradient(
                             listOf(Color(0xFFFFC4EE), Color(0xFFC7C9FF), Color(0xFFA9ECFF)),
                         ),
                     )
                     rotate(90f * p) {
-                        scale(size.width / 34f, pivot = Offset.Zero) {
+                        scale(size.width / 30f, pivot = Offset.Zero) {
                             val arrow = PathParser()
                                 .parsePathString("M13 21L21 13M15 13h6v6").toPath()
                             drawPath(arrow, Color(0xFF111111), style = Stroke(1.8f))
@@ -221,7 +263,7 @@ private fun BlockerFeatureCard(
                     }
                 }
                 Spacer(Modifier.width(u * 10))
-                Label(if (open) "Close" else "Set it up", u * 15, color = Color(0xFFCFCCC4))
+                Label(if (open) "Close" else "Set it up", u * 14, color = Color(0xFFCFCCC4))
             }
         }
 
@@ -438,7 +480,7 @@ private fun OptionRow(
 
 @Composable
 private fun Divider(u: Dp) {
-    Box(Modifier.fillMaxWidth().height(u).background(Color.White.copy(alpha = 0.08f)))
+    Box(Modifier.fillMaxWidth().height(u).background(Color.White.copy(alpha = 0.16f)))
 }
 
 @Composable

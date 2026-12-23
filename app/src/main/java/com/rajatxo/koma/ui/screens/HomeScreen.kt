@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -192,10 +193,14 @@ fun HomeScreen() {
                         .clip(RoundedCornerShape(width * 0.0475f))
                         .background(
                             Brush.horizontalGradient(
-                                0f to Color.Black.copy(alpha = 0.20f),
-                                0.55f to Color.Black.copy(alpha = 0.42f),
-                                1f to Color.Black.copy(alpha = 0.62f),
+                                0f to Color.Black.copy(alpha = 0.42f),
+                                1f to Color.Black.copy(alpha = 0.46f),
                             ),
+                        )
+                        .border(
+                            1.dp,
+                            Color.White.copy(alpha = 0.14f),
+                            RoundedCornerShape(width * 0.0475f),
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
