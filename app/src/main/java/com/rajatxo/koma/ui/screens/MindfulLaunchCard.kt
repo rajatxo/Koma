@@ -49,9 +49,9 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
         title = "Pause before\nyou open",
         logoLeft = true,
         modifier = modifier,
-    ) { logoModifier, open ->
-        Clock(modifier = logoModifier, open = open)
-    }
+        logo = { logoModifier, open -> Clock(modifier = logoModifier, open = open) },
+        options = { u -> MindfulOptions(u) },
+    )
 }
 
 @Composable
@@ -61,9 +61,54 @@ fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         title = "Pause before\nyou scroll",
         logoLeft = false,
         modifier = modifier,
-    ) { logoModifier, _ ->
-        // Waiting on the Social media logo Compose object; keeps its box for now.
-        Box(logoModifier)
+        logo = { logoModifier, open -> SocialMediaLogo(modifier = logoModifier, open = open) },
+        options = { u -> SocialOptions(u) },
+    )
+}
+
+/** Row list inside the Mindful Launch card. */
+@Composable
+private fun MindfulOptions(u: Dp) {
+    var breathe by rememberSaveable { mutableStateOf(true) }
+    var askWhy by rememberSaveable { mutableStateOf(false) }
+    var showTime by rememberSaveable { mutableStateOf(true) }
+    var holdToOpen by rememberSaveable { mutableStateOf(false) }
+    var wait by rememberSaveable { mutableStateOf("10s") }
+    var allowance by rememberSaveable { mutableStateOf("5") }
+    var selectedApps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    Divider(u)
+    AppPickerRow(u, selectedApps) { selectedApps = it }
+    ToggleRow(u, "Breathing pause", "A short breath before the app opens", breathe) { breathe = it }
+    ToggleRow(u, "Ask why", "Pick a reason before continuing", askWhy) { askWhy = it }
+    ToggleRow(u, "Hold to open", "Press and hold instead of a tap", holdToOpen) { holdToOpen = it }
+    ToggleRow(u, "Time spent today", "Show it on the pause screen", showTime) { showTime = it }
+    Divider(u)
+    OptionRow(u, "Wait time", listOf("5s", "10s", "20s"), wait) { wait = it }
+    OptionRow(u, "Daily allowance", listOf("3", "5", "Unlimited"), allowance) { allowance = it }
+}
+
+private val SocialBlockOptions = listOf(
+    "Block Whatsapp Channels",
+    "Block Telegram Search",
+    "Block Facebook Search",
+    "Block Instagram Search",
+    "Block Instagram Reels",
+    "Block X (Twitter) Search",
+    "Block Snapchat Search",
+    "Block Snapchat Stories",
+    "Block Youtube Search",
+    "Block Youtube Shorts",
+    "Block Youtube Incognito",
+)
+
+/** Row list inside the Social media blocker card; bitmask keeps all toggles saveable. */
+@Composable
+private fun SocialOptions(u: Dp) {
+    var mask by rememberSaveable { mutableStateOf(0) }
+    Divider(u)
+    SocialBlockOptions.forEachIndexed { i, title ->
+        val bit = 1 shl i
+        ToggleRow(u, title, "", mask and bit != 0) { mask = mask xor bit }
     }
 }
 
@@ -78,16 +123,10 @@ private fun BlockerFeatureCard(
     logoLeft: Boolean,
     modifier: Modifier = Modifier,
     logo: @Composable (Modifier, Boolean) -> Unit,
+    options: @Composable ColumnScope.(Dp) -> Unit,
 ) {
     val u = width / 390f // one design unit
     var open by rememberSaveable { mutableStateOf(false) }
-    var breathe by rememberSaveable { mutableStateOf(true) }
-    var askWhy by rememberSaveable { mutableStateOf(false) }
-    var showTime by rememberSaveable { mutableStateOf(true) }
-    var holdToOpen by rememberSaveable { mutableStateOf(false) }
-    var wait by rememberSaveable { mutableStateOf("10s") }
-    var allowance by rememberSaveable { mutableStateOf("5") }
-    var selectedApps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
 
     val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
     val p by animateFloatAsState(
@@ -155,15 +194,7 @@ private fun BlockerFeatureCard(
             exit = shrinkVertically(tween(450)) + fadeOut(tween(250)),
         ) {
             Column(Modifier.padding(start = u * 24, end = u * 24, bottom = u * 20)) {
-                Divider(u)
-                AppPickerRow(u, selectedApps) { selectedApps = it }
-                ToggleRow(u, "Breathing pause", "A short breath before the app opens", breathe) { breathe = it }
-                ToggleRow(u, "Ask why", "Pick a reason before continuing", askWhy) { askWhy = it }
-                ToggleRow(u, "Hold to open", "Press and hold instead of a tap", holdToOpen) { holdToOpen = it }
-                ToggleRow(u, "Time spent today", "Show it on the pause screen", showTime) { showTime = it }
-                Divider(u)
-                OptionRow(u, "Wait time", listOf("5s", "10s", "20s"), wait) { wait = it }
-                OptionRow(u, "Daily allowance", listOf("3", "5", "Unlimited"), allowance) { allowance = it }
+                options(u)
             }
         }
     }
@@ -373,7 +404,7 @@ private fun Divider(u: Dp) {
 }
 
 @Composable
-private fun ToggleRow(u: Dp, title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(u: Dp, title: String, sub: String = "", checked: Boolean, onChange: (Boolean) -> Unit) {
     val thumb by animateDpAsState(if (checked) u * 23 else u * 3, label = "thumb")
     Divider(u)
     Row(
@@ -385,7 +416,9 @@ private fun ToggleRow(u: Dp, title: String, sub: String, checked: Boolean, onCha
     ) {
         Column(Modifier.weight(1f)) {
             Label(title, u * 16)
-            Label(sub, u * 12, color = Color(0xFFB4B2AB), fontFamily = PoppinsFamily)
+            if (sub.isNotEmpty()) {
+                Label(sub, u * 12, color = Color(0xFFB4B2AB), fontFamily = PoppinsFamily)
+            }
         }
         Spacer(Modifier.width(u * 12))
         Box(
