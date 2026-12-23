@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import com.rajatxo.koma.ui.theme.PoppinsFamily
 
 @Composable
 fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
@@ -39,7 +40,9 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     var breathe by rememberSaveable { mutableStateOf(true) }
     var askWhy by rememberSaveable { mutableStateOf(false) }
     var showTime by rememberSaveable { mutableStateOf(true) }
+    var holdToOpen by rememberSaveable { mutableStateOf(false) }
     var wait by rememberSaveable { mutableStateOf("10s") }
+    var allowance by rememberSaveable { mutableStateOf("5") }
 
     val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
     val p by animateFloatAsState(
@@ -71,7 +74,7 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(u * (123f + 81f * p))
+                .height(u * (123f + 12f * p))
                 .clip(RoundedCornerShape(0.dp))
                 .clickable(role = Role.Button) { open = !open },
         ) {
@@ -116,52 +119,75 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
             Column(Modifier.padding(start = u * 24, end = u * 24, bottom = u * 20)) {
                 ToggleRow(u, "Breathing pause", "A short breath before the app opens", breathe) { breathe = it }
                 ToggleRow(u, "Ask why", "Pick a reason before continuing", askWhy) { askWhy = it }
+                ToggleRow(u, "Hold to open", "Press and hold instead of a tap", holdToOpen) { holdToOpen = it }
                 ToggleRow(u, "Time spent today", "Show it on the pause screen", showTime) { showTime = it }
                 Divider(u)
-                Row(
-                    Modifier.padding(top = u * 12),
-                    horizontalArrangement = Arrangement.spacedBy(u * 8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Label("Wait time", u * 16, Modifier.weight(1f))
-                    listOf("5s", "10s", "20s").forEach { option ->
-                        val on = option == wait
-                        Box(
-                            Modifier
-                                .size(u * 52, u * 44)
-                                .clip(RoundedCornerShape(u * 14))
-                                .background(
-                                    if (on) Brush.linearGradient(listOf(Color(0xFFFFC4EE), Color(0xFFA9ECFF)))
-                                    else SolidColor(Color(0xFF26262B)),
-                                )
-                                .selectable(selected = on, role = Role.RadioButton) { wait = option },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Label(option, u * 15, color = if (on) Color(0xFF111111) else KomaColors.Cream)
-                        }
-                    }
-                }
+                OptionRow(u, "Wait time", listOf("5s", "10s", "20s"), wait) { wait = it }
+                OptionRow(u, "Daily allowance", listOf("3", "5", "Unlimited"), allowance) { allowance = it }
             }
         }
     }
 }
 
+/** Primary labels use Cal Sans; secondary copy uses Poppins. */
 @Composable
 private fun Label(
     text: String,
     size: Dp,
     modifier: Modifier = Modifier,
     color: Color = KomaColors.Cream,
+    fontFamily: androidx.compose.ui.text.font.FontFamily = CalSansFamily,
 ) {
     val density = LocalDensity.current
     Text(
         text = text,
         modifier = modifier,
         color = color,
-        fontFamily = CalSansFamily,
+        fontFamily = fontFamily,
         fontSize = with(density) { size.toSp() },
         lineHeight = with(density) { (size * 1.2f).toSp() },
     )
+}
+
+/** Row of single-choice chips under a section's primary label. */
+@Composable
+private fun OptionRow(
+    u: Dp,
+    title: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = u * 12),
+        horizontalArrangement = Arrangement.spacedBy(u * 6),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label(title, u * 16, Modifier.weight(1f))
+        options.forEach { option ->
+            val on = option == selected
+            Box(
+                Modifier
+                    .height(u * 44)
+                    .widthIn(min = u * 44)
+                    .clip(RoundedCornerShape(u * 14))
+                    .background(
+                        if (on) Brush.linearGradient(listOf(Color(0xFFFFC4EE), Color(0xFFA9ECFF)))
+                        else SolidColor(Color(0xFF26262B)),
+                    )
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
+                    .padding(horizontal = u * 8),
+                contentAlignment = Alignment.Center,
+            ) {
+                Label(
+                    option,
+                    u * 14,
+                    color = if (on) Color(0xFF111111) else KomaColors.Cream,
+                    fontFamily = PoppinsFamily,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -182,7 +208,7 @@ private fun ToggleRow(u: Dp, title: String, sub: String, checked: Boolean, onCha
     ) {
         Column(Modifier.weight(1f)) {
             Label(title, u * 16)
-            Label(sub, u * 12, color = Color(0xFFB4B2AB))
+            Label(sub, u * 12, color = Color(0xFFB4B2AB), fontFamily = PoppinsFamily)
         }
         Spacer(Modifier.width(u * 12))
         Box(
@@ -228,7 +254,11 @@ private fun Clock(sweep: () -> Float, modifier: Modifier) {
     val dial = remember { Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(101f, 101f), 80f)) } }
 
     Canvas(modifier) {
-        scale(size.width / 216f, pivot = Offset.Zero) {
+        val canvasW = size.width
+        val canvasH = size.height
+        // Mirror horizontally: 3D side wall on the left, cast shadow on the right.
+        scale(scaleX = -1f, scaleY = 1f, pivot = Offset(canvasW / 2f, canvasH / 2f)) {
+        scale(canvasW / 216f, pivot = Offset.Zero) {
             val c = Offset(101f, 101f)
 
             // cast shadow
@@ -324,7 +354,7 @@ private fun Clock(sweep: () -> Float, modifier: Modifier) {
             drawPath(hour, hand)
 
             // double second hand
-            rotate(sweep(), c) {
+            rotate(-sweep(), c) {
                 val red = Color(0xFFEA3B46)
                 drawLine(red, Offset(108f, 115f), Offset(64f, 49f), 1.8f, StrokeCap.Round)
                 drawLine(red, Offset(112f, 112f), Offset(68f, 46f), 1.8f, StrokeCap.Round)
@@ -339,6 +369,7 @@ private fun Clock(sweep: () -> Float, modifier: Modifier) {
             // glass
             drawPath(glass, Color.White.copy(alpha = 0.28f))
             drawPath(glint, Color.White.copy(alpha = 0.85f), style = Stroke(2.5f, cap = StrokeCap.Round))
+        }
         }
     }
 }
