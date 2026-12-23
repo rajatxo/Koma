@@ -155,6 +155,7 @@ private object DetoxHeader {
     var title by mutableStateOf(Offset.Unspecified)
     var heading by mutableStateOf<HeadingTrack?>(null)
     var limits by mutableStateOf<HeadingTrack?>(null)
+    var social by mutableStateOf<HeadingTrack?>(null)
 
     /** 0 = "Detox", 1 = "Group Blocking" has fully taken its place. */
     fun morph(): Float {
@@ -168,6 +169,14 @@ private object DetoxHeader {
     fun morphLimits(): Float {
         val anchor = title
         val track = limits
+        if (anchor == Offset.Unspecified || track == null) return 0f
+        return smoothstep(track.takeoverY(), anchor.y, track.centerY())
+    }
+
+    /** 0 = "Mindful Launch", 1 = "Social media blocker" has fully taken its place. */
+    fun morphSocial(): Float {
+        val anchor = title
+        val track = social
         if (anchor == Offset.Unspecified || track == null) return 0f
         return smoothstep(track.takeoverY(), anchor.y, track.centerY())
     }
@@ -251,7 +260,38 @@ fun DetoxMorphTitle(
             text = "Mindful Launch",
             modifier = Modifier.graphicsLayer {
                 val t = DetoxHeader.morphLimits()
+                val out = DetoxHeader.morphSocial()
                 val track = DetoxHeader.limits
+                alpha = (if (t > 0f) 1f else 0f) * (1f - smoothstep(0f, 0.6f, out))
+                if (t > 0f && track != null) {
+                    // Starts exactly over the in-list heading, ends as the title.
+                    val from = track.textSizePx / titlePx
+                    scaleX = from * (1f + 0.2f * t)
+                    scaleY = scaleX
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    translationX = (track.left() - DetoxHeader.title.x) * (1f - t)
+                    translationY = (track.centerY() - DetoxHeader.title.y).coerceAtLeast(0f) -
+                        out * size.height * 0.6f
+                }
+                renderEffect = if (canBlur && out > 0f && out < 1f) {
+                    RenderEffect.createBlurEffect(
+                        out * exitBlurPx, out * exitBlurPx, Shader.TileMode.DECAL,
+                    ).asComposeRenderEffect()
+                } else {
+                    null
+                }
+            },
+            color = color,
+            fontFamily = CalSansFamily,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+        )
+        Text(
+            text = "Social media blocker",
+            modifier = Modifier.graphicsLayer {
+                val t = DetoxHeader.morphSocial()
+                val track = DetoxHeader.social
                 alpha = if (t > 0f) 1f else 0f
                 if (t > 0f && track != null) {
                     // Starts exactly over the in-list heading, ends as the title.
@@ -441,6 +481,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         // Follow the in-list headings so the header title can take over from them.
         var groupCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         var limitsCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
+        var socialCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
@@ -462,9 +503,16 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 takeoverY = { rootOrigin.y + bandPx },
                 textSizePx = sizePx,
             )
+            DetoxHeader.social = HeadingTrack(
+                left = { rootOrigin.x + startPx },
+                centerY = { socialCenter },
+                takeoverY = { rootOrigin.y + bandPx },
+                textSizePx = sizePx,
+            )
             onDispose {
                 DetoxHeader.heading = null
                 DetoxHeader.limits = null
+                DetoxHeader.social = null
             }
         }
         val pageLayer = rememberGraphicsLayer()
@@ -583,7 +631,29 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
                             MindfulLaunchCard(width = uiW)
-                            // Mindful Launch content can follow in this same block.
+                            Spacer(Modifier.height(uiW * 0.04f))
+                            Text(
+                                text = "Social media blocker",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned {
+                                        socialCenter = it.positionInRoot().y + it.size.height / 2f
+                                    }
+                                    // Hidden while the header copy is carrying it.
+                                    .graphicsLayer {
+                                        alpha = if (DetoxHeader.morphSocial() > 0f) 0f else 1f
+                                    }
+                                    .padding(start = headingStart),
+                                color = KomaColors.Cream,
+                                fontFamily = CalSansFamily,
+                                fontSize = with(LocalDensity.current) {
+                                    headingSize.toSp()
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(uiW * 0.035f))
+                            SocialMediaBlockerCard(width = uiW)
                             }
                         }
                     }

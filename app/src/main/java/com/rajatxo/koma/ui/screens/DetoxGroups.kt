@@ -169,7 +169,26 @@ private fun loadGroups(context: Context): List<DetoxAppGroup> = runCatching {
 
 private val DetoxIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
-private fun loadIcon(pm: android.content.pm.PackageManager, packageName: String): ImageBitmap? {
+/** Every launchable app on the phone, sorted by label, for feature app pickers. */
+internal fun loadInstalledApps(context: Context): List<Pair<String, String>> = runCatching {
+    val pm = context.packageManager
+    val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    pm.queryIntentActivities(launcherIntent, 0)
+        .asSequence()
+        .mapNotNull { it.activityInfo?.applicationInfo }
+        .filter { it.packageName != context.packageName }
+        .distinctBy { it.packageName }
+        .map { info ->
+            val label = runCatching { pm.getApplicationLabel(info).toString() }
+                .getOrDefault(info.packageName)
+                .ifBlank { info.packageName }
+            info.packageName to label
+        }
+        .sortedBy { it.second.lowercase() }
+        .toList()
+}.getOrDefault(emptyList())
+
+internal fun loadIcon(pm: android.content.pm.PackageManager, packageName: String): ImageBitmap? {
     DetoxIconCache[packageName]?.let { return it }
     return runCatching {
         val info = pm.getApplicationInfo(packageName, 0)

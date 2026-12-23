@@ -9,12 +9,15 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,16 +28,57 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
+    BlockerFeatureCard(
+        width = width,
+        title = "Pause before\nyou open",
+        logoLeft = true,
+        modifier = modifier,
+    ) { logoModifier, open ->
+        Clock(modifier = logoModifier, open = open)
+    }
+}
+
+@Composable
+fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
+    BlockerFeatureCard(
+        width = width,
+        title = "Pause before\nyou scroll",
+        logoLeft = false,
+        modifier = modifier,
+    ) { logoModifier, _ ->
+        // Waiting on the Social media logo Compose object; keeps its box for now.
+        Box(logoModifier)
+    }
+}
+
+/**
+ * Shared expandable feature card. [logoLeft] flips the header so feature cards
+ * alternate logo / text sides; [logo] gets the icon box and expanded state.
+ */
+@Composable
+private fun BlockerFeatureCard(
+    width: Dp,
+    title: String,
+    logoLeft: Boolean,
+    modifier: Modifier = Modifier,
+    logo: @Composable (Modifier, Boolean) -> Unit,
+) {
     val u = width / 390f // one design unit
     var open by rememberSaveable { mutableStateOf(false) }
     var breathe by rememberSaveable { mutableStateOf(true) }
@@ -43,6 +87,7 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     var holdToOpen by rememberSaveable { mutableStateOf(false) }
     var wait by rememberSaveable { mutableStateOf("10s") }
     var allowance by rememberSaveable { mutableStateOf("5") }
+    var selectedApps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
 
     val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
     val p by animateFloatAsState(
@@ -50,16 +95,9 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
         tween(450, easing = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)),
         label = "expand",
     )
-    val sweep = remember { Animatable(0f) }
-    LaunchedEffect(open) {
-        if (open) {
-            while (true) {
-                val remaining = ((360f - sweep.value) / 360f * 60_000f).toInt().coerceAtLeast(16)
-                sweep.animateTo(360f, tween(remaining, easing = LinearEasing))
-                sweep.snapTo(0f)
-            }
-        }
-    }
+    val logoAlign = if (logoLeft) Alignment.TopStart else Alignment.TopEnd
+    val logoX = if (logoLeft) u * 8 else -(u * 8)
+    val textX = if (logoLeft) u * 160 else u * 24
 
     Column(
         modifier
@@ -78,17 +116,17 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
                 .clip(RoundedCornerShape(0.dp))
                 .clickable(role = Role.Button) { open = !open },
         ) {
-            Clock(
-                sweep = { sweep.value },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
+            logo(
+                Modifier
+                    .align(logoAlign)
                     .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .offset(x = u * 8, y = u * 4)
+                    .offset(x = logoX, y = u * 4)
                     .requiredSize(u * 128),
+                open,
             )
-            Label("Pause before\nyou open", u * 23, Modifier.offset(u * 160, u * 16))
+            Label(title, u * 23, Modifier.offset(textX, u * 16))
             Row(
-                Modifier.offset(u * 160, u * 78),
+                Modifier.offset(textX, u * 78),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Canvas(Modifier.size(u * 34)) {
@@ -117,6 +155,8 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
             exit = shrinkVertically(tween(450)) + fadeOut(tween(250)),
         ) {
             Column(Modifier.padding(start = u * 24, end = u * 24, bottom = u * 20)) {
+                Divider(u)
+                AppPickerRow(u, selectedApps) { selectedApps = it }
                 ToggleRow(u, "Breathing pause", "A short breath before the app opens", breathe) { breathe = it }
                 ToggleRow(u, "Ask why", "Pick a reason before continuing", askWhy) { askWhy = it }
                 ToggleRow(u, "Hold to open", "Press and hold instead of a tap", holdToOpen) { holdToOpen = it }
@@ -129,6 +169,139 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/** First row of an expanded card: pick which apps the feature applies to. */
+@Composable
+private fun AppPickerRow(
+    u: Dp,
+    selected: ArrayList<String>,
+    onChange: (ArrayList<String>) -> Unit,
+) {
+    val context = LocalContext.current
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    LaunchedEffect(picking) {
+        if (picking && apps.isEmpty()) {
+            apps = withContext(Dispatchers.IO) { loadInstalledApps(context) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = u * 10)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Label("Apps", u * 16)
+                Label(
+                    when (selected.size) {
+                        0 -> "No apps selected"
+                        1 -> "1 app selected"
+                        else -> "${selected.size} apps selected"
+                    },
+                    u * 12,
+                    color = Color(0xFFB4B2AB),
+                    fontFamily = PoppinsFamily,
+                )
+            }
+            Box(
+                Modifier
+                    .height(u * 36)
+                    .clip(RoundedCornerShape(u * 12))
+                    .background(
+                        if (picking) {
+                            Brush.linearGradient(listOf(Color(0xFFFFC4EE), Color(0xFFA9ECFF)))
+                        } else {
+                            SolidColor(Color(0xFF26262B))
+                        },
+                    )
+                    .clickable(role = Role.Button) { picking = !picking }
+                    .padding(horizontal = u * 14),
+                contentAlignment = Alignment.Center,
+            ) {
+                Label(
+                    if (picking) "Done" else "Choose",
+                    u * 14,
+                    color = if (picking) Color(0xFF111111) else KomaColors.Cream,
+                    fontFamily = PoppinsFamily,
+                )
+            }
+        }
+        if (picking) {
+            if (apps.isEmpty()) {
+                Label(
+                    "Loading apps…",
+                    u * 12,
+                    modifier = Modifier.padding(top = u * 10),
+                    color = Color(0xFFB4B2AB),
+                    fontFamily = PoppinsFamily,
+                )
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = u * 10),
+                    horizontalArrangement = Arrangement.spacedBy(u * 10),
+                ) {
+                    items(apps, key = { it.first }) { (pkg, name) ->
+                        val on = pkg in selected
+                        Column(
+                            modifier = Modifier.width(u * 58).clickable {
+                                val next = ArrayList(selected)
+                                if (on) next.remove(pkg) else next.add(pkg)
+                                onChange(next)
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(u * 48)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (on) {
+                                            Brush.linearGradient(
+                                                listOf(Color(0xFFFFC4EE), Color(0xFFA9ECFF)),
+                                            )
+                                        } else {
+                                            SolidColor(Color.White.copy(alpha = 0.10f))
+                                        },
+                                    )
+                                    .padding(u * 2),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AppIcon(pkg, name, Modifier.fillMaxSize())
+                            }
+                            Spacer(Modifier.height(u * 4))
+                            Label(
+                                name,
+                                u * 10,
+                                color = if (on) KomaColors.Cream else Color(0xFFB4B2AB),
+                                fontFamily = PoppinsFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(pkg: String, label: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(initialValue = null, key1 = pkg) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { loadIcon(context.packageManager, pkg) }
+        }
+    }
+    val bitmap = icon
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = label,
+            modifier = modifier.clip(CircleShape),
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        Box(modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.15f)))
+    }
+}
+
 /** Primary labels use Cal Sans; secondary copy uses Poppins. */
 @Composable
 private fun Label(
@@ -137,6 +310,8 @@ private fun Label(
     modifier: Modifier = Modifier,
     color: Color = KomaColors.Cream,
     fontFamily: androidx.compose.ui.text.font.FontFamily = CalSansFamily,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val density = LocalDensity.current
     Text(
@@ -146,6 +321,8 @@ private fun Label(
         fontFamily = fontFamily,
         fontSize = with(density) { size.toSp() },
         lineHeight = with(density) { (size * 1.2f).toSp() },
+        maxLines = maxLines,
+        overflow = overflow,
     )
 }
 
@@ -244,7 +421,17 @@ private fun DrawScope.softRing(c: Offset, r: Float, color: Color, width: Float, 
 
 /** 3D clock, drawn on a 216 x 216 grid. Only ticks while expanded. */
 @Composable
-private fun Clock(sweep: () -> Float, modifier: Modifier) {
+private fun Clock(modifier: Modifier, open: Boolean) {
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(open) {
+        if (open) {
+            while (true) {
+                val remaining = ((360f - sweep.value) / 360f * 60_000f).toInt().coerceAtLeast(16)
+                sweep.animateTo(360f, tween(remaining, easing = LinearEasing))
+                sweep.snapTo(0f)
+            }
+        }
+    }
     val minute = remember { svgPath("M97.5 99L131 44.5Q136 42 136.5 47.5L104.5 103Z") }
     val hour = remember { svgPath("M97 103L104 99L120 138Q119 145 113 142Z") }
     val glass = remember {
@@ -354,7 +541,7 @@ private fun Clock(sweep: () -> Float, modifier: Modifier) {
             drawPath(hour, hand)
 
             // double second hand
-            rotate(-sweep(), c) {
+            rotate(-sweep.value, c) {
                 val red = Color(0xFFEA3B46)
                 drawLine(red, Offset(108f, 115f), Offset(64f, 49f), 1.8f, StrokeCap.Round)
                 drawLine(red, Offset(112f, 112f), Offset(68f, 46f), 1.8f, StrokeCap.Round)
