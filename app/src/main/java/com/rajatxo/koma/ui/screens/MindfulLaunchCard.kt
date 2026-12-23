@@ -41,6 +41,7 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     var showTime by rememberSaveable { mutableStateOf(true) }
     var wait by rememberSaveable { mutableStateOf("10s") }
 
+    val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
     val p by animateFloatAsState(
         if (open) 1f else 0f,
         tween(450, easing = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)),
@@ -63,7 +64,8 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .wrapContentWidth(Alignment.CenterHorizontally)
             .width(u * 390f * 0.87f)
-            .detoxCard(),
+            // Fixed corner so the card keeps its shape while it stretches open.
+            .detoxCard(cornerRadiusPx = cornerPx),
     ) {
         // Header: tap to open / close
         Box(
@@ -76,14 +78,14 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
             Clock(
                 sweep = { sweep.value },
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.TopStart)
                     .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .offset(x = u * 4, y = u * 8)
-                    .requiredSize(u * 132),
+                    .offset(x = u * 8, y = u * 4)
+                    .requiredSize(u * 128),
             )
-            Label("Pause before\nyou open", u * 23, Modifier.offset(u * 24, u * 16))
+            Label("Pause before\nyou open", u * 23, Modifier.offset(u * 160, u * 16))
             Row(
-                Modifier.offset(u * 24, u * 78),
+                Modifier.offset(u * 160, u * 78),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Canvas(Modifier.size(u * 34)) {

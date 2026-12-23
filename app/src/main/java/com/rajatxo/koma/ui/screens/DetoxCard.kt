@@ -36,10 +36,10 @@ private val CardLight = Color(0xFF92929D)
 val DetoxCardShape = GenericShape { size, _ -> squircle(size) }
 
 /** Dark card lit by the soft white light mask, tinted with one fixed grey. */
-fun Modifier.detoxCard(): Modifier = drawWithCache {
+fun Modifier.detoxCard(cornerRadiusPx: Float? = null): Modifier = drawWithCache {
     val width = size.width.roundToInt().coerceAtLeast(1)
     val height = size.height.roundToInt().coerceAtLeast(1)
-    val outline = Path().apply { squircle(size) }
+    val outline = Path().apply { squircle(size, cornerRadiusPx) }
     val dstSize = IntSize(width, height)
     onDrawBehind {
         clipPath(outline) {
@@ -54,8 +54,9 @@ fun Modifier.detoxCard(): Modifier = drawWithCache {
     }
 }
 
-private fun Path.squircle(size: Size) {
-    val r = size.minDimension * CORNER
+private fun Path.squircle(size: Size, cornerRadiusPx: Float? = null) {
+    val r = (cornerRadiusPx ?: (size.minDimension * CORNER))
+        .coerceAtMost(size.minDimension * 0.5f)
     // Corner centre x, y and start angle, going clockwise from top-left.
     val corners = listOf(
         Triple(r, r, 180f),
