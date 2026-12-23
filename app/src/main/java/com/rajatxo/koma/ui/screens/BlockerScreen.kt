@@ -5,10 +5,16 @@ import android.graphics.BitmapFactory
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -117,6 +123,29 @@ private const val BLEND_MID_AT = 0.84f
 private const val BLEND_MID_ALPHA = 0.78f
 private const val BLEND_JOIN_SLOPE = 1.5f
 private const val BLEND_STEPS = 8
+
+/**
+ * Damped list fling: clamps the flick velocity and uses heavier friction than
+ * the default, so a hard swipe glides to a stop instead of shooting past the card.
+ */
+private class SoftFlingBehavior(
+    private val decay: DecayAnimationSpec<Float>,
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        if (abs(initialVelocity) < 1f) return 0f
+        val startVelocity = initialVelocity.coerceIn(-MAX_FLING_VELOCITY, MAX_FLING_VELOCITY)
+        var lastValue = 0f
+        AnimationState(initialValue = 0f, initialVelocity = startVelocity).animateDecay(decay) {
+            val delta = value - lastValue
+            val consumed = scrollBy(delta)
+            lastValue = value
+            if (abs(delta - consumed) > 0.5f) cancelAnimation()
+        }
+        return lastValue
+    }
+}
+
+private const val MAX_FLING_VELOCITY = 2400f
 
 // Fixed top blur fade: everything scrolling under the header gets blurred.
 private val TopBlurRadius = 20.dp
@@ -424,6 +453,14 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         }
 
         val listState = rememberLazyListState()
+        val listFlingBehavior = remember {
+            SoftFlingBehavior(
+                exponentialDecay<Float>(
+                    frictionMultiplier = 2.2f,
+                    absVelocityThreshold = 2f,
+                ),
+            )
+        }
         val progress = remember(listState, coverPx) {
             derivedStateOf {
                 val offset = listState.firstVisibleItemScrollOffset.toFloat()
@@ -511,6 +548,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    flingBehavior = listFlingBehavior,
                 ) {
                     item(key = "cover") {
                         DetoxCoverCarousel(
