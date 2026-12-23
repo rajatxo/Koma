@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -40,6 +42,7 @@ import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val PornGradient = Brush.linearGradient(
@@ -64,10 +67,22 @@ private val BlockerSections = listOf(
 )
 
 @Composable
-fun BlockerCard(width: Dp, modifier: Modifier = Modifier) {
+fun BlockerCard(
+    width: Dp,
+    modifier: Modifier = Modifier,
+    onCenter: (top: Float, height: Float) -> Unit = { _, _ -> },
+) {
     val u = width / 390f // one design unit
     var open by rememberSaveable { mutableStateOf(-1) }
     val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
+    var panelTop by remember { mutableStateOf(0f) }
+    var panelHeight by remember { mutableStateOf(0f) }
+    LaunchedEffect(open) {
+        if (open >= 0) {
+            delay(380)
+            onCenter(panelTop, panelHeight)
+        }
+    }
 
     Column(
         modifier
@@ -114,28 +129,24 @@ fun BlockerCard(width: Dp, modifier: Modifier = Modifier) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.24f))
-                        .padding(start = u * 24, end = u * 24, bottom = u * 14),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        when (i) {
-                            0 -> MindfulOptions(u)
-                            1 -> ToggleListOptions(u, PornBlockOptions)
-                            2 -> ToggleListOptions(u, SocialBlockOptions)
-                            3 -> ToggleListOptions(u, NotificationBlockOptions)
-                            4 -> ToggleListOptions(u, GeneralBlockOptions)
-                            5 -> ToggleListOptions(u, CustomBlockOptions)
-                            else -> ToggleListOptions(u, AlertsReminderOptions)
+                        .padding(start = u * 14, end = u * 14, bottom = u * 14)
+                        .clip(RoundedCornerShape(u * 22))
+                        .background(Color.White.copy(alpha = 0.90f))
+                        .onGloballyPositioned {
+                            panelTop = it.positionInRoot().y
+                            panelHeight = it.size.height.toFloat()
                         }
+                        .padding(start = u * 16, end = u * 16, bottom = u * 8),
+                ) {
+                    when (i) {
+                        0 -> MindfulOptions(u)
+                        1 -> ToggleListOptions(u, PornBlockOptions)
+                        2 -> ToggleListOptions(u, SocialBlockOptions)
+                        3 -> ToggleListOptions(u, NotificationBlockOptions)
+                        4 -> ToggleListOptions(u, GeneralBlockOptions)
+                        5 -> ToggleListOptions(u, CustomBlockOptions)
+                        else -> ToggleListOptions(u, AlertsReminderOptions)
                     }
-                    Spacer(Modifier.height(u * 6))
-                    Label(
-                        "End of $title",
-                        u * 11,
-                        color = Color.White.copy(alpha = 0.48f),
-                        fontFamily = PoppinsFamily,
-                    )
                 }
             }
         }
@@ -212,10 +223,6 @@ private val PornBlockOptions = listOf(
     ToggleSpec("Block private browsing"),
     ToggleSpec("Block Reddit"),
     ToggleSpec("Block Reddit NSFW"),
-    ToggleSpec("Block TikTok"),
-    ToggleSpec("Block TikTok Live"),
-    ToggleSpec("Block TikTok Shop"),
-    ToggleSpec("Block TikTok Search"),
 )
 
 private val NotificationBlockOptions = listOf(
@@ -268,7 +275,7 @@ private fun AppPickerRow(
     Column(Modifier.fillMaxWidth().padding(vertical = u * 10)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Label("Apps", u * 16)
+                Label("Apps", u * 16, color = Color(0xFF111111))
                 Label(
                     when (selected.size) {
                         0 -> "No apps selected"
@@ -276,7 +283,7 @@ private fun AppPickerRow(
                         else -> "${selected.size} apps selected"
                     },
                     u * 12,
-                    color = Color(0xFFB4B2AB),
+                    color = Color(0xFF5B5852),
                     fontFamily = PoppinsFamily,
                 )
             }
@@ -286,7 +293,7 @@ private fun AppPickerRow(
                     .clip(RoundedCornerShape(u * 12))
                     .background(
                         if (picking) SolidColor(Color(0xFF8B0D1A))
-                        else SolidColor(Color(0xFF26262B)),
+                        else SolidColor(Color.Black.copy(alpha = 0.08f)),
                     )
                     .clickable(role = Role.Button) { picking = !picking }
                     .padding(horizontal = u * 14),
@@ -295,7 +302,7 @@ private fun AppPickerRow(
                 Label(
                     if (picking) "Done" else "Choose",
                     u * 14,
-                    color = KomaColors.Cream,
+                    color = if (picking) Color.White else Color(0xFF111111),
                     fontFamily = PoppinsFamily,
                 )
             }
@@ -306,7 +313,7 @@ private fun AppPickerRow(
                     "Loading apps…",
                     u * 12,
                     modifier = Modifier.padding(top = u * 10),
-                    color = Color(0xFFB4B2AB),
+                    color = Color(0xFF5B5852),
                     fontFamily = PoppinsFamily,
                 )
             } else {
@@ -330,7 +337,7 @@ private fun AppPickerRow(
                                     .clip(CircleShape)
                                     .background(
                                         if (on) SolidColor(Color(0xFF8B0D1A))
-                                        else SolidColor(Color.White.copy(alpha = 0.10f)),
+                                        else SolidColor(Color.Black.copy(alpha = 0.08f)),
                                     )
                                     .padding(u * 2),
                                 contentAlignment = Alignment.Center,
@@ -341,7 +348,7 @@ private fun AppPickerRow(
                             Label(
                                 name,
                                 u * 10,
-                                color = if (on) KomaColors.Cream else Color(0xFFB4B2AB),
+                                color = Color(0xFF111111),
                                 fontFamily = PoppinsFamily,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -371,7 +378,7 @@ private fun AppIcon(pkg: String, label: String, modifier: Modifier = Modifier) {
             contentScale = ContentScale.Crop,
         )
     } else {
-        Box(modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.15f)))
+        Box(modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.12f)))
     }
 }
 
@@ -413,7 +420,7 @@ private fun OptionRow(
         horizontalArrangement = Arrangement.spacedBy(u * 6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label(title, u * 16, Modifier.weight(1f))
+        Label(title, u * 16, Modifier.weight(1f), color = Color(0xFF111111))
         options.forEach { option ->
             val on = option == selected
             Box(
@@ -423,7 +430,7 @@ private fun OptionRow(
                     .clip(RoundedCornerShape(u * 14))
                     .background(
                         if (on) SolidColor(Color(0xFF8B0D1A))
-                        else SolidColor(Color(0xFF26262B)),
+                        else SolidColor(Color(0xFFE7E3DC)),
                     )
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
                     .padding(horizontal = u * 8),
@@ -432,7 +439,7 @@ private fun OptionRow(
                 Label(
                     option,
                     u * 14,
-                    color = KomaColors.Cream,
+                    color = if (on) Color.White else Color(0xFF111111),
                     fontFamily = PoppinsFamily,
                 )
             }
@@ -442,7 +449,7 @@ private fun OptionRow(
 
 @Composable
 private fun Divider(u: Dp) {
-    Box(Modifier.fillMaxWidth().height(u).background(Color.White.copy(alpha = 0.16f)))
+    Box(Modifier.fillMaxWidth().height(u).background(Color.Black.copy(alpha = 0.10f)))
 }
 
 @Composable
@@ -457,9 +464,9 @@ private fun ToggleRow(u: Dp, title: String, sub: String = "", checked: Boolean, 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Label(title, u * 16)
+            Label(title, u * 16, color = Color(0xFF111111))
             if (sub.isNotEmpty()) {
-                Label(sub, u * 12, color = Color(0xFFB4B2AB), fontFamily = PoppinsFamily)
+                Label(sub, u * 12, color = Color(0xFF5B5852), fontFamily = PoppinsFamily)
             }
         }
         Spacer(Modifier.width(u * 12))
@@ -469,14 +476,14 @@ private fun ToggleRow(u: Dp, title: String, sub: String = "", checked: Boolean, 
                 .clip(CircleShape)
                 .background(
                     if (checked) SolidColor(Color(0xFF8B0D1A))
-                    else SolidColor(Color(0xFF2A2A2F)),
+                    else SolidColor(Color.Black.copy(alpha = 0.16f)),
                 ),
         ) {
             Box(
                 Modifier
                     .offset(thumb, u * 3)
                     .size(u * 22)
-                    .background(Brush.verticalGradient(listOf(Color(0xFFF4F1E8), Color(0xFFD2CFC7))), CircleShape),
+                    .background(SolidColor(Color.White), CircleShape),
             )
         }
     }

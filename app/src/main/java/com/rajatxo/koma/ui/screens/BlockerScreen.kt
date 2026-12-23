@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -88,6 +90,7 @@ import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -391,6 +394,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         val context = LocalContext.current
         val screenH = maxHeight
         val density = LocalDensity.current
+        val screenPx = with(density) { screenH.toPx() }
+        val coroutineScope = rememberCoroutineScope()
         val uiW = komaDesignWidth(maxWidth, maxHeight)
         // Mochy hero placement: full width from the very top (behind the status
         // bar), 60% of the screen height tall rather than a square.
@@ -594,7 +599,21 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            BlockerCard(width = uiW)
+                            BlockerCard(
+                                width = uiW,
+                                onCenter = { top, height ->
+                                    coroutineScope.launch {
+                                        val targetCenter = if (height <= screenPx * 0.68f) {
+                                            screenPx * 0.5f
+                                        } else {
+                                            screenPx * 0.18f + height * 0.5f
+                                        }
+                                        listState.animateScrollBy(
+                                            top + height * 0.5f - targetCenter,
+                                        )
+                                    }
+                                },
+                            )
                             }
                         }
                     }
