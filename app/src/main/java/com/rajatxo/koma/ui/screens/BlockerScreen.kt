@@ -86,6 +86,7 @@ import com.rajatxo.koma.R
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
+import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -597,9 +598,26 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             }
                         }
                     }
-                    // Tail space so the whole cover can scroll off screen.
-                    item(key = "scroll_tail") {
-                        Spacer(Modifier.height(screenH * 0.85f))
+                    item(key = "scroll_end") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    top = uiW * 0.07f,
+                                    bottom = navBottom + uiW * 0.30f,
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "New features are coming soon",
+                                color = KomaColors.Cream.copy(alpha = 0.55f),
+                                fontFamily = PoppinsFamily,
+                                fontSize = with(LocalDensity.current) {
+                                    (uiW * 0.036f).toSp()
+                                },
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

@@ -87,6 +87,10 @@ fun BlockerCard(width: Dp, modifier: Modifier = Modifier) {
                     .padding(horizontal = u * 24, vertical = u * 20),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(Modifier.size(u * 28), contentAlignment = Alignment.Center) {
+                    BlockerSectionIcon(i, Modifier.size(u * 24))
+                }
+                Spacer(Modifier.width(u * 14))
                 Label(title, u * 19, Modifier.weight(1f))
                 Canvas(Modifier.size(u * 18)) {
                     rotate(if (expanded) 90f else 0f, pivot = center) {
@@ -107,16 +111,31 @@ fun BlockerCard(width: Dp, modifier: Modifier = Modifier) {
                 enter = expandVertically(tween(320)) + fadeIn(tween(220)),
                 exit = shrinkVertically(tween(320)) + fadeOut(tween(180)),
             ) {
-                Column(Modifier.padding(start = u * 24, end = u * 24, bottom = u * 18)) {
-                    when (i) {
-                        0 -> MindfulOptions(u)
-                        1 -> ToggleListOptions(u, PornBlockOptions)
-                        2 -> ToggleListOptions(u, SocialBlockOptions)
-                        3 -> ToggleListOptions(u, NotificationBlockOptions)
-                        4 -> ToggleListOptions(u, GeneralBlockOptions)
-                        5 -> ToggleListOptions(u, CustomBlockOptions)
-                        else -> ToggleListOptions(u, AlertsReminderOptions)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.24f))
+                        .padding(start = u * 24, end = u * 24, bottom = u * 14),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        when (i) {
+                            0 -> MindfulOptions(u)
+                            1 -> ToggleListOptions(u, PornBlockOptions)
+                            2 -> ToggleListOptions(u, SocialBlockOptions)
+                            3 -> ToggleListOptions(u, NotificationBlockOptions)
+                            4 -> ToggleListOptions(u, GeneralBlockOptions)
+                            5 -> ToggleListOptions(u, CustomBlockOptions)
+                            else -> ToggleListOptions(u, AlertsReminderOptions)
+                        }
                     }
+                    Spacer(Modifier.height(u * 6))
+                    Label(
+                        "End of $title",
+                        u * 11,
+                        color = Color.White.copy(alpha = 0.48f),
+                        fontFamily = PoppinsFamily,
+                    )
                 }
             }
         }
@@ -130,7 +149,7 @@ private fun SectionDivider(u: Dp) {
             .fillMaxWidth()
             .padding(horizontal = u * 24)
             .height(u)
-            .background(Color.White.copy(alpha = 0.12f)),
+            .background(Color.White.copy(alpha = 0.20f)),
     )
 }
 
