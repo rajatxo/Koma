@@ -145,7 +145,7 @@ private class SoftFlingBehavior(
     }
 }
 
-private const val MAX_FLING_VELOCITY = 2400f
+private const val MAX_FLING_VELOCITY = 6000f
 
 // Fixed top blur fade: everything scrolling under the header gets blurred.
 private val TopBlurRadius = 20.dp
@@ -456,8 +456,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         val listFlingBehavior = remember {
             SoftFlingBehavior(
                 exponentialDecay<Float>(
-                    frictionMultiplier = 2.2f,
-                    absVelocityThreshold = 2f,
+                    frictionMultiplier = 1.15f,
+                    absVelocityThreshold = 1f,
                 ),
             )
         }
