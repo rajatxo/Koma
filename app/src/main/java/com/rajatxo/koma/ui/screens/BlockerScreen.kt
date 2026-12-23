@@ -41,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -116,6 +115,7 @@ private const val BLEND_STEPS = 8
 
 // Fixed top blur fade: everything scrolling under the header gets blurred.
 private val TopBlurRadius = 20.dp
+private val BottomBlurRadius = 12.dp
 private const val TOP_FADE_FROM = 0.12f
 private const val TOP_FADE_TO = 0.40f
 private const val TOP_MASK_SOLID = 0.45f
@@ -472,6 +472,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val bottomBand = navBottom + uiW * 0.25f
         val topBlurPx = with(density) { TopBlurRadius.toPx() }
+        val bottomBlurPx = with(density) { BottomBlurRadius.toPx() }
         val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val topBlurActive by remember(progress) {
             derivedStateOf { progress.value > 0.001f }
@@ -493,7 +494,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         var groupCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         var limitsCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         var blockerCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
-        var blockerTab by rememberSaveable { mutableStateOf(0) }
         val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
@@ -665,13 +665,17 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            BlockerTabBar(width = uiW, selected = blockerTab, onSelect = { blockerTab = it })
+                            SocialMediaBlockerCard(width = uiW)
                             Spacer(Modifier.height(uiW * 0.02f))
-                            if (blockerTab == 0) {
-                                SocialMediaBlockerCard(width = uiW)
-                            } else {
-                                PornBlockerCard(width = uiW)
-                            }
+                            PornBlockerCard(width = uiW)
+                            Spacer(Modifier.height(uiW * 0.02f))
+                            NotificationBlockerCard(width = uiW)
+                            Spacer(Modifier.height(uiW * 0.02f))
+                            GeneralBlockerCard(width = uiW)
+                            Spacer(Modifier.height(uiW * 0.02f))
+                            CustomBlockingCard(width = uiW)
+                            Spacer(Modifier.height(uiW * 0.02f))
+                            AlertsReminderCard(width = uiW)
                             }
                         }
                     }
@@ -735,9 +739,10 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             compositingStrategy = CompositingStrategy.Offscreen
                         }
                         .drawWithContent {
-                            // Black base hides the sharp page underneath so only the blur shows.
+                            // Black base hides the sharp page, then a dark tint keeps the blur moody.
                             drawRect(Color.Black)
                             drawContent()
+                            drawRect(Color.Black.copy(alpha = 0.38f))
                             drawRect(
                                 brush = Brush.verticalGradient(*bottomMask),
                                 blendMode = BlendMode.DstIn,
@@ -750,8 +755,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             .graphicsLayer {
                                 clip = true
                                 renderEffect = RenderEffect.createBlurEffect(
-                                    topBlurPx,
-                                    topBlurPx,
+                                    bottomBlurPx,
+                                    bottomBlurPx,
                                     Shader.TileMode.CLAMP,
                                 ).asComposeRenderEffect()
                             }

@@ -80,6 +80,58 @@ private val PornGradient = Brush.linearGradient(
     end = Offset.Infinite,
 )
 
+// Deep blue to icy cyan.
+private val NotificationGradient = Brush.linearGradient(
+    listOf(
+        Color(0xFF071B3A),
+        Color(0xFF0E3E8A),
+        Color(0xFF1E6FE0),
+        Color(0xFF57B8FF),
+        Color(0xFFD9F0FF),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
+// Forest green to mint.
+private val GeneralGradient = Brush.linearGradient(
+    listOf(
+        Color(0xFF04231B),
+        Color(0xFF0B5E45),
+        Color(0xFF19A974),
+        Color(0xFF79E0B0),
+        Color(0xFFE4FFF4),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
+// Violet to pale lilac.
+private val CustomGradient = Brush.linearGradient(
+    listOf(
+        Color(0xFF1B0B2E),
+        Color(0xFF4A1D7A),
+        Color(0xFF8B3DFF),
+        Color(0xFFC58BFF),
+        Color(0xFFF3E6FF),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
+// Rose pink to blush.
+private val AlertsGradient = Brush.linearGradient(
+    listOf(
+        Color(0xFF2B0614),
+        Color(0xFF7A1238),
+        Color(0xFFD93A6A),
+        Color(0xFFFF8FA3),
+        Color(0xFFFFE3E8),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
 @Composable
 fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
@@ -100,9 +152,11 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
 fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
-        title = "Pause before\nyou scroll",
+        title = "Social media blocker",
         logoLeft = false,
         gradient = SocialGradient,
+        titleOffsetY = 26f,
+        actionOffsetY = 56f,
         modifier = modifier,
         logo = { logoModifier, open -> SocialMediaLogo(modifier = logoModifier, open = open) },
         options = { u -> SocialOptions(u) },
@@ -113,58 +167,75 @@ fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
 fun PornBlockerCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
-        title = "Pause before\nyou browse",
+        title = "Porn blocker",
         logoLeft = true,
         gradient = PornGradient,
+        titleOffsetY = 26f,
+        actionOffsetY = 56f,
         modifier = modifier,
         logo = { logoModifier, open -> PornBlockerLogo(modifier = logoModifier, open = open) },
         options = { u -> PornOptions(u) },
     )
 }
 
-/** Two-pill tab switch under the Blocker heading: Social media | Porn. */
 @Composable
-fun BlockerTabBar(width: Dp, selected: Int, onSelect: (Int) -> Unit) {
-    val u = width / 390f
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .width(u * 390f * 0.87f)
-            .height(u * 44),
-        horizontalArrangement = Arrangement.spacedBy(u * 6),
-    ) {
-        listOf("Social media blocker", "Porn blocker").forEachIndexed { i, title ->
-            val on = selected == i
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .background(
-                        if (on) SolidColor(KomaColors.Cream)
-                        else SolidColor(Color(0xFF1C1C21).copy(alpha = 0.92f)),
-                    )
-                    .border(
-                        1.dp,
-                        if (on) Color.Transparent else Color.White.copy(alpha = 0.16f),
-                        shape,
-                    )
-                    .clickable(role = Role.Tab) { onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = title,
-                    color = if (on) Color(0xFF111111) else KomaColors.Cream.copy(alpha = 0.85f),
-                    fontFamily = PoppinsFamily,
-                    fontSize = with(LocalDensity.current) { (u * 13).toSp() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
+fun NotificationBlockerCard(width: Dp, modifier: Modifier = Modifier) {
+    BlockerFeatureCard(
+        width = width,
+        title = "Notification blocker",
+        logoLeft = false,
+        gradient = NotificationGradient,
+        titleOffsetY = 26f,
+        actionOffsetY = 56f,
+        modifier = modifier,
+        logo = { _, _ -> },
+        options = { },
+    )
+}
+
+@Composable
+fun GeneralBlockerCard(width: Dp, modifier: Modifier = Modifier) {
+    BlockerFeatureCard(
+        width = width,
+        title = "General blocker",
+        logoLeft = false,
+        gradient = GeneralGradient,
+        titleOffsetY = 26f,
+        actionOffsetY = 56f,
+        modifier = modifier,
+        logo = { _, _ -> },
+        options = { },
+    )
+}
+
+@Composable
+fun CustomBlockingCard(width: Dp, modifier: Modifier = Modifier) {
+    BlockerFeatureCard(
+        width = width,
+        title = "Custom blocking",
+        logoLeft = false,
+        gradient = CustomGradient,
+        titleOffsetY = 26f,
+        actionOffsetY = 56f,
+        modifier = modifier,
+        logo = { _, _ -> },
+        options = { },
+    )
+}
+
+@Composable
+fun AlertsReminderCard(width: Dp, modifier: Modifier = Modifier) {
+    BlockerFeatureCard(
+        width = width,
+        title = "Alerts & Reminder",
+        logoLeft = false,
+        gradient = AlertsGradient,
+        titleOffsetY = 26f,
+        actionOffsetY = 56f,
+        modifier = modifier,
+        logo = { _, _ -> },
+        options = { },
+    )
 }
 
 /** Row list inside the Mindful Launch card. */
@@ -248,6 +319,8 @@ private fun BlockerFeatureCard(
     logoLeft: Boolean,
     gradient: Brush,
     titleSize: Float = 21f,
+    titleOffsetY: Float = 10f,
+    actionOffsetY: Float = 63f,
     logoShiftX: Float = 0f,
     logoShiftY: Float = 0f,
     modifier: Modifier = Modifier,
@@ -294,9 +367,9 @@ private fun BlockerFeatureCard(
                 open,
             )
             // Same scale as the section headings, so card titles don't pop.
-            Label(title, u * titleSize, Modifier.offset(textX, u * 10))
+            Label(title, u * titleSize, Modifier.offset(textX, u * titleOffsetY))
             Row(
-                Modifier.offset(textX, u * 63),
+                Modifier.offset(textX, u * actionOffsetY),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Canvas(Modifier.size(u * 30)) {

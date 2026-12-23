@@ -185,19 +185,13 @@ fun HomeScreen() {
                 DetoxMorphTitle(
                     fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
                 )
-                // Compact glass pill: search | three-dot menu. Half-height ends make a true capsule.
+                // Transparent glass pill like the cover Start button: search | three-dot menu.
                 val pill = RoundedCornerShape(50)
                 Row(
                     modifier = Modifier
                         .width(width * 0.205f)
                         .height(width * 0.095f)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF232329), Color(0xFF101014)),
-                            ),
-                            pill,
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.26f), pill),
+                        .background(Color.White.copy(alpha = 0.18f), pill),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -208,14 +202,14 @@ fun HomeScreen() {
                     ) {
                         DetoxSearchGlyph(
                             size = width * 0.045f,
-                            tint = KomaColors.Cream.copy(alpha = 0.78f),
+                            tint = KomaColors.Cream.copy(alpha = 0.92f),
                         )
                     }
                     Box(
                         Modifier
                             .width(1.dp)
                             .height(width * 0.095f * 0.55f)
-                            .background(KomaColors.Cream.copy(alpha = 0.22f)),
+                            .background(KomaColors.Cream.copy(alpha = 0.26f)),
                     )
                     Box(
                         modifier = Modifier
@@ -225,7 +219,7 @@ fun HomeScreen() {
                     ) {
                         DetoxMoreGlyph(
                             size = width * 0.045f,
-                            tint = KomaColors.Cream.copy(alpha = 0.78f),
+                            tint = KomaColors.Cream.copy(alpha = 0.92f),
                         )
                     }
                 }
