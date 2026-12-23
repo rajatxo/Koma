@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -157,8 +158,7 @@ private object DetoxHeader {
     var title by mutableStateOf(Offset.Unspecified)
     var heading by mutableStateOf<HeadingTrack?>(null)
     var limits by mutableStateOf<HeadingTrack?>(null)
-    var social by mutableStateOf<HeadingTrack?>(null)
-    var porn by mutableStateOf<HeadingTrack?>(null)
+    var blocker by mutableStateOf<HeadingTrack?>(null)
 
     /** 0 = "Detox", 1 = "Group Blocking" has fully taken its place. */
     fun morph(): Float {
@@ -176,18 +176,10 @@ private object DetoxHeader {
         return smoothstep(track.takeoverY(), anchor.y, track.centerY())
     }
 
-    /** 0 = "Mindful Launch", 1 = "Social media blocker" has fully taken its place. */
-    fun morphSocial(): Float {
+    /** 0 = "Mindful Launch", 1 = "Blocker" has fully taken its place. */
+    fun morphBlocker(): Float {
         val anchor = title
-        val track = social
-        if (anchor == Offset.Unspecified || track == null) return 0f
-        return smoothstep(track.takeoverY(), anchor.y, track.centerY())
-    }
-
-    /** 0 = "Social media blocker", 1 = "Porn blocker" has fully taken its place. */
-    fun morphPorn(): Float {
-        val anchor = title
-        val track = porn
+        val track = blocker
         if (anchor == Offset.Unspecified || track == null) return 0f
         return smoothstep(track.takeoverY(), anchor.y, track.centerY())
     }
@@ -271,7 +263,7 @@ fun DetoxMorphTitle(
             text = "Mindful Launch",
             modifier = Modifier.graphicsLayer {
                 val t = DetoxHeader.morphLimits()
-                val out = DetoxHeader.morphSocial()
+                val out = DetoxHeader.morphBlocker()
                 val track = DetoxHeader.limits
                 alpha = (if (t > 0f) 1f else 0f) * (1f - smoothstep(0f, 0.6f, out))
                 if (t > 0f && track != null) {
@@ -299,41 +291,10 @@ fun DetoxMorphTitle(
             maxLines = 1,
         )
         Text(
-            text = "Social media blocker",
+            text = "Blocker",
             modifier = Modifier.graphicsLayer {
-                val t = DetoxHeader.morphSocial()
-                val out = DetoxHeader.morphPorn()
-                val track = DetoxHeader.social
-                alpha = (if (t > 0f) 1f else 0f) * (1f - smoothstep(0f, 0.6f, out))
-                if (t > 0f && track != null) {
-                    // Starts exactly over the in-list heading, ends as the title.
-                    val from = track.textSizePx / titlePx
-                    scaleX = from * (1f + 0.2f * t)
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    translationX = (track.left() - DetoxHeader.title.x) * (1f - t)
-                    translationY = (track.centerY() - DetoxHeader.title.y).coerceAtLeast(0f) -
-                        out * size.height * 0.6f
-                }
-                renderEffect = if (canBlur && out > 0f && out < 1f) {
-                    RenderEffect.createBlurEffect(
-                        out * exitBlurPx, out * exitBlurPx, Shader.TileMode.DECAL,
-                    ).asComposeRenderEffect()
-                } else {
-                    null
-                }
-            },
-            color = color,
-            fontFamily = CalSansFamily,
-            fontSize = fontSize,
-            fontWeight = fontWeight,
-            maxLines = 1,
-        )
-        Text(
-            text = "Porn blocker",
-            modifier = Modifier.graphicsLayer {
-                val t = DetoxHeader.morphPorn()
-                val track = DetoxHeader.porn
+                val t = DetoxHeader.morphBlocker()
+                val track = DetoxHeader.blocker
                 alpha = if (t > 0f) 1f else 0f
                 if (t > 0f && track != null) {
                     // Starts exactly over the in-list heading, ends as the title.
@@ -531,8 +492,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         // Follow the in-list headings so the header title can take over from them.
         var groupCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         var limitsCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
-        var socialCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
-        var pornCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
+        var blockerCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
+        var blockerTab by rememberSaveable { mutableStateOf(0) }
         val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
@@ -554,23 +515,16 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 takeoverY = { rootOrigin.y + bandPx },
                 textSizePx = sizePx,
             )
-            DetoxHeader.social = HeadingTrack(
+            DetoxHeader.blocker = HeadingTrack(
                 left = { rootOrigin.x + startPx },
-                centerY = { socialCenter },
-                takeoverY = { rootOrigin.y + bandPx },
-                textSizePx = sizePx,
-            )
-            DetoxHeader.porn = HeadingTrack(
-                left = { rootOrigin.x + startPx },
-                centerY = { pornCenter },
+                centerY = { blockerCenter },
                 takeoverY = { rootOrigin.y + bandPx },
                 textSizePx = sizePx,
             )
             onDispose {
                 DetoxHeader.heading = null
                 DetoxHeader.limits = null
-                DetoxHeader.social = null
-                DetoxHeader.porn = null
+                DetoxHeader.blocker = null
             }
         }
         val pageLayer = rememberGraphicsLayer()
@@ -691,15 +645,15 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             MindfulLaunchCard(width = uiW)
                             Spacer(Modifier.height(uiW * 0.04f))
                             Text(
-                                text = "Social media blocker",
+                                text = "Blocker",
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onGloballyPositioned {
-                                        socialCenter = it.positionInRoot().y + it.size.height / 2f
+                                        blockerCenter = it.positionInRoot().y + it.size.height / 2f
                                     }
                                     // Hidden while the header copy is carrying it.
                                     .graphicsLayer {
-                                        alpha = if (DetoxHeader.morphSocial() > 0f) 0f else 1f
+                                        alpha = if (DetoxHeader.morphBlocker() > 0f) 0f else 1f
                                     }
                                     .padding(start = headingStart),
                                 color = KomaColors.Cream,
@@ -711,30 +665,13 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            SocialMediaBlockerCard(width = uiW)
-                            Spacer(Modifier.height(uiW * 0.04f))
-                            Text(
-                                text = "Porn blocker",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onGloballyPositioned {
-                                        pornCenter = it.positionInRoot().y + it.size.height / 2f
-                                    }
-                                    // Hidden while the header copy is carrying it.
-                                    .graphicsLayer {
-                                        alpha = if (DetoxHeader.morphPorn() > 0f) 0f else 1f
-                                    }
-                                    .padding(start = headingStart),
-                                color = KomaColors.Cream,
-                                fontFamily = CalSansFamily,
-                                fontSize = with(LocalDensity.current) {
-                                    headingSize.toSp()
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                            Spacer(Modifier.height(uiW * 0.035f))
-                            PornBlockerCard(width = uiW)
+                            BlockerTabBar(width = uiW, selected = blockerTab, onSelect = { blockerTab = it })
+                            Spacer(Modifier.height(uiW * 0.02f))
+                            if (blockerTab == 0) {
+                                SocialMediaBlockerCard(width = uiW)
+                            } else {
+                                PornBlockerCard(width = uiW)
+                            }
                             }
                         }
                     }
@@ -798,6 +735,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             compositingStrategy = CompositingStrategy.Offscreen
                         }
                         .drawWithContent {
+                            // Black base hides the sharp page underneath so only the blur shows.
+                            drawRect(Color.Black)
                             drawContent()
                             drawRect(
                                 brush = Brush.verticalGradient(*bottomMask),

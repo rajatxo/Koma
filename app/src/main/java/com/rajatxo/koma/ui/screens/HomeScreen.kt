@@ -185,23 +185,19 @@ fun HomeScreen() {
                 DetoxMorphTitle(
                     fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
                 )
-                // Compact borderless fade-black capsule: search | three-dot menu.
+                // Compact glass pill: search | three-dot menu. Half-height ends make a true capsule.
+                val pill = RoundedCornerShape(50)
                 Row(
                     modifier = Modifier
                         .width(width * 0.205f)
                         .height(width * 0.095f)
-                        .clip(RoundedCornerShape(width * 0.0475f))
                         .background(
-                            Brush.horizontalGradient(
-                                0f to Color.Black.copy(alpha = 0.42f),
-                                1f to Color.Black.copy(alpha = 0.46f),
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF232329), Color(0xFF101014)),
                             ),
+                            pill,
                         )
-                        .border(
-                            1.dp,
-                            Color.White.copy(alpha = 0.14f),
-                            RoundedCornerShape(width * 0.0475f),
-                        ),
+                        .border(1.dp, Color.White.copy(alpha = 0.26f), pill),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(

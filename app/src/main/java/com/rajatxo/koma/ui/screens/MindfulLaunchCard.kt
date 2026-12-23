@@ -85,7 +85,10 @@ fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
         title = "Pause before\nyou open",
+        titleSize = 18f,
         logoLeft = true,
+        logoShiftX = -7f,
+        logoShiftY = 5f,
         gradient = MindfulGradient,
         modifier = modifier,
         logo = { logoModifier, open -> Clock(modifier = logoModifier, open = open) },
@@ -117,6 +120,51 @@ fun PornBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         logo = { logoModifier, open -> PornBlockerLogo(modifier = logoModifier, open = open) },
         options = { u -> PornOptions(u) },
     )
+}
+
+/** Two-pill tab switch under the Blocker heading: Social media | Porn. */
+@Composable
+fun BlockerTabBar(width: Dp, selected: Int, onSelect: (Int) -> Unit) {
+    val u = width / 390f
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .width(u * 390f * 0.87f)
+            .height(u * 44),
+        horizontalArrangement = Arrangement.spacedBy(u * 6),
+    ) {
+        listOf("Social media blocker", "Porn blocker").forEachIndexed { i, title ->
+            val on = selected == i
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .background(
+                        if (on) SolidColor(KomaColors.Cream)
+                        else SolidColor(Color(0xFF1C1C21).copy(alpha = 0.92f)),
+                    )
+                    .border(
+                        1.dp,
+                        if (on) Color.Transparent else Color.White.copy(alpha = 0.16f),
+                        shape,
+                    )
+                    .clickable(role = Role.Tab) { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = title,
+                    color = if (on) Color(0xFF111111) else KomaColors.Cream.copy(alpha = 0.85f),
+                    fontFamily = PoppinsFamily,
+                    fontSize = with(LocalDensity.current) { (u * 13).toSp() },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }
 
 /** Row list inside the Mindful Launch card. */
@@ -199,6 +247,9 @@ private fun BlockerFeatureCard(
     title: String,
     logoLeft: Boolean,
     gradient: Brush,
+    titleSize: Float = 21f,
+    logoShiftX: Float = 0f,
+    logoShiftY: Float = 0f,
     modifier: Modifier = Modifier,
     logo: @Composable (Modifier, Boolean) -> Unit,
     options: @Composable ColumnScope.(Dp) -> Unit,
@@ -213,7 +264,7 @@ private fun BlockerFeatureCard(
         label = "expand",
     )
     val logoAlign = if (logoLeft) Alignment.TopStart else Alignment.TopEnd
-    val logoX = if (logoLeft) u * 8 else -(u * 8)
+    val logoX = (if (logoLeft) u * 8 else -(u * 8)) + u * logoShiftX
     val textX = if (logoLeft) u * 142 else u * 24
 
     Column(
@@ -238,12 +289,12 @@ private fun BlockerFeatureCard(
                 Modifier
                     .align(logoAlign)
                     .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .offset(x = logoX, y = u * 1)
+                    .offset(x = logoX, y = u * (1f + logoShiftY))
                     .requiredSize(u * 104),
                 open,
             )
             // Same scale as the section headings, so card titles don't pop.
-            Label(title, u * 21, Modifier.offset(textX, u * 10))
+            Label(title, u * titleSize, Modifier.offset(textX, u * 10))
             Row(
                 Modifier.offset(textX, u * 63),
                 verticalAlignment = Alignment.CenterVertically,
