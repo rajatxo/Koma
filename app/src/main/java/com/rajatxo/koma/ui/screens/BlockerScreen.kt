@@ -157,7 +157,6 @@ private object DetoxHeader {
     /** Left edge and vertical centre of HomeScreen's title. */
     var title by mutableStateOf(Offset.Unspecified)
     var heading by mutableStateOf<HeadingTrack?>(null)
-    var limits by mutableStateOf<HeadingTrack?>(null)
     var blocker by mutableStateOf<HeadingTrack?>(null)
 
     /** 0 = "Detox", 1 = "Group Blocking" has fully taken its place. */
@@ -168,15 +167,7 @@ private object DetoxHeader {
         return smoothstep(track.takeoverY(), anchor.y, track.centerY())
     }
 
-    /** 0 = "Group Blocking", 1 = "Mindful Launch" has fully taken its place. */
-    fun morphLimits(): Float {
-        val anchor = title
-        val track = limits
-        if (anchor == Offset.Unspecified || track == null) return 0f
-        return smoothstep(track.takeoverY(), anchor.y, track.centerY())
-    }
-
-    /** 0 = "Mindful Launch", 1 = "Blocker" has fully taken its place. */
+    /** 0 = "Group Blocking", 1 = "Blocker" has fully taken its place. */
     fun morphBlocker(): Float {
         val anchor = title
         val track = blocker
@@ -232,39 +223,8 @@ fun DetoxMorphTitle(
             text = "Group Blocking",
             modifier = Modifier.graphicsLayer {
                 val t = DetoxHeader.morph()
-                val out = DetoxHeader.morphLimits()
-                val track = DetoxHeader.heading
-                alpha = (if (t > 0f) 1f else 0f) * (1f - smoothstep(0f, 0.6f, out))
-                if (t > 0f && track != null) {
-                    // Starts exactly over the in-list heading, ends as the title.
-                    val from = track.textSizePx / titlePx
-                    scaleX = from * (1f + 0.2f * t)
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    translationX = (track.left() - DetoxHeader.title.x) * (1f - t)
-                    translationY = (track.centerY() - DetoxHeader.title.y).coerceAtLeast(0f) -
-                        out * size.height * 0.6f
-                }
-                renderEffect = if (canBlur && out > 0f && out < 1f) {
-                    RenderEffect.createBlurEffect(
-                        out * exitBlurPx, out * exitBlurPx, Shader.TileMode.DECAL,
-                    ).asComposeRenderEffect()
-                } else {
-                    null
-                }
-            },
-            color = color,
-            fontFamily = CalSansFamily,
-            fontSize = fontSize,
-            fontWeight = fontWeight,
-            maxLines = 1,
-        )
-        Text(
-            text = "Mindful Launch",
-            modifier = Modifier.graphicsLayer {
-                val t = DetoxHeader.morphLimits()
                 val out = DetoxHeader.morphBlocker()
-                val track = DetoxHeader.limits
+                val track = DetoxHeader.heading
                 alpha = (if (t > 0f) 1f else 0f) * (1f - smoothstep(0f, 0.6f, out))
                 if (t > 0f && track != null) {
                     // Starts exactly over the in-list heading, ends as the title.
@@ -492,7 +452,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
 
         // Follow the in-list headings so the header title can take over from them.
         var groupCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
-        var limitsCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         var blockerCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
@@ -509,12 +468,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 takeoverY = { rootOrigin.y + bandPx },
                 textSizePx = sizePx,
             )
-            DetoxHeader.limits = HeadingTrack(
-                left = { rootOrigin.x + startPx },
-                centerY = { limitsCenter },
-                takeoverY = { rootOrigin.y + bandPx },
-                textSizePx = sizePx,
-            )
             DetoxHeader.blocker = HeadingTrack(
                 left = { rootOrigin.x + startPx },
                 centerY = { blockerCenter },
@@ -523,7 +476,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             )
             onDispose {
                 DetoxHeader.heading = null
-                DetoxHeader.limits = null
                 DetoxHeader.blocker = null
             }
         }
@@ -619,30 +571,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
                             DetoxGroupsSection(width = uiW)
-                            // Same gap as above the boxes: card labels -> Mindful Launch.
-                            Spacer(Modifier.height(uiW * 0.04f))
-                            Text(
-                                text = "Mindful Launch",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onGloballyPositioned {
-                                        limitsCenter = it.positionInRoot().y + it.size.height / 2f
-                                    }
-                                    // Hidden while the header copy is carrying it.
-                                    .graphicsLayer {
-                                        alpha = if (DetoxHeader.morphLimits() > 0f) 0f else 1f
-                                    }
-                                    .padding(start = headingStart),
-                                color = KomaColors.Cream,
-                                fontFamily = CalSansFamily,
-                                fontSize = with(LocalDensity.current) {
-                                    headingSize.toSp()
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                            Spacer(Modifier.height(uiW * 0.035f))
-                            MindfulLaunchCard(width = uiW)
                             Spacer(Modifier.height(uiW * 0.04f))
                             Text(
                                 text = "Blocker",
@@ -665,6 +593,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
+                            MindfulLaunchCard(width = uiW)
+                            Spacer(Modifier.height(uiW * 0.02f))
                             SocialMediaBlockerCard(width = uiW)
                             Spacer(Modifier.height(uiW * 0.02f))
                             PornBlockerCard(width = uiW)

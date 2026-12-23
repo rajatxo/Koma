@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,106 +43,27 @@ import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Golden brown palette from the Helvetica colour reference.
-private val MindfulGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFFF3CE7D),
-        Color(0xFFD99A28),
-        Color(0xFF705018),
-        Color(0xFF3A260C),
-        Color(0xFF211608),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Orange tangerine glow palette.
-private val SocialGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF3D1103),
-        Color(0xFFC23A06),
-        Color(0xFFFF6A13),
-        Color(0xFFFFA53D),
-        Color(0xFFFFE6C7),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Black, crimson red and off-white palette.
-private val PornGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF0B0B0B),
-        Color(0xFF3A060D),
-        Color(0xFF6E0B16),
-        Color(0xFF8B0D1A),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Deep blue to icy cyan.
-private val NotificationGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF071B3A),
-        Color(0xFF0E3E8A),
-        Color(0xFF1E6FE0),
-        Color(0xFF57B8FF),
-        Color(0xFFD9F0FF),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Forest green to mint.
-private val GeneralGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF04231B),
-        Color(0xFF0B5E45),
-        Color(0xFF19A974),
-        Color(0xFF79E0B0),
-        Color(0xFFE4FFF4),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Violet to pale lilac.
-private val CustomGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF1B0B2E),
-        Color(0xFF4A1D7A),
-        Color(0xFF8B3DFF),
-        Color(0xFFC58BFF),
-        Color(0xFFF3E6FF),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-// Rose pink to blush.
-private val AlertsGradient = Brush.linearGradient(
-    listOf(
-        Color(0xFF2B0614),
-        Color(0xFF7A1238),
-        Color(0xFFD93A6A),
-        Color(0xFFFF8FA3),
-        Color(0xFFFFE3E8),
-    ),
-    start = Offset.Zero,
-    end = Offset.Infinite,
+// Porn-blocker palette only: red glow at the top fading into dark black-red.
+private fun blockerCardBrush(width: Float): Brush = Brush.radialGradient(
+    0f to Color(0xFF8B0D1A),
+    0.26f to Color(0xFF6E0B16),
+    0.52f to Color(0xFF3A060D),
+    0.78f to Color(0xFF140305),
+    1f to Color(0xFF0B0B0B),
+    center = Offset(width * 0.5f, 0f),
+    radius = width * 0.62f,
 )
 
 @Composable
 fun MindfulLaunchCard(width: Dp, modifier: Modifier = Modifier) {
     BlockerFeatureCard(
         width = width,
-        title = "Pause before\nyou open",
-        titleSize = 18f,
+        title = "Mindful Launch",
         logoLeft = true,
+        titleOffsetY = 26f,
+        actionOffsetY = 56f,
         logoShiftX = -7f,
         logoShiftY = 5f,
-        gradient = MindfulGradient,
         modifier = modifier,
         logo = { logoModifier, open -> Clock(modifier = logoModifier, open = open) },
         options = { u -> MindfulOptions(u) },
@@ -154,7 +76,6 @@ fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "Social media blocker",
         logoLeft = false,
-        gradient = SocialGradient,
         titleOffsetY = 26f,
         actionOffsetY = 56f,
         modifier = modifier,
@@ -169,7 +90,6 @@ fun PornBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "Porn blocker",
         logoLeft = true,
-        gradient = PornGradient,
         titleOffsetY = 26f,
         actionOffsetY = 56f,
         modifier = modifier,
@@ -184,7 +104,6 @@ fun NotificationBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "Notification blocker",
         logoLeft = false,
-        gradient = NotificationGradient,
         titleOffsetY = 26f,
         actionOffsetY = 56f,
         modifier = modifier,
@@ -199,7 +118,6 @@ fun GeneralBlockerCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "General blocker",
         logoLeft = false,
-        gradient = GeneralGradient,
         titleOffsetY = 26f,
         actionOffsetY = 56f,
         modifier = modifier,
@@ -214,7 +132,6 @@ fun CustomBlockingCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "Custom blocking",
         logoLeft = false,
-        gradient = CustomGradient,
         titleOffsetY = 26f,
         actionOffsetY = 56f,
         modifier = modifier,
@@ -229,7 +146,6 @@ fun AlertsReminderCard(width: Dp, modifier: Modifier = Modifier) {
         width = width,
         title = "Alerts & Reminder",
         logoLeft = false,
-        gradient = AlertsGradient,
         titleOffsetY = 26f,
         actionOffsetY = 56f,
         modifier = modifier,
@@ -317,7 +233,6 @@ private fun BlockerFeatureCard(
     width: Dp,
     title: String,
     logoLeft: Boolean,
-    gradient: Brush,
     titleSize: Float = 21f,
     titleOffsetY: Float = 10f,
     actionOffsetY: Float = 63f,
@@ -348,7 +263,10 @@ private fun BlockerFeatureCard(
             .width(u * 390f * 0.87f)
             // Fixed corner so the card keeps its shape while it stretches open.
             .clip(detoxCardShape(cornerPx))
-            .background(gradient),
+            .drawWithCache {
+                val brush = blockerCardBrush(size.width)
+                onDrawBehind { drawRect(brush) }
+            },
     ) {
         // Header: tap to open / close
         Box(
