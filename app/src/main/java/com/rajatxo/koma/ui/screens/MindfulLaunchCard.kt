@@ -1,7 +1,6 @@
 package com.rajatxo.koma.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -46,7 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-// Whole card is dark red at rest, pure black while a section is open.
+// Whole card stays dark red; the expanded options panel is a pure black inner card.
 private val BlockerRed = Color(0xFF6E0B16)
 
 private val BlockerSections = listOf(
@@ -70,11 +69,6 @@ fun BlockerCard(
     val cornerPx = with(LocalDensity.current) { (u * 34).toPx() }
     var panelTop by remember { mutableStateOf(0f) }
     var panelHeight by remember { mutableStateOf(0f) }
-    val cardColor by animateColorAsState(
-        targetValue = if (open >= 0) Color.Black else BlockerRed,
-        animationSpec = tween(300),
-        label = "cardColor",
-    )
     LaunchedEffect(open) {
         if (open >= 0) {
             delay(380)
@@ -88,7 +82,7 @@ fun BlockerCard(
             .wrapContentWidth(Alignment.CenterHorizontally)
             .width(u * 390f * 0.87f)
             .clip(detoxCardShape(cornerPx))
-            .background(cardColor),
+            .background(BlockerRed),
     ) {
         BlockerSections.forEachIndexed { i, title ->
             if (i > 0) SectionDivider(u)
@@ -127,11 +121,14 @@ fun BlockerCard(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = u * 24, end = u * 24, bottom = u * 14)
+                        .padding(start = u * 14, end = u * 14, bottom = u * 14)
+                        .clip(RoundedCornerShape(u * 22))
+                        .background(Color.Black)
                         .onGloballyPositioned {
                             panelTop = it.positionInRoot().y
                             panelHeight = it.size.height.toFloat()
-                        },
+                        }
+                        .padding(start = u * 16, end = u * 16, bottom = u * 8),
                 ) {
                     when (i) {
                         0 -> MindfulOptions(u)
