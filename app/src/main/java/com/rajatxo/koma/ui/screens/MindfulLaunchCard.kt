@@ -66,6 +66,18 @@ fun SocialMediaBlockerCard(width: Dp, modifier: Modifier = Modifier) {
     )
 }
 
+@Composable
+fun PornBlockerCard(width: Dp, modifier: Modifier = Modifier) {
+    BlockerFeatureCard(
+        width = width,
+        title = "Pause before\nyou browse",
+        logoLeft = true,
+        modifier = modifier,
+        logo = { logoModifier, open -> PornBlockerLogo(modifier = logoModifier, open = open) },
+        options = { u -> PornOptions(u) },
+    )
+}
+
 /** Row list inside the Mindful Launch card. */
 @Composable
 private fun MindfulOptions(u: Dp) {
@@ -107,6 +119,30 @@ private fun SocialOptions(u: Dp) {
     var mask by rememberSaveable { mutableStateOf(0) }
     Divider(u)
     SocialBlockOptions.forEachIndexed { i, title ->
+        val bit = 1 shl i
+        ToggleRow(u, title, "", mask and bit != 0) { mask = mask xor bit }
+    }
+}
+
+private val PornBlockOptions = listOf(
+    "Block adult websites",
+    "Block adult apps",
+    "Block adult search results",
+    "Block explicit images",
+    "Block private browsing",
+    "Block Reddit",
+    "Block Reddit NSFW",
+    "Block TikTok",
+    "Block TikTok Live",
+    "Block TikTok Shop",
+    "Block TikTok Search",
+)
+
+@Composable
+private fun PornOptions(u: Dp) {
+    var mask by rememberSaveable { mutableStateOf(0) }
+    Divider(u)
+    PornBlockOptions.forEachIndexed { i, title ->
         val bit = 1 shl i
         ToggleRow(u, title, "", mask and bit != 0) { mask = mask xor bit }
     }
