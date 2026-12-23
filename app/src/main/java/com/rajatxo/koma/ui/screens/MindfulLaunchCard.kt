@@ -131,7 +131,7 @@ fun BlockerCard(
                         .fillMaxWidth()
                         .padding(start = u * 14, end = u * 14, bottom = u * 14)
                         .clip(RoundedCornerShape(u * 22))
-                        .background(Color.White.copy(alpha = 0.90f))
+                        .background(Color.White.copy(alpha = 0.15f))
                         .onGloballyPositioned {
                             panelTop = it.positionInRoot().y
                             panelHeight = it.size.height.toFloat()

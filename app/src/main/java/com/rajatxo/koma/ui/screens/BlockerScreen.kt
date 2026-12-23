@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -609,7 +610,11 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                             screenPx * 0.18f + height * 0.5f
                                         }
                                         listState.animateScrollBy(
-                                            top + height * 0.5f - targetCenter,
+                                            value = top + height * 0.5f - targetCenter,
+                                            animationSpec = tween(
+                                                durationMillis = 520,
+                                                easing = FastOutSlowInEasing,
+                                            ),
                                         )
                                     }
                                 },
