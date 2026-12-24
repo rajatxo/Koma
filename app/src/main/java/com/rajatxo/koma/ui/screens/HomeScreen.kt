@@ -184,6 +184,7 @@ fun HomeScreen() {
             ) {
                 DetoxMorphTitle(
                     fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                    modifier = Modifier.weight(1f),
                 )
                 // Transparent glass pill like the cover Start button: search | three-dot menu.
                 val pill = RoundedCornerShape(50)

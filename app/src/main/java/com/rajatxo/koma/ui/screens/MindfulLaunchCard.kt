@@ -3,7 +3,6 @@ package com.rajatxo.koma.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -24,80 +23,89 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.rajatxo.koma.ui.theme.CalSansFamily
+import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val GlassCardGradient = Brush.verticalGradient(
-    0f to Color(0xFF2E2E30),
-    0.5f to Color(0xFF1B1B1D),
-    1f to Color(0xFF101011),
+internal val BlockerSectionTitles = listOf(
+    "Mindful Launch",
+    "Porn Blocker",
+    "Social media blocker",
+    "Notification blocker",
+    "General blocker",
+    "Custom blocking",
+    "Alerts & Reminder",
 )
 
-/** Monochrome glass cards, one per blocker section, with every option visible. */
+/** Plain blocker sections: tracked headings like Group Blocking, then icon toggles. */
 @Composable
 fun BlockerCard(
     width: Dp,
     modifier: Modifier = Modifier,
+    onHeadingPositioned: (index: Int, centerY: Float) -> Unit = { _, _ -> },
+    headingHidden: (index: Int) -> Boolean = { false },
 ) {
     val u = width / 390f // one design unit
-    val cardWidth = u * 390f * 0.90f
-    Column(
-        modifier
-            .fillMaxWidth()
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .width(cardWidth),
-        verticalArrangement = Arrangement.spacedBy(u * 14),
-    ) {
-        BlockerSectionCard(u, 0, "Mindful Launch") { MindfulOptions(u) }
-        BlockerSectionCard(u, 1, "Porn Blocker") { ToggleListOptions(u, PornBlockOptions) }
-        BlockerSectionCard(u, 2, "Social media blocker") { ToggleListOptions(u, SocialBlockOptions) }
-        BlockerSectionCard(u, 3, "Notification blocker") { ToggleListOptions(u, NotificationBlockOptions) }
-        BlockerSectionCard(u, 4, "General blocker") { ToggleListOptions(u, GeneralBlockOptions) }
-        BlockerSectionCard(u, 5, "Custom blocking") { ToggleListOptions(u, CustomBlockOptions) }
-        BlockerSectionCard(u, 6, "Alerts & Reminder") { ToggleListOptions(u, AlertsReminderOptions) }
-    }
-}
-
-@Composable
-private fun BlockerSectionCard(
-    u: Dp,
-    index: Int,
-    title: String,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(u * 30)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(GlassCardGradient, shape)
-            .glossyRim(shape)
-            .padding(horizontal = u * 14, vertical = u * 12),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = u * 4, end = u * 4, bottom = u * 4),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BlockerSectionIcon(index, Modifier.size(u * 22), color = Color.White)
-            Spacer(Modifier.width(u * 10))
-            Label(title, u * 19)
+    val edge = width * 0.065f
+    val headingSize = with(LocalDensity.current) { (width * 0.055f).toSp() }
+    Column(modifier.fillMaxWidth()) {
+        BlockerSectionTitles.forEachIndexed { i, title ->
+            val trackIndex = i + 1
+            if (i > 0) Spacer(Modifier.height(u * 28))
+            Text(
+                text = title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned {
+                        onHeadingPositioned(
+                            trackIndex,
+                            it.positionInRoot().y + it.size.height / 2f,
+                        )
+                    }
+                    // Hidden while the header copy is carrying it.
+                    .graphicsLayer {
+                        alpha = if (headingHidden(trackIndex)) 0f else 1f
+                    }
+                    .padding(start = edge),
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = headingSize,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(u * 10))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = edge),
+            ) {
+                when (i) {
+                    0 -> MindfulOptions(u)
+                    1 -> ToggleListOptions(u, PornBlockOptions)
+                    2 -> ToggleListOptions(u, SocialBlockOptions)
+                    3 -> ToggleListOptions(u, NotificationBlockOptions)
+                    4 -> ToggleListOptions(u, GeneralBlockOptions)
+                    5 -> ToggleListOptions(u, CustomBlockOptions)
+                    else -> ToggleListOptions(u, AlertsReminderOptions)
+                }
+            }
         }
-        content()
     }
 }
 
@@ -355,10 +363,7 @@ private fun Label(
 @Composable
 private fun RowIcon(u: Dp, icon: ImageVector) {
     Box(
-        Modifier
-            .size(u * 38)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.10f)),
+        Modifier.size(u * 24),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

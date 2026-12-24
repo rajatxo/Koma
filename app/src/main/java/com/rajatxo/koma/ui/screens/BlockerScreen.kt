@@ -174,27 +174,25 @@ private val TopTintBrush: Brush = Brush.verticalGradient(
     1f to Color.Black.copy(alpha = 0.10f),
 )
 
-/** Where the in-list "Group Blocking" heading is right now, in root pixels. */
+/** Where an in-list heading is right now, in root pixels. */
 private class HeadingTrack(
+    val title: String,
     val left: () -> Float,
     val centerY: () -> Float,
     val takeoverY: () -> Float,
     val textSizePx: Float,
-)
+) {
+    fun progress(anchor: Offset): Float {
+        if (anchor == Offset.Unspecified) return 0f
+        return smoothstep(takeoverY(), anchor.y, centerY())
+    }
+}
 
 /** Links this page to the title that HomeScreen draws above it. */
 private object DetoxHeader {
     /** Left edge and vertical centre of HomeScreen's title. */
     var title by mutableStateOf(Offset.Unspecified)
-    var heading by mutableStateOf<HeadingTrack?>(null)
-
-    /** 0 = "Detox", 1 = "Group Blocking" has fully taken its place. */
-    fun morph(): Float {
-        val anchor = title
-        val track = heading
-        if (anchor == Offset.Unspecified || track == null) return 0f
-        return smoothstep(track.takeoverY(), anchor.y, track.centerY())
-    }
+    var headings by mutableStateOf<List<HeadingTrack>>(emptyList())
 }
 
 /**
@@ -209,9 +207,11 @@ fun DetoxMorphTitle(
     fontWeight: FontWeight = FontWeight.SemiBold,
 ) {
     val density = LocalDensity.current
-    val titlePx = with(density) { fontSize.toPx() }
+    val headingFontSize = fontSize * 0.8f
+    val headingPx = with(density) { headingFontSize.toPx() }
     val exitBlurPx = with(density) { 10.dp.toPx() }
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val headings = DetoxHeader.headings
 
     Box(
         modifier = modifier.onGloballyPositioned {
@@ -223,7 +223,7 @@ fun DetoxMorphTitle(
         Text(
             text = "Detox",
             modifier = Modifier.graphicsLayer {
-                val t = DetoxHeader.morph()
+                val t = headings.firstOrNull()?.progress(DetoxHeader.title) ?: 0f
                 alpha = 1f - smoothstep(0f, 0.6f, t)
                 translationY = -t * size.height * 0.6f
                 renderEffect = if (canBlur && t > 0f && t < 1f) {
@@ -240,28 +240,40 @@ fun DetoxMorphTitle(
             fontWeight = fontWeight,
             maxLines = 1,
         )
-        Text(
-            text = "Group Blocking",
-            modifier = Modifier.graphicsLayer {
-                val t = DetoxHeader.morph()
-                val track = DetoxHeader.heading
-                alpha = if (t > 0f) 1f else 0f
-                if (t > 0f && track != null) {
-                    // Starts exactly over the in-list heading, ends as the title.
-                    val from = track.textSizePx / titlePx
-                    scaleX = from * (1f + 0.2f * t)
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    translationX = (track.left() - DetoxHeader.title.x) * (1f - t)
-                    translationY = (track.centerY() - DetoxHeader.title.y).coerceAtLeast(0f)
-                }
-            },
-            color = color,
-            fontFamily = CalSansFamily,
-            fontSize = fontSize,
-            fontWeight = fontWeight,
-            maxLines = 1,
-        )
+        headings.forEachIndexed { index, track ->
+            Text(
+                text = track.title,
+                modifier = Modifier.graphicsLayer {
+                    val p = track.progress(DetoxHeader.title)
+                    val out = headings.getOrNull(index + 1)
+                        ?.progress(DetoxHeader.title) ?: 0f
+                    alpha = (if (p > 0f) 1f else 0f) *
+                        (1f - smoothstep(0f, 0.6f, out))
+                    if (p > 0f) {
+                        // Starts exactly over the in-list heading, ends as the title.
+                        val from = track.textSizePx / headingPx
+                        scaleX = from * (1f + 0.2f * p)
+                        scaleY = scaleX
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        translationX = (track.left() - DetoxHeader.title.x) * (1f - p)
+                        translationY = (track.centerY() - DetoxHeader.title.y)
+                            .coerceAtLeast(0f)
+                    }
+                    renderEffect = if (canBlur && out > 0f && out < 1f) {
+                        RenderEffect.createBlurEffect(
+                            out * exitBlurPx, out * exitBlurPx, Shader.TileMode.DECAL,
+                        ).asComposeRenderEffect()
+                    } else {
+                        null
+                    }
+                },
+                color = color,
+                fontFamily = CalSansFamily,
+                fontSize = headingFontSize,
+                fontWeight = fontWeight,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -448,25 +460,32 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        // Follow the in-list headings so the header title can take over from them.
-        var groupCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
+        // Follow every in-list heading so the header title can take over from it.
+        val headingTitles = remember { listOf("Group Blocking") + BlockerSectionTitles }
+        val headingCenters = remember {
+            List(headingTitles.size) { mutableStateOf(Float.POSITIVE_INFINITY) }
+        }
         val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
         val headingStart = uiW * 0.065f
         val headingSize = uiW * 0.055f
+        val topBandPx = with(density) { topBand.toPx() }
         DisposableEffect(density, uiW, topBand) {
             val startPx = with(density) { headingStart.toPx() }
             val bandPx = with(density) { topBand.toPx() }
             val sizePx = with(density) { headingSize.toPx() }
-            DetoxHeader.heading = HeadingTrack(
-                left = { rootOrigin.x + startPx },
-                centerY = { groupCenter },
-                takeoverY = { rootOrigin.y + bandPx },
-                textSizePx = sizePx,
-            )
+            DetoxHeader.headings = headingTitles.mapIndexed { i, title ->
+                HeadingTrack(
+                    title = title,
+                    left = { rootOrigin.x + startPx },
+                    centerY = { headingCenters[i].value },
+                    takeoverY = { rootOrigin.y + bandPx },
+                    textSizePx = sizePx,
+                )
+            }
             onDispose {
-                DetoxHeader.heading = null
+                DetoxHeader.headings = emptyList()
             }
         }
         val pageLayer = rememberGraphicsLayer()
@@ -545,11 +564,16 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onGloballyPositioned {
-                                        groupCenter = it.positionInRoot().y + it.size.height / 2f
+                                        headingCenters[0].value =
+                                            it.positionInRoot().y + it.size.height / 2f
                                     }
                                     // Hidden while the header copy is carrying it.
                                     .graphicsLayer {
-                                        alpha = if (DetoxHeader.morph() > 0f) 0f else 1f
+                                        alpha = if (headingCenters[0].value < topBandPx) {
+                                            0f
+                                        } else {
+                                            1f
+                                        }
                                     }
                                     .padding(start = headingStart),
                                 color = KomaColors.Cream,
@@ -563,7 +587,15 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             Spacer(Modifier.height(uiW * 0.035f))
                             DetoxGroupsSection(width = uiW)
                             Spacer(Modifier.height(uiW * 0.04f))
-                            BlockerCard(width = uiW)
+                            BlockerCard(
+                                width = uiW,
+                                onHeadingPositioned = { index, centerY ->
+                                    headingCenters[index].value = centerY
+                                },
+                                headingHidden = { index ->
+                                    headingCenters[index].value < topBandPx
+                                },
+                            )
                             }
                         }
                     }
