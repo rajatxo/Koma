@@ -91,7 +91,7 @@ fun BlockerCard(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
-            Spacer(Modifier.height(u * 10))
+            Spacer(Modifier.height(u * 18))
             Column(
                 Modifier
                     .fillMaxWidth()
