@@ -1,13 +1,11 @@
 package com.rajatxo.koma.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -46,37 +44,17 @@ fun detoxCardShape(cornerRadiusPx: Float? = null): Shape = GenericShape { size, 
     squircle(size, cornerRadiusPx)
 }
 
-/** Glossy glass rim matching the bottom nav capsule: lit top/bottom edge plus a top specular. */
-fun Modifier.glossyRim(shape: Shape, strength: Float = 1f): Modifier = drawWithContent {
-    drawContent()
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val stroke = 0.85.dp.toPx()
-    drawOutline(
-        outline = outline,
-        brush = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.16f * strength),
-            0.45f to Color.White.copy(alpha = 0.04f * strength),
-            0.78f to Color.White.copy(alpha = 0.04f * strength),
-            1f to Color.White.copy(alpha = 0.20f * strength),
-            startY = 0f,
-            endY = size.height,
-        ),
-        style = Stroke(width = stroke),
-    )
-    clipRect(bottom = size.height * 0.34f) {
-        drawOutline(
-            outline = outline,
-            brush = Brush.horizontalGradient(
-                0f to Color.Transparent,
-                0.5f to Color.White.copy(alpha = 0.24f * strength),
-                1f to Color.Transparent,
-                startX = 0f,
-                endX = size.width,
-            ),
-            style = Stroke(width = stroke),
-        )
-    }
-}
+/** Glossy glass rim matching the bottom nav capsule's lit edges. */
+fun Modifier.glossyRim(shape: Shape, strength: Float = 1f): Modifier = border(
+    width = 0.85.dp,
+    brush = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.22f * strength),
+        0.45f to Color.White.copy(alpha = 0.05f * strength),
+        0.78f to Color.White.copy(alpha = 0.05f * strength),
+        1f to Color.White.copy(alpha = 0.24f * strength),
+    ),
+    shape = shape,
+)
 
 /** Dark card lit by the soft white light mask, tinted with one fixed grey. */
 fun Modifier.detoxCard(cornerRadiusPx: Float? = null): Modifier = drawWithCache {
