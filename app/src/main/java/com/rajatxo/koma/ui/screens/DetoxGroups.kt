@@ -281,6 +281,7 @@ private fun DetoxGroupCard(
                 .fillMaxWidth(cardScale)
                 .aspectRatio(1.02f)
                 .detoxCard()
+                .glossyRim(DetoxCardShape)
                 .padding(cardWidth * 0.10f * cardScale),
         ) {
             Column(
@@ -391,7 +392,8 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
             modifier = Modifier
                 .fillMaxWidth(0.93f)
                 .aspectRatio(1.02f)
-                .detoxCard(),
+                .detoxCard()
+                .glossyRim(DetoxCardShape),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
