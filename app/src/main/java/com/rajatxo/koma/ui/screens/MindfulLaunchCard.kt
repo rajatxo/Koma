@@ -43,6 +43,8 @@ import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private val SectionCardColor = Color(0xFF181818)
+
 internal val BlockerSectionTitles = listOf(
     "Mindful Launch",
     "Porn Blocker",
@@ -93,7 +95,9 @@ fun BlockerCard(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = edge),
+                    .padding(horizontal = width * 0.04f)
+                    .background(SectionCardColor, RoundedCornerShape(u * 24))
+                    .padding(horizontal = u * 22, vertical = u * 4),
             ) {
                 when (i) {
                     0 -> MindfulOptions(u)
@@ -119,7 +123,6 @@ private fun MindfulOptions(u: Dp) {
     var wait by rememberSaveable { mutableStateOf("10s") }
     var allowance by rememberSaveable { mutableStateOf("5") }
     var selectedApps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    Divider(u)
     AppPickerRow(u, Icons.Outlined.List, selectedApps) { selectedApps = it }
     ToggleRow(u, Icons.Filled.FavoriteBorder, "Breathing pause", "A short breath before the app opens", breathe) { breathe = it }
     ToggleRow(u, Icons.Filled.Info, "Ask why", "Pick a reason before continuing", askWhy) { askWhy = it }
@@ -142,9 +145,14 @@ private fun ToggleListOptions(u: Dp, options: List<ToggleSpec>) {
     var mask by rememberSaveable { mutableStateOf(0) }
     options.forEachIndexed { i, spec ->
         val bit = 1 shl i
-        ToggleRow(u, spec.icon, spec.title, spec.sub, mask and bit != 0) {
-            mask = mask xor bit
-        }
+        ToggleRow(
+            u = u,
+            icon = spec.icon,
+            title = spec.title,
+            sub = spec.sub,
+            checked = mask and bit != 0,
+            dividerAbove = i > 0,
+        ) { mask = mask xor bit }
     }
 }
 
@@ -237,7 +245,7 @@ private fun AppPickerRow(
                         else -> "${selected.size} apps selected"
                     },
                     u * 12,
-                    color = Color(0xFFB4B2AB),
+                    color = Color(0xFF9C9C9C),
                     fontFamily = PoppinsFamily,
                 )
             }
@@ -267,7 +275,7 @@ private fun AppPickerRow(
                     "Loading apps…",
                     u * 12,
                     modifier = Modifier.padding(top = u * 10, start = u * 50),
-                    color = Color(0xFFB4B2AB),
+                    color = Color(0xFF9C9C9C),
                     fontFamily = PoppinsFamily,
                 )
             } else {
@@ -369,7 +377,7 @@ private fun RowIcon(u: Dp, icon: ImageVector) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.92f),
+            tint = Color(0xFFC7C7C7),
             modifier = Modifier.size(u * 20),
         )
     }
@@ -387,33 +395,34 @@ private fun OptionRow(
 ) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = u * 12),
-        horizontalArrangement = Arrangement.spacedBy(u * 6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIcon(u, icon)
-        Spacer(Modifier.width(u * 6))
+        Spacer(Modifier.width(u * 12))
         Label(title, u * 14, Modifier.weight(1f))
-        options.forEach { option ->
-            val on = option == selected
-            Box(
-                Modifier
-                    .height(u * 34)
-                    .widthIn(min = u * 38)
-                    .clip(RoundedCornerShape(u * 14))
-                    .background(
-                        if (on) Color.White
-                        else Color.White.copy(alpha = 0.12f),
+        Row(horizontalArrangement = Arrangement.spacedBy(u * 6)) {
+            options.forEach { option ->
+                val on = option == selected
+                Box(
+                    Modifier
+                        .height(u * 34)
+                        .widthIn(min = u * 38)
+                        .clip(RoundedCornerShape(u * 14))
+                        .background(
+                            if (on) Color.White
+                            else Color.White.copy(alpha = 0.12f),
+                        )
+                        .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
+                        .padding(horizontal = u * 8),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Label(
+                        option,
+                        u * 12,
+                        color = if (on) Color.Black else Color.White,
+                        fontFamily = PoppinsFamily,
                     )
-                    .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
-                    .padding(horizontal = u * 8),
-                contentAlignment = Alignment.Center,
-            ) {
-                Label(
-                    option,
-                    u * 12,
-                    color = if (on) Color.Black else Color.White,
-                    fontFamily = PoppinsFamily,
-                )
+                }
             }
         }
     }
@@ -421,7 +430,13 @@ private fun OptionRow(
 
 @Composable
 private fun Divider(u: Dp) {
-    Box(Modifier.fillMaxWidth().height(u).background(Color.White.copy(alpha = 0.14f)))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = u * 36)
+            .height(u)
+            .background(Color.White.copy(alpha = 0.10f)),
+    )
 }
 
 @Composable
@@ -431,10 +446,11 @@ private fun ToggleRow(
     title: String,
     sub: String = "",
     checked: Boolean,
+    dividerAbove: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     val thumb by animateDpAsState(if (checked) u * 23 else u * 3, label = "thumb")
-    Divider(u)
+    if (dividerAbove) Divider(u)
     Row(
         Modifier
             .fillMaxWidth()
@@ -447,7 +463,7 @@ private fun ToggleRow(
         Column(Modifier.weight(1f)) {
             Label(title, u * 14)
             if (sub.isNotEmpty()) {
-                Label(sub, u * 11, color = Color(0xFFB4B2AB), fontFamily = PoppinsFamily)
+                Label(sub, u * 11, color = Color(0xFF9C9C9C), fontFamily = PoppinsFamily)
             }
         }
         Spacer(Modifier.width(u * 10))
