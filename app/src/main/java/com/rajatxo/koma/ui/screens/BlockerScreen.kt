@@ -7,7 +7,6 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.DecayAnimationSpec
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.exponentialDecay
@@ -15,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -97,7 +94,6 @@ import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -191,20 +187,11 @@ private object DetoxHeader {
     /** Left edge and vertical centre of HomeScreen's title. */
     var title by mutableStateOf(Offset.Unspecified)
     var heading by mutableStateOf<HeadingTrack?>(null)
-    var blocker by mutableStateOf<HeadingTrack?>(null)
 
     /** 0 = "Detox", 1 = "Group Blocking" has fully taken its place. */
     fun morph(): Float {
         val anchor = title
         val track = heading
-        if (anchor == Offset.Unspecified || track == null) return 0f
-        return smoothstep(track.takeoverY(), anchor.y, track.centerY())
-    }
-
-    /** 0 = "Group Blocking", 1 = "Blocker" has fully taken its place. */
-    fun morphBlocker(): Float {
-        val anchor = title
-        val track = blocker
         if (anchor == Offset.Unspecified || track == null) return 0f
         return smoothstep(track.takeoverY(), anchor.y, track.centerY())
     }
@@ -257,38 +244,7 @@ fun DetoxMorphTitle(
             text = "Group Blocking",
             modifier = Modifier.graphicsLayer {
                 val t = DetoxHeader.morph()
-                val out = DetoxHeader.morphBlocker()
                 val track = DetoxHeader.heading
-                alpha = (if (t > 0f) 1f else 0f) * (1f - smoothstep(0f, 0.6f, out))
-                if (t > 0f && track != null) {
-                    // Starts exactly over the in-list heading, ends as the title.
-                    val from = track.textSizePx / titlePx
-                    scaleX = from * (1f + 0.2f * t)
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    translationX = (track.left() - DetoxHeader.title.x) * (1f - t)
-                    translationY = (track.centerY() - DetoxHeader.title.y).coerceAtLeast(0f) -
-                        out * size.height * 0.6f
-                }
-                renderEffect = if (canBlur && out > 0f && out < 1f) {
-                    RenderEffect.createBlurEffect(
-                        out * exitBlurPx, out * exitBlurPx, Shader.TileMode.DECAL,
-                    ).asComposeRenderEffect()
-                } else {
-                    null
-                }
-            },
-            color = color,
-            fontFamily = CalSansFamily,
-            fontSize = fontSize,
-            fontWeight = fontWeight,
-            maxLines = 1,
-        )
-        Text(
-            text = "Blocker",
-            modifier = Modifier.graphicsLayer {
-                val t = DetoxHeader.morphBlocker()
-                val track = DetoxHeader.blocker
                 alpha = if (t > 0f) 1f else 0f
                 if (t > 0f && track != null) {
                     // Starts exactly over the in-list heading, ends as the title.
@@ -424,8 +380,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
         val context = LocalContext.current
         val screenH = maxHeight
         val density = LocalDensity.current
-        val screenPx = with(density) { screenH.toPx() }
-        val coroutineScope = rememberCoroutineScope()
         val uiW = komaDesignWidth(maxWidth, maxHeight)
         // Mochy hero placement: full width from the very top (behind the status
         // bar), 60% of the screen height tall rather than a square.
@@ -496,7 +450,6 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
 
         // Follow the in-list headings so the header title can take over from them.
         var groupCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
-        var blockerCenter by remember { mutableStateOf(Float.POSITIVE_INFINITY) }
         val contentLift = coverH * 0.165f
         val dotsRowHeight = coverH * 0.018f
         val headingGap = coverH * 0.072f
@@ -512,15 +465,8 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                 takeoverY = { rootOrigin.y + bandPx },
                 textSizePx = sizePx,
             )
-            DetoxHeader.blocker = HeadingTrack(
-                left = { rootOrigin.x + startPx },
-                centerY = { blockerCenter },
-                takeoverY = { rootOrigin.y + bandPx },
-                textSizePx = sizePx,
-            )
             onDispose {
                 DetoxHeader.heading = null
-                DetoxHeader.blocker = null
             }
         }
         val pageLayer = rememberGraphicsLayer()
@@ -617,46 +563,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                             Spacer(Modifier.height(uiW * 0.035f))
                             DetoxGroupsSection(width = uiW)
                             Spacer(Modifier.height(uiW * 0.04f))
-                            Text(
-                                text = "Blocker",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onGloballyPositioned {
-                                        blockerCenter = it.positionInRoot().y + it.size.height / 2f
-                                    }
-                                    // Hidden while the header copy is carrying it.
-                                    .graphicsLayer {
-                                        alpha = if (DetoxHeader.morphBlocker() > 0f) 0f else 1f
-                                    }
-                                    .padding(start = headingStart),
-                                color = KomaColors.Cream,
-                                fontFamily = CalSansFamily,
-                                fontSize = with(LocalDensity.current) {
-                                    headingSize.toSp()
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                            Spacer(Modifier.height(uiW * 0.035f))
-                            BlockerCard(
-                                width = uiW,
-                                onCenter = { top, height ->
-                                    coroutineScope.launch {
-                                        val targetCenter = if (height <= screenPx * 0.68f) {
-                                            screenPx * 0.5f
-                                        } else {
-                                            screenPx * 0.18f + height * 0.5f
-                                        }
-                                        listState.animateScrollBy(
-                                            value = top + height * 0.5f - targetCenter,
-                                            animationSpec = tween(
-                                                durationMillis = 520,
-                                                easing = FastOutSlowInEasing,
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
+                            BlockerCard(width = uiW)
                             }
                         }
                     }
