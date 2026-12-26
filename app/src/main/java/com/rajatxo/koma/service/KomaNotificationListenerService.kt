@@ -3,7 +3,6 @@ package com.rajatxo.koma.service
 import android.content.ComponentName
 import android.media.MediaMetadata
 import android.media.session.MediaController
-import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +16,7 @@ import android.service.notification.NotificationListenerService
 class KomaNotificationListenerService : NotificationListenerService() {
     private var manager: MediaSessionManager? = null
     private val component by lazy { ComponentName(this, KomaNotificationListenerService::class.java) }
-    private val callbacks = HashMap<MediaSession.Token, Pair<MediaController, MediaSession.Callback>>()
+    private val callbacks = HashMap<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
     private val sessionsChanged =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers -> updateSessions(controllers) }
 
@@ -48,7 +47,7 @@ class KomaNotificationListenerService : NotificationListenerService() {
             if (controller.packageName != YouTubePackage) continue
             keep.add(controller.sessionToken)
             if (controller.sessionToken !in callbacks) {
-                val cb = object : MediaSession.Callback() {
+                val cb = object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
                         if (controller.packageName == YouTubePackage) publish(metadata)
                     }
