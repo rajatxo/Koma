@@ -130,7 +130,7 @@ private fun MindfulOptions(u: Dp) {
     var wait by rememberSaveable { mutableStateOf("10s") }
     var allowance by rememberSaveable { mutableStateOf("5") }
     var selectedApps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    AppPickerRow(u, Icons.Outlined.List, selectedApps) { selectedApps = it }
+    AppPickerRow(u, Icons.Outlined.List, selectedApps, onChange = { selectedApps = it })
     ToggleRow(u, Icons.Filled.FavoriteBorder, "Breathing pause", "A short breath before the app opens", breathe) { breathe = it }
     ToggleRow(u, Icons.Filled.Info, "Ask why", "Pick a reason before continuing", askWhy) { askWhy = it }
     ToggleRow(u, Icons.Filled.Done, "Hold to open", "Press and hold instead of a tap", holdToOpen) { holdToOpen = it }
