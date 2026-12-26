@@ -1,5 +1,8 @@
 package com.rajatxo.koma.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,6 +40,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
@@ -101,7 +108,7 @@ fun BlockerCard(
             ) {
                 when (i) {
                     0 -> MindfulOptions(u)
-                    1 -> ToggleListOptions(u, PornBlockOptions)
+                    1 -> PornBlockerOptions(u)
                     2 -> ToggleListOptions(u, SocialBlockOptions)
                     3 -> ToggleListOptions(u, NotificationBlockOptions)
                     4 -> ToggleListOptions(u, GeneralBlockOptions)
@@ -140,6 +147,133 @@ private data class ToggleSpec(
     val icon: ImageVector,
 )
 
+private data class DnsPreset(val id: String, val label: String, val host: String)
+
+private val DnsPresets = listOf(
+    DnsPreset("cloudflare", "Cloudflare", "family.cloudflare-dns.com"),
+    DnsPreset("adguard", "AdGuard", "family.adguard-dns.com"),
+)
+
+@Composable
+private fun PornBlockerOptions(u: Dp) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var dnsHost by remember { mutableStateOf(BlockerPrefs.privateDnsHost(context)) }
+    var providerId by remember {
+        mutableStateOf(BlockerPrefs.dnsProvider(context) ?: DnsPresets.first().id)
+    }
+    var blockedApps by remember {
+        val initial = BlockerPrefs.blockedApps(context)
+        mutableStateOf(ArrayList(initial))
+    }
+
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                dnsHost = BlockerPrefs.privateDnsHost(context)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
+    val provider = DnsPresets.firstOrNull { it.id == providerId } ?: DnsPresets.first()
+    val filterOn = !dnsHost.isNullOrBlank()
+
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = u * 12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(u, Icons.Filled.Lock)
+        Spacer(Modifier.width(u * 12))
+        Column(Modifier.weight(1f)) {
+            Label("Adult content filter", u * 14)
+            Label(
+                if (filterOn) "On · $dnsHost" else "Blocks adult sites using Android Private DNS",
+                u * 11,
+                color = Color(0xFF9C9C9C),
+                fontFamily = PoppinsFamily,
+            )
+        }
+        Spacer(Modifier.width(u * 10))
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(u * 10))
+                .background(
+                    if (filterOn) Color.White else Color.White.copy(alpha = 0.12f),
+                )
+                .padding(horizontal = u * 8, vertical = u * 4),
+        ) {
+            Label(
+                if (filterOn) "On" else "Off",
+                u * 11,
+                color = if (filterOn) Color.Black else Color.White,
+                fontFamily = PoppinsFamily,
+            )
+        }
+    }
+    Divider(u)
+    OptionRow(
+        u,
+        Icons.Filled.Settings,
+        "Provider",
+        DnsPresets.map { it.label },
+        provider.label,
+    ) { label ->
+        val picked = DnsPresets.first { it.label == label }
+        providerId = picked.id
+        BlockerPrefs.saveDnsProvider(context, picked.id)
+    }
+    Divider(u)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = u * 12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(u, Icons.Filled.Info)
+        Spacer(Modifier.width(u * 12))
+        Column(Modifier.weight(1f)) {
+            Label(provider.host, u * 13)
+            Label(
+                "Copies the hostname and opens Private DNS",
+                u * 11,
+                color = Color(0xFF9C9C9C),
+                fontFamily = PoppinsFamily,
+            )
+        }
+        Spacer(Modifier.width(u * 10))
+        Box(
+            Modifier
+                .height(u * 36)
+                .clip(RoundedCornerShape(u * 12))
+                .background(Color.White)
+                .clickable(role = Role.Button) {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText("Private DNS hostname", provider.host),
+                    )
+                    Toast.makeText(context, "Hostname copied", Toast.LENGTH_SHORT).show()
+                    BlockerPrefs.openPrivateDnsSettings(context)
+                }
+                .padding(horizontal = u * 12),
+            contentAlignment = Alignment.Center,
+        ) {
+            Label("Set up", u * 13, color = Color.Black, fontFamily = PoppinsFamily)
+        }
+    }
+    Divider(u)
+    AppPickerRow(
+        u = u,
+        icon = Icons.Filled.List,
+        selected = blockedApps,
+        onChange = {
+            blockedApps = it
+            BlockerPrefs.saveBlockedApps(context, it.toSet())
+        },
+        title = "Block apps",
+        hint = "Closes selected apps when opened (needs Accessibility).",
+    )
+}
+
 @Composable
 private fun ToggleListOptions(u: Dp, options: List<ToggleSpec>) {
     var mask by rememberSaveable { mutableStateOf(0) }
@@ -168,20 +302,6 @@ private val SocialBlockOptions = listOf(
     ToggleSpec("Block Youtube Search", icon = Icons.Filled.Search),
     ToggleSpec("Block Youtube Shorts", icon = Icons.Filled.KeyboardArrowUp),
     ToggleSpec("Block Youtube Incognito", icon = Icons.Filled.Menu),
-)
-
-private val PornBlockOptions = listOf(
-    ToggleSpec("Standard Porn Blocker", "Blocks adult content using a system service", Icons.Filled.Warning),
-    ToggleSpec("AI Powered Blocking", "Blocks all adult content on your phone", Icons.Filled.Star),
-    ToggleSpec("Block Semi-Nude Content", "AI blocking for semi-nude content", Icons.Filled.Favorite),
-    ToggleSpec("Block VPN", "Blocks adult content across the internet", Icons.Filled.LocationOn),
-    ToggleSpec("Block adult websites", icon = Icons.Filled.Home),
-    ToggleSpec("Block adult apps", icon = Icons.Filled.List),
-    ToggleSpec("Block adult search results", icon = Icons.Filled.Clear),
-    ToggleSpec("Block explicit images", icon = Icons.Filled.Face),
-    ToggleSpec("Block private browsing", icon = Icons.Filled.ExitToApp),
-    ToggleSpec("Block Reddit", icon = Icons.Filled.Email),
-    ToggleSpec("Block Reddit NSFW", icon = Icons.Filled.MoreVert),
 )
 
 private val NotificationBlockOptions = listOf(
@@ -223,6 +343,8 @@ private fun AppPickerRow(
     icon: ImageVector,
     selected: ArrayList<String>,
     onChange: (ArrayList<String>) -> Unit,
+    title: String = "Apps",
+    hint: String = "",
 ) {
     val context = LocalContext.current
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -237,7 +359,7 @@ private fun AppPickerRow(
             RowIcon(u, icon)
             Spacer(Modifier.width(u * 12))
             Column(Modifier.weight(1f)) {
-                Label("Apps", u * 14)
+                Label(title, u * 14)
                 Label(
                     when (selected.size) {
                         0 -> "No apps selected"
@@ -248,6 +370,9 @@ private fun AppPickerRow(
                     color = Color(0xFF9C9C9C),
                     fontFamily = PoppinsFamily,
                 )
+                if (hint.isNotEmpty()) {
+                    Label(hint, u * 10, color = Color(0xFF9C9C9C), fontFamily = PoppinsFamily)
+                }
             }
             Box(
                 Modifier

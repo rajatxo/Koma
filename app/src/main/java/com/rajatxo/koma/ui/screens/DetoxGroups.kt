@@ -3,6 +3,7 @@ package com.rajatxo.koma.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -172,11 +173,15 @@ private val DetoxIconCache = java.util.concurrent.ConcurrentHashMap<String, Imag
 /** Every launchable app on the phone, sorted by label, for feature app pickers. */
 internal fun loadInstalledApps(context: Context): List<Pair<String, String>> = runCatching {
     val pm = context.packageManager
+    val homePackage = pm.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+        PackageManager.MATCH_DEFAULT_ONLY,
+    )?.activityInfo?.packageName
     val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
     pm.queryIntentActivities(launcherIntent, 0)
         .asSequence()
         .mapNotNull { it.activityInfo?.applicationInfo }
-        .filter { it.packageName != context.packageName }
+        .filter { it.packageName != context.packageName && it.packageName != homePackage }
         .distinctBy { it.packageName }
         .map { info ->
             val label = runCatching { pm.getApplicationLabel(info).toString() }

@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rajatxo.koma.R
+import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.service.KomaAccessibilityService
 import com.rajatxo.koma.service.KomaNotificationListenerService
 import com.rajatxo.koma.ui.komaDesignWidth
@@ -87,7 +88,7 @@ fun SettingsScreen(onClose: () -> Unit) {
     var notifications by remember { mutableStateOf(notificationsAllowed(context)) }
     var notificationAccess by remember { mutableStateOf(notificationAccessAllowed(context)) }
     var battery by remember { mutableStateOf(batteryUnrestricted(context)) }
-    var privateDns by remember { mutableStateOf(privateDnsHost(context)) }
+    var privateDns by remember { mutableStateOf(BlockerPrefs.privateDnsHost(context)) }
 
     val askNotifications = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -103,7 +104,7 @@ fun SettingsScreen(onClose: () -> Unit) {
         notifications = notificationsAllowed(context)
         notificationAccess = notificationAccessAllowed(context)
         battery = batteryUnrestricted(context)
-        privateDns = privateDnsHost(context)
+        privateDns = BlockerPrefs.privateDnsHost(context)
     }
 
     DisposableEffect(owner) {
@@ -204,7 +205,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                     w, R.drawable.ic_blocker, "Private DNS",
                     if (dnsHost != null) "On · $dnsHost" else "Open system settings to turn on",
                     dnsHost != null, offLabel = "Open",
-                ) { openPrivateDnsSettings(context) }
+                ) { BlockerPrefs.openPrivateDnsSettings(context) }
             }
 
             Spacer(Modifier.height(h * 0.035f))
@@ -389,16 +390,6 @@ private fun usageAllowed(context: Context): Boolean = runCatching {
         )
 }.getOrDefault(false)
 
-private fun privateDnsHost(context: Context): String? = runCatching {
-    val resolver = context.contentResolver
-    val mode = Settings.Global.getString(resolver, "private_dns_mode")
-    if (mode == "hostname") {
-        Settings.Global.getString(resolver, "private_dns_specifier")?.takeIf { it.isNotBlank() }
-    } else {
-        null
-    }
-}.getOrNull()
-
 private fun openOverlaySettings(context: Context) {
     val intent = Intent(
         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -445,14 +436,5 @@ private fun openNotificationSettings(context: Context) {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         )
-    }
-}
-
-private fun openPrivateDnsSettings(context: Context) {
-    // Hidden Settings action; some ROMs have no direct screen, so fall back to wireless settings.
-    runCatching {
-        context.startActivity(Intent("android.settings.PRIVATE_DNS_SETTINGS"))
-    }.onFailure {
-        runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
     }
 }

@@ -4,18 +4,23 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
 import com.rajatxo.koma.MainActivity
+import com.rajatxo.koma.data.BlockerPrefs
 
 /**
- * Watches for the one screen that can end a session from the outside: an app's info page,
- * the one with "Force stop" on it. Nothing else is touched, so the phone stays usable during
- * a run — home, recents and other apps all work. Only that page pulls Koma back.
+ * Sends blocked apps back Home when they open, and watches for the one screen that can end
+ * a focus run from the outside: an app's info page with "Force stop" on it. Nothing else is
+ * touched, so the phone stays usable while a run is active.
  */
 class KomaAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastPull = 0L
+    private var lastBlockedPackage: String? = null
+    private var lastBlockedAt = 0L
     private val check = Runnable {
         if (looksLikeForceStop()) pullBack()
     }
@@ -26,15 +31,30 @@ class KomaAccessibilityService : AccessibilityService() {
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
-        // shortcut: force stop lives in Settings on every ROM seen so far, so other apps are
-        // not walked at all; widen if an OEM hides that button somewhere else
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            BlockerPrefs.blockedApps(this).contains(pkg)
+        ) {
+            blockApp(pkg)
+            return
+        }
+        // shortcut: force stop lives in Settings on every ROM seen so far, so other apps are
+        // not walked at all; widen if an OEM hides that button somewhere else
         if (!pkg.contains("settings", ignoreCase = true)) return
         if (!FocusService.running(this)) return
         // the window's text lands a frame or two after the state change: check once it settles
         handler.removeCallbacks(check)
         handler.postDelayed(check, CheckDelayMillis)
+    }
+
+    private fun blockApp(pkg: String) {
+        val now = SystemClock.uptimeMillis()
+        if (pkg == lastBlockedPackage && now - lastBlockedAt < BlockDebounceMillis) return
+        lastBlockedPackage = pkg
+        lastBlockedAt = now
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        Toast.makeText(this, "Blocked by Koma", Toast.LENGTH_SHORT).show()
     }
 
     override fun onInterrupt() = Unit
@@ -73,6 +93,7 @@ class KomaAccessibilityService : AccessibilityService() {
         const val ForceStop = "Force stop"
         const val CheckDelayMillis = 120L
         const val PullDebounceMillis = 700L
+        const val BlockDebounceMillis = 700L
         const val MaxDepth = 24
     }
 }
