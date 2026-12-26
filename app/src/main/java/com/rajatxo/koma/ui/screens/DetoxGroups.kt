@@ -2,13 +2,12 @@ package com.rajatxo.koma.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,136 +40,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
-
-private enum class DetoxGroupKind(val title: String) {
-    Distracting("Distracting"),
-    AlwaysAllowed("Always allowed"),
-    NeverAllowed("Never allowed"),
-}
-
-private data class DetoxApp(
-    val packageName: String,
-    val label: String,
-)
-
-private data class DetoxAppGroup(
-    val kind: DetoxGroupKind,
-    val count: Int = 0,
-    val previews: List<DetoxApp> = emptyList(),
-)
-
-private data class DetoxGroupsState(
-    val loaded: Boolean = false,
-    val groups: List<DetoxAppGroup> = DetoxGroupKind.entries.map { DetoxAppGroup(it) },
-)
-
-private data class AppCandidate(
-    val info: ApplicationInfo,
-    val packageName: String,
-    val label: String,
-    val kind: DetoxGroupKind,
-)
-
-// Core phone tools stay reachable; everything else is sorted by what it is for.
-private val AlwaysAllowedHints = listOf(
-    "dialer", "phone", "telecom", "messaging", "messages", "mms", "sms", "contacts",
-    "settings", "deskclock", "clock", "alarm", "camera", "calendar", "calculator",
-    "maps", "navigation", "documentsui", "filemanager", "files", "keyboard",
-    "inputmethod", "emergency", "launcher", "systemui", "permissioncontroller",
-    "packageinstaller",
-)
-private val AlwaysAllowedLabels = setOf(
-    "phone", "messages", "contacts", "settings", "camera", "clock", "calendar",
-    "calculator", "maps", "files", "keyboard", "emergency",
-)
-
-// Games are treated as never allowed during focus.
-private val NeverAllowedHints = listOf(
-    "com.supercell", "com.mojang", "com.roblox", "com.epicgames", "com.riotgames",
-    "com.ea.", "com.gameloft", "com.king.", "com.zynga", "com.tencent", "com.mihoyo",
-    "com.pubg", "com.dts.freefire", "com.miniclip", "com.garena", "com.netmarble",
-    "com.nexon", "com.bandainamco", "com.sega", "com.ubisoft", "com.activision",
-    "com.bethsoft", "com.rockstargames", "com.warnerbros", "com.playrix", "com.outfit7",
-    "com.rovio", "com.innersloth",
-)
-
-// Social, media, shopping and browser apps are the usual distractions.
-private val DistractingHints = listOf(
-    "instagram", "facebook", "threads", "tiktok", "musical", "youtube", "snapchat",
-    "twitter", "reddit", "discord", "netflix", "twitch", "pinterest", "linkedin",
-    "tumblr", "whatsapp", "telegram", "messenger", "wechat", "viber", "signal",
-    "spotify", "soundcloud", "deezer", "audible", "podcast", "pandora",
-    "chrome", "firefox", "brave", "opera", "browser", "sbrowser", "edge", "duckduckgo",
-    "amazon", "flipkart", "ebay", "etsy", "aliexpress", "myntra", "ajio", "meesho",
-    "shopping", "shop", "news", "bbc", "cnn", "flipboard", "feedly", "prime video",
-    "hotstar", "disney", "hulu", "plex", "9gag", "imgur", "quora", "tinder", "bumble",
-    "hinge", "dating", "gallery", "photos",
-)
-
-private fun classifyApp(packageName: String, label: String, category: Int): DetoxGroupKind {
-    val pkg = packageName.lowercase()
-    val name = label.lowercase()
-    if (AlwaysAllowedHints.any { pkg.contains(it) } || name in AlwaysAllowedLabels) {
-        return DetoxGroupKind.AlwaysAllowed
-    }
-    if (category == ApplicationInfo.CATEGORY_GAME || NeverAllowedHints.any { pkg.contains(it) }) {
-        return DetoxGroupKind.NeverAllowed
-    }
-    val distractingCategory = category == ApplicationInfo.CATEGORY_SOCIAL ||
-        category == ApplicationInfo.CATEGORY_VIDEO ||
-        category == ApplicationInfo.CATEGORY_AUDIO ||
-        category == ApplicationInfo.CATEGORY_NEWS ||
-        category == ApplicationInfo.CATEGORY_IMAGE
-    if (distractingCategory || DistractingHints.any { pkg.contains(it) || name.contains(it) }) {
-        return DetoxGroupKind.Distracting
-    }
-    return DetoxGroupKind.AlwaysAllowed
-}
-
-private const val DetoxGroupLimit = 10
-
-private fun loadGroups(context: Context): List<DetoxAppGroup> = runCatching {
-    val pm = context.packageManager
-    val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val candidates = pm.queryIntentActivities(launcherIntent, 0)
-        .asSequence()
-        .mapNotNull { it.activityInfo?.applicationInfo }
-        .filter { it.packageName != context.packageName }
-        .distinctBy { it.packageName }
-        .map { info ->
-            val label = runCatching { pm.getApplicationLabel(info).toString() }
-                .getOrDefault(info.packageName)
-                .ifBlank { info.packageName }
-            AppCandidate(info, info.packageName, label, classifyApp(info.packageName, label, info.category))
-        }
-        .toList()
-
-    DetoxGroupKind.entries.map { kind ->
-        val apps = candidates.filter { it.kind == kind }
-            .sortedBy { it.label.lowercase() }
-            .take(DetoxGroupLimit)
-        DetoxAppGroup(
-            kind = kind,
-            count = apps.size,
-            previews = apps.take(3).map { DetoxApp(it.packageName, it.label) },
-        )
-    }
-}.getOrDefault(DetoxGroupKind.entries.map { DetoxAppGroup(it) })
-
-private val DetoxIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
 /** Every launchable app on the phone, sorted by label, for feature app pickers. */
 internal fun loadInstalledApps(context: Context): List<Pair<String, String>> = runCatching {
@@ -193,7 +73,9 @@ internal fun loadInstalledApps(context: Context): List<Pair<String, String>> = r
         .toList()
 }.getOrDefault(emptyList())
 
-internal fun loadIcon(pm: android.content.pm.PackageManager, packageName: String): ImageBitmap? {
+private val DetoxIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+internal fun loadIcon(pm: PackageManager, packageName: String): ImageBitmap? {
     DetoxIconCache[packageName]?.let { return it }
     return runCatching {
         val info = pm.getApplicationInfo(packageName, 0)
@@ -205,46 +87,13 @@ internal fun loadIcon(pm: android.content.pm.PackageManager, packageName: String
     }.getOrNull()
 }
 
-private val DetoxGroupsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-private val DetoxGroupsLock = Any()
-private var DetoxGroupsJob: Deferred<List<DetoxAppGroup>>? = null
-
-@Volatile
-private var DetoxGroupsCache: List<DetoxAppGroup>? = null
-
-private fun groupsJob(context: Context): Deferred<List<DetoxAppGroup>> =
-    synchronized(DetoxGroupsLock) {
-        DetoxGroupsJob ?: DetoxGroupsScope.async {
-            val app = context.applicationContext
-            val groups = loadGroups(app)
-            DetoxGroupsCache = groups
-            // Load the visible icons too, so the cards appear complete.
-            val pm = app.packageManager
-            groups.flatMap { it.previews }.forEach { loadIcon(pm, it.packageName) }
-            groups
-        }.also { DetoxGroupsJob = it }
-    }
-
-/** Start the installed-app scan at launch so Detox opens with the groups ready. */
-internal fun warmDetoxGroups(context: Context) {
-    groupsJob(context)
-}
-
 @Composable
 internal fun DetoxGroupsSection(width: Dp) {
     val context = LocalContext.current
-    val cached = DetoxGroupsCache
-    val state by produceState(
-        initialValue = if (cached != null) {
-            DetoxGroupsState(loaded = true, groups = cached)
-        } else {
-            DetoxGroupsState()
-        },
-        key1 = context,
-    ) {
-        if (value.loaded) return@produceState
-        value = DetoxGroupsState(loaded = true, groups = groupsJob(context).await())
-    }
+    var blockedApps by remember { mutableStateOf(BlockerPrefs.blockedApps(context)) }
+    var blockedWebsites by remember { mutableStateOf(BlockerPrefs.blockedWebsites(context)) }
+    var picker by remember { mutableStateOf<BlockPickerMode?>(null) }
+
     val cardWidth = width * 0.41f
     LazyRow(
         modifier = Modifier
@@ -253,32 +102,87 @@ internal fun DetoxGroupsSection(width: Dp) {
         contentPadding = PaddingValues(horizontal = width * 0.065f),
         horizontalArrangement = Arrangement.spacedBy(width * 0.026f),
     ) {
-        state.groups.forEach { group ->
-            item(key = group.kind.name) {
-                DetoxGroupCard(
-                    cardWidth = cardWidth,
-                    group = group,
-                )
-            }
+        item(key = "block_apps") {
+            BlockAppsCard(
+                cardWidth = cardWidth,
+                blockedApps = blockedApps,
+                onClick = { picker = BlockPickerMode.Apps },
+            )
+        }
+        item(key = "block_websites") {
+            BlockWebsiteCard(
+                cardWidth = cardWidth,
+                blockedWebsites = blockedWebsites,
+                onClick = { picker = BlockPickerMode.Websites },
+            )
         }
         item(key = "custom") {
             DetoxCustomGroupCard(cardWidth = cardWidth)
         }
     }
+
+    picker?.let { mode ->
+        BlockPickerDialog(
+            mode = mode,
+            blockedApps = blockedApps,
+            blockedWebsites = blockedWebsites,
+            onAppsChange = {
+                blockedApps = it
+                BlockerPrefs.saveBlockedApps(context, it)
+            },
+            onWebsitesChange = {
+                blockedWebsites = it
+                BlockerPrefs.saveBlockedWebsites(context, it)
+            },
+            onClose = { picker = null },
+        )
+    }
 }
 
 @Composable
-private fun DetoxGroupCard(
+private fun BlockAppsCard(
     cardWidth: Dp,
-    group: DetoxAppGroup,
+    blockedApps: Set<String>,
+    onClick: () -> Unit,
+) {
+    val packages = remember(blockedApps) { blockedApps.sorted() }
+    BlockGroupCard(cardWidth = cardWidth, title = "Block apps", onClick = onClick) {
+        CardPreviewGrid(cardWidth = cardWidth, extra = packages.size - 3) { slot ->
+            AppIconSlot(packages.getOrNull(slot), iconSize(cardWidth))
+        }
+    }
+}
+
+@Composable
+private fun BlockWebsiteCard(
+    cardWidth: Dp,
+    blockedWebsites: Set<String>,
+    onClick: () -> Unit,
+) {
+    val sites = remember(blockedWebsites) { blockedWebsites.sorted() }
+    BlockGroupCard(cardWidth = cardWidth, title = "Block website", onClick = onClick) {
+        CardPreviewGrid(cardWidth = cardWidth, extra = sites.size - 3) { slot ->
+            WebsiteSlot(sites.getOrNull(slot), iconSize(cardWidth))
+        }
+    }
+}
+
+private fun iconSize(cardWidth: Dp): Dp = cardWidth * 0.315f * 0.93f
+
+@Composable
+private fun BlockGroupCard(
+    cardWidth: Dp,
+    title: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val titleSize = with(density) { (cardWidth * 0.092f).toSp() }
     val cardScale = 0.93f
-    val iconSize = cardWidth * 0.315f * cardScale
-    val gap = cardWidth * 0.085f * cardScale
     Column(
-        modifier = Modifier.width(cardWidth),
+        modifier = Modifier
+            .width(cardWidth)
+            .clickable(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -288,35 +192,13 @@ private fun DetoxGroupCard(
                 .detoxCard()
                 .glossyRim(DetoxCardShape)
                 .padding(cardWidth * 0.10f * cardScale),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIconSlot(group.previews.getOrNull(0), iconSize)
-                    AppIconSlot(group.previews.getOrNull(1), iconSize)
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIconSlot(group.previews.getOrNull(2), iconSize)
-                    if (group.count > 3) {
-                        OverflowSlot(group.count - 3, iconSize)
-                    } else {
-                        Spacer(Modifier.size(iconSize))
-                    }
-                }
-            }
+            content()
         }
         Spacer(Modifier.height(cardWidth * 0.085f))
         Text(
-            text = group.kind.title,
+            text = title,
             color = KomaColors.Cream,
             fontFamily = PoppinsFamily,
             fontSize = titleSize,
@@ -327,19 +209,50 @@ private fun DetoxGroupCard(
 }
 
 @Composable
-private fun AppIconSlot(app: DetoxApp?, size: Dp) {
-    if (app == null) {
-        Spacer(Modifier.size(size))
+private fun CardPreviewGrid(
+    cardWidth: Dp,
+    extra: Int,
+    slot: @Composable (Int) -> Unit,
+) {
+    val cardScale = 0.93f
+    val gap = cardWidth * 0.085f * cardScale
+    val size = iconSize(cardWidth)
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            slot(0)
+            slot(1)
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            slot(2)
+            if (extra > 0) OverflowSlot(extra, size) else EmptySlot(size)
+        }
+    }
+}
+
+@Composable
+private fun AppIconSlot(packageName: String?, size: Dp) {
+    if (packageName == null) {
+        EmptySlot(size)
         return
     }
     val context = LocalContext.current
     val icon by produceState(
-        initialValue = DetoxIconCache[app.packageName],
-        key1 = app.packageName,
+        initialValue = DetoxIconCache[packageName],
+        key1 = packageName,
     ) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                loadIcon(context.packageManager, app.packageName)
+                loadIcon(context.packageManager, packageName)
             }
         }
     }
@@ -354,7 +267,7 @@ private fun AppIconSlot(app: DetoxApp?, size: Dp) {
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
-                contentDescription = app.label,
+                contentDescription = packageName,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape),
@@ -362,6 +275,41 @@ private fun AppIconSlot(app: DetoxApp?, size: Dp) {
             )
         }
     }
+}
+
+@Composable
+private fun WebsiteSlot(host: String?, size: Dp) {
+    if (host == null) {
+        EmptySlot(size)
+        return
+    }
+    val fontSize = with(LocalDensity.current) { (size * 0.38f).toSp() }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = host.substringBefore('.').take(1).uppercase(),
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun EmptySlot(size: Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.05f)),
+    )
 }
 
 @Composable

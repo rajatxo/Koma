@@ -1,6 +1,5 @@
 package com.rajatxo.koma.ui.screens
 
-import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -171,10 +170,6 @@ private fun PornBlockerOptions(u: Dp) {
     var providerId by remember {
         mutableStateOf(BlockerPrefs.dnsProvider(context) ?: DnsPresets.first().id)
     }
-    var blockedApps by remember {
-        val initial = BlockerPrefs.blockedApps(context)
-        mutableStateOf(ArrayList(initial))
-    }
     var keywordFilter by remember { mutableStateOf(BlockerPrefs.keywordFilter(context)) }
 
     DisposableEffect(owner) {
@@ -271,23 +266,13 @@ private fun PornBlockerOptions(u: Dp) {
         }
     }
     Divider(u)
-    AppPickerRow(
-        u = u,
-        icon = Icons.Filled.List,
-        selected = blockedApps,
-        onChange = {
-            blockedApps = it
-            BlockerPrefs.saveBlockedApps(context, it.toSet())
-        },
-        title = "Block apps",
-        hint = "Closes selected apps when opened (needs Accessibility).",
-    )
     ToggleRow(
         u = u,
         icon = Icons.Filled.Search,
         title = "Block porn keywords",
         sub = "Clears adult keywords in search and address boxes, not chats. Best effort, on-device.",
         checked = keywordFilter,
+        dividerAbove = false,
     ) {
         keywordFilter = it
         BlockerPrefs.saveKeywordFilter(context, it)
@@ -297,63 +282,16 @@ private fun PornBlockerOptions(u: Dp) {
 @Composable
 private fun SocialBlockerOptions(u: Dp) {
     val context = LocalContext.current
-    var selectedApps by remember {
-        val initial = BlockerPrefs.socialBlockedApps(context)
-        mutableStateOf(ArrayList(initial))
-    }
-    var scheduled by remember { mutableStateOf(BlockerPrefs.socialScheduleEnabled(context)) }
-    var start by remember { mutableStateOf(BlockerPrefs.socialStartMinute(context)) }
-    var end by remember { mutableStateOf(BlockerPrefs.socialEndMinute(context)) }
     var features by remember { mutableStateOf(BlockerPrefs.socialFeatures(context)) }
 
-    AppPickerRow(
-        u = u,
-        icon = Icons.Filled.List,
-        selected = selectedApps,
-        onChange = {
-            selectedApps = it
-            BlockerPrefs.saveSocialBlockedApps(context, it.toSet())
-        },
-        title = "Block social apps",
-        hint = "Closes selected apps when opened (needs Accessibility).",
-    )
-    ToggleRow(
-        u = u,
-        icon = Icons.Filled.DateRange,
-        title = "Use schedule",
-        sub = if (scheduled) {
-            "Only block during the time window below."
-        } else {
-            "Off: block selected apps all day."
-        },
-        checked = scheduled,
-    ) {
-        scheduled = it
-        BlockerPrefs.saveSocialScheduleEnabled(context, it)
-    }
-    if (scheduled) {
-        Divider(u)
-        TimeRow(u, Icons.Filled.DateRange, "Start", start) {
-            pickMinute(context, start) {
-                start = it
-                BlockerPrefs.saveSocialStartMinute(context, it)
-            }
-        }
-        Divider(u)
-        TimeRow(u, Icons.Filled.DateRange, "End", end) {
-            pickMinute(context, end) {
-                end = it
-                BlockerPrefs.saveSocialEndMinute(context, it)
-            }
-        }
-    }
-    SocialBlockOptions.forEach { spec ->
+    SocialBlockOptions.forEachIndexed { index, spec ->
         ToggleRow(
             u = u,
             icon = spec.icon,
             title = spec.title,
             sub = spec.sub,
             checked = spec.id in features,
+            dividerAbove = index > 0,
         ) { enabled ->
             features = if (enabled) features + spec.id else features - spec.id
             BlockerPrefs.saveSocialFeatures(context, features)
@@ -363,58 +301,16 @@ private fun SocialBlockerOptions(u: Dp) {
 
 private val SocialBlockOptions = listOf(
     SocialToggleSpec(
-        BlockerPrefs.SocialWhatsAppChannels,
-        "Block Whatsapp Channels",
-        "Best effort · backs out of channel screens",
-        Icons.Filled.Call,
-    ),
-    SocialToggleSpec(
-        BlockerPrefs.SocialTelegramSearch,
-        "Block Telegram Search",
-        "Best effort · backs out of search",
-        Icons.Filled.Send,
-    ),
-    SocialToggleSpec(
-        BlockerPrefs.SocialFacebookSearch,
-        "Block Facebook Search",
-        "Best effort · backs out of search",
-        Icons.Filled.Person,
-    ),
-    SocialToggleSpec(
-        BlockerPrefs.SocialInstagramSearch,
-        "Block Instagram Search",
-        "Best effort · backs out of search",
-        Icons.Filled.AccountCircle,
-    ),
-    SocialToggleSpec(
         BlockerPrefs.SocialInstagramReels,
         "Block Instagram Reels",
         "Best effort · backs out of Reels",
         Icons.Filled.PlayArrow,
     ),
     SocialToggleSpec(
-        BlockerPrefs.SocialXSearch,
-        "Block X (Twitter) Search",
-        "Best effort · backs out of search",
-        Icons.Filled.Close,
-    ),
-    SocialToggleSpec(
-        BlockerPrefs.SocialSnapchatSearch,
-        "Block Snapchat Search",
-        "Best effort · backs out of search",
-        Icons.Filled.AccountBox,
-    ),
-    SocialToggleSpec(
-        BlockerPrefs.SocialSnapchatStories,
-        "Block Snapchat Stories",
-        "Best effort · backs out of Stories",
-        Icons.Filled.Share,
-    ),
-    SocialToggleSpec(
-        BlockerPrefs.SocialYouTubeSearch,
-        "Block Youtube Search",
-        "Best effort · backs out of search",
-        Icons.Filled.Search,
+        BlockerPrefs.SocialFacebookReels,
+        "Block Facebook Reels",
+        "Best effort · backs out of Reels",
+        Icons.Filled.ThumbUp,
     ),
     SocialToggleSpec(
         BlockerPrefs.SocialYouTubeShorts,
@@ -423,54 +319,12 @@ private val SocialBlockOptions = listOf(
         Icons.Filled.KeyboardArrowUp,
     ),
     SocialToggleSpec(
-        BlockerPrefs.SocialYouTubeIncognito,
-        "Block Youtube Incognito",
-        "Best effort · backs out of Incognito",
-        Icons.Filled.Menu,
+        BlockerPrefs.SocialSnapchatReels,
+        "Block Snapchat Reels",
+        "Best effort · backs out of Stories and Spotlight",
+        Icons.Filled.Share,
     ),
 )
-
-@Composable
-private fun TimeRow(
-    u: Dp,
-    icon: ImageVector,
-    title: String,
-    minute: Int,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = u * 12),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RowIcon(u, icon)
-        Spacer(Modifier.width(u * 12))
-        Label(title, u * 14, Modifier.weight(1f))
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(u * 12))
-                .background(Color.White.copy(alpha = 0.12f))
-                .padding(horizontal = u * 14, vertical = u * 8),
-        ) {
-            Label(formatMinute(minute), u * 14, fontFamily = PoppinsFamily)
-        }
-    }
-}
-
-private fun pickMinute(context: Context, minute: Int, onPicked: (Int) -> Unit) {
-    TimePickerDialog(
-        context,
-        { _, hour, min -> onPicked(hour * 60 + min) },
-        minute / 60,
-        minute % 60,
-        true,
-    ).show()
-}
-
-private fun formatMinute(minute: Int): String =
-    "%02d:%02d".format(minute / 60, minute % 60)
 
 @Composable
 private fun ToggleListOptions(u: Dp, options: List<ToggleSpec>) {

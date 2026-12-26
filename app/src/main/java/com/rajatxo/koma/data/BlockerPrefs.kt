@@ -3,76 +3,65 @@ package com.rajatxo.koma.data
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import java.time.LocalTime
 
 /** Local settings shared by the blocker screens and the accessibility service. */
 object BlockerPrefs {
     private const val Prefs = "koma_prefs"
     private const val KeyBlockedApps = "blocked_apps"
+    private const val KeyBlockedWebsites = "blocked_websites"
+    private const val KeyLegacySocialApps = "social_blocked_apps"
     private const val KeyDnsProvider = "dns_provider"
     private const val KeyKeywordFilter = "keyword_filter"
-    private const val KeySocialBlockedApps = "social_blocked_apps"
-    private const val KeySocialSchedule = "social_schedule"
-    private const val KeySocialStart = "social_start_minute"
-    private const val KeySocialEnd = "social_end_minute"
     private const val KeySocialFeatures = "social_features"
 
-    const val SocialWhatsAppChannels = "wa_channels"
-    const val SocialTelegramSearch = "tg_search"
-    const val SocialFacebookSearch = "fb_search"
-    const val SocialInstagramSearch = "ig_search"
     const val SocialInstagramReels = "ig_reels"
-    const val SocialXSearch = "x_search"
-    const val SocialSnapchatSearch = "sc_search"
-    const val SocialSnapchatStories = "sc_stories"
-    const val SocialYouTubeSearch = "yt_search"
+    const val SocialFacebookReels = "fb_reels"
     const val SocialYouTubeShorts = "yt_shorts"
-    const val SocialYouTubeIncognito = "yt_incognito"
+    const val SocialSnapchatReels = "sc_stories"
 
-    fun blockedApps(context: Context): Set<String> =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
-            .getStringSet(KeyBlockedApps, emptySet())?.toSet().orEmpty()
+    fun blockedApps(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(KeyBlockedApps, emptySet())?.toSet().orEmpty()
+        val legacy = prefs.getStringSet(KeyLegacySocialApps, emptySet())?.toSet().orEmpty()
+        if (legacy.isEmpty()) return current
+        // Older builds kept social app blocks in their own list; fold them into Block apps once.
+        val merged = current + legacy
+        prefs.edit().putStringSet(KeyBlockedApps, merged).remove(KeyLegacySocialApps).apply()
+        return merged
+    }
 
     fun saveBlockedApps(context: Context, apps: Set<String>) {
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putStringSet(KeyBlockedApps, apps).apply()
     }
 
-    fun socialBlockedApps(context: Context): Set<String> =
+    fun blockedWebsites(context: Context): Set<String> =
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
-            .getStringSet(KeySocialBlockedApps, emptySet())?.toSet().orEmpty()
+            .getStringSet(KeyBlockedWebsites, emptySet())?.toSet().orEmpty()
 
-    fun saveSocialBlockedApps(context: Context, apps: Set<String>) {
+    fun saveBlockedWebsites(context: Context, websites: Set<String>) {
+        val clean = websites.mapNotNull { normalizeWebsite(it) }.toSet()
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
-            .putStringSet(KeySocialBlockedApps, apps).apply()
+            .putStringSet(KeyBlockedWebsites, clean).apply()
     }
 
-    fun socialScheduleEnabled(context: Context): Boolean =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
-            .getBoolean(KeySocialSchedule, false)
-
-    fun saveSocialScheduleEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
-            .putBoolean(KeySocialSchedule, enabled).apply()
+    /** Host only, e.g. https://www.Example.com/path -> example.com. */
+    fun normalizeWebsite(input: String): String? {
+        var value = input.trim().lowercase()
+        if (value.isEmpty()) return null
+        value = value.substringAfter("://", value)
+        value = value.substringAfterLast('@')
+        value = value.substringBefore('/').substringBefore('?').substringBefore('#')
+        value = value.substringBefore(':')
+        value = value.removePrefix("www.").trimEnd('.')
+        if (value.isEmpty() || value.length > 253 || !value.contains('.')) return null
+        if (value.startsWith('.') || value.contains("..")) return null
+        if (value.any { !(it.isLetterOrDigit() || it == '.' || it == '-') }) return null
+        return value
     }
 
-    fun socialStartMinute(context: Context): Int =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
-            .getInt(KeySocialStart, 22 * 60)
-
-    fun saveSocialStartMinute(context: Context, minute: Int) {
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
-            .putInt(KeySocialStart, minute).apply()
-    }
-
-    fun socialEndMinute(context: Context): Int =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
-            .getInt(KeySocialEnd, 7 * 60)
-
-    fun saveSocialEndMinute(context: Context, minute: Int) {
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
-            .putInt(KeySocialEnd, minute).apply()
-    }
+    fun isBlockedWebsite(host: String, blocked: Set<String>): Boolean =
+        blocked.any { host == it || host.endsWith(".$it") }
 
     fun socialFeatures(context: Context): Set<String> =
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
@@ -81,17 +70,6 @@ object BlockerPrefs {
     fun saveSocialFeatures(context: Context, features: Set<String>) {
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putStringSet(KeySocialFeatures, features).apply()
-    }
-
-    /** Off schedule means all day. Overnight windows like 22:00-07:00 wrap midnight. */
-    fun socialBlockActive(context: Context): Boolean {
-        if (!socialScheduleEnabled(context)) return true
-        val start = socialStartMinute(context)
-        val end = socialEndMinute(context)
-        if (start == end) return true
-        val now = LocalTime.now()
-        val minute = now.hour * 60 + now.minute
-        return if (start < end) minute in start until end else minute >= start || minute < end
     }
 
     fun keywordFilter(context: Context): Boolean =

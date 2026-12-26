@@ -10,7 +10,6 @@ import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.screens.warmChains
 import com.rajatxo.koma.ui.screens.warmDetoxCardLight
 import com.rajatxo.koma.ui.screens.warmDetoxCovers
-import com.rajatxo.koma.ui.screens.warmDetoxGroups
 import com.rajatxo.koma.ui.screens.warmTimerBackground
 import com.rajatxo.koma.ui.screens.watchRadius
 import com.rajatxo.koma.ui.theme.KomaTheme
@@ -31,7 +30,6 @@ class MainActivity : ComponentActivity() {
         // Heaviest artwork in the app; build it now so the Timer intro is instant.
         val display = resources.displayMetrics
         warmChains(watchRadius(display.widthPixels.toFloat()), cacheDir)
-        warmDetoxGroups(this)
         FocusService.prepare(this)
 
         // Everything else the tabs need, built while the splash is on screen.

@@ -16,10 +16,10 @@ import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.data.PornKeywords
 
 /**
- * Sends blocked apps back Home when they open, leaves selected social screens/search when they
- * appear, clears adult keywords in search boxes when the filter is on, and watches for the one
- * screen that can end a focus run from the outside: an app's info page with "Force stop" on it.
- * Nothing else is touched, so the phone stays usable.
+ * Sends blocked apps back Home when they open, leaves selected websites and social screens when
+ * they appear, clears adult keywords in search boxes when the filter is on, and watches for the
+ * one screen that can end a focus run from the outside: an app's info page with "Force stop" on
+ * it. Nothing else is touched, so the phone stays usable.
  */
 class KomaAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -27,10 +27,13 @@ class KomaAccessibilityService : AccessibilityService() {
     private var lastBlockedPackage: String? = null
     private var lastBlockedAt = 0L
     private var lastKeywordToastAt = 0L
-    private var lastWhatsAppClass = ""
+    private var lastWindowPkg = ""
+    private var lastWindowClass = ""
     private var lastSocialBlockKey: String? = null
     private var lastSocialBlockAt = 0L
-    private var lastSocialToastAt = 0L
+    private var lastWebsiteKey: String? = null
+    private var lastWebsiteBlockAt = 0L
+    private var lastBlockedToastAt = 0L
     private val check = Runnable {
         if (looksLikeForceStop()) pullBack()
     }
@@ -47,16 +50,16 @@ class KomaAccessibilityService : AccessibilityService() {
         if (pkg == packageName) return
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) rememberWindowClass(pkg, event)
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-            if (!isKeyboardPackage(pkg)) {
-                if (BlockerPrefs.keywordFilter(this)) blockKeyword(event)
-                blockSocialSearchText(event, pkg)
-            }
+            if (!isKeyboardPackage(pkg) && BlockerPrefs.keywordFilter(this)) blockKeyword(event)
             return
         }
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isAppBlocked(pkg)) {
             blockApp(pkg)
             return
         }
+        if (!isKeyboardPackage(pkg) && type != AccessibilityEvent.TYPE_VIEW_FOCUSED &&
+            pkg in BrowserPackages && blockBlockedWebsite(pkg)
+        ) return
         if (!isKeyboardPackage(pkg)) {
             val features = BlockerPrefs.socialFeatures(this)
             if (features.isNotEmpty() && socialAppliesTo(pkg, features)) {
@@ -77,12 +80,9 @@ class KomaAccessibilityService : AccessibilityService() {
     }
 
     private fun rememberWindowClass(pkg: String, event: AccessibilityEvent) {
-        val cls = event.className?.toString().orEmpty()
-        if (pkg in WhatsAppPackages) {
-            if (cls.isNotEmpty() && !cls.startsWith("android.")) lastWhatsAppClass = cls
-        } else if (!isKeyboardPackage(pkg) && pkg != "com.android.systemui") {
-            lastWhatsAppClass = ""
-        }
+        if (isKeyboardPackage(pkg) || pkg == "com.android.systemui") return
+        lastWindowPkg = pkg
+        lastWindowClass = event.className?.toString().orEmpty()
     }
 
     private fun blockKeyword(event: AccessibilityEvent) {
@@ -107,25 +107,6 @@ class KomaAccessibilityService : AccessibilityService() {
         if (showToast) Toast.makeText(this, "Blocked by Koma", Toast.LENGTH_SHORT).show()
     }
 
-    private fun blockSocialSearchText(event: AccessibilityEvent, pkg: String) {
-        val feature = searchFeatureFor(pkg) ?: return
-        if (feature !in BlockerPrefs.socialFeatures(this)) return
-        val node = event.source
-            ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: return
-        if (!isSearchInput(node) || !looksLikeSearchField(node)) return
-        blockSocial(pkg, feature)
-    }
-
-    private fun isSearchInput(node: AccessibilityNodeInfo): Boolean {
-        val canSetText = (node.actions and AccessibilityNodeInfo.ACTION_SET_TEXT) != 0
-        return !node.isPassword && (
-            node.isEditable ||
-                canSetText ||
-                node.className?.toString()?.contains("EditText", ignoreCase = true) == true
-            )
-    }
-
     private fun looksLikeSearchField(node: AccessibilityNodeInfo): Boolean {
         val label = listOfNotNull(
             node.viewIdResourceName,
@@ -144,40 +125,26 @@ class KomaAccessibilityService : AccessibilityService() {
         root: AccessibilityNodeInfo,
         features: Set<String>,
     ): Boolean {
-        val searchFeature = searchFeatureFor(pkg)
-        if (searchFeature != null && searchFeature in features) {
-            val focused = runCatching {
-                root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            }.getOrNull()
-            if (focused != null && isSearchInput(focused) && looksLikeSearchField(focused)) {
-                blockSocial(pkg, searchFeature)
-                return true
-            }
-        }
         when (pkg) {
-            in WhatsAppPackages -> {
-                if (BlockerPrefs.SocialWhatsAppChannels in features && whatsAppChannelShowing(root)) {
-                    blockSocial(pkg, BlockerPrefs.SocialWhatsAppChannels)
-                    return true
-                }
-            }
             in InstagramPackages -> {
                 if (BlockerPrefs.SocialInstagramReels in features && instagramReelsShowing(root)) {
                     blockSocial(pkg, BlockerPrefs.SocialInstagramReels)
                     return true
                 }
             }
+            in FacebookPackages -> {
+                if (BlockerPrefs.SocialFacebookReels in features && facebookReelsShowing(root)) {
+                    blockSocial(pkg, BlockerPrefs.SocialFacebookReels)
+                    return true
+                }
+            }
             in SnapchatPackages -> {
-                if (BlockerPrefs.SocialSnapchatStories in features && snapchatStoriesShowing(root)) {
-                    blockSocial(pkg, BlockerPrefs.SocialSnapchatStories)
+                if (BlockerPrefs.SocialSnapchatReels in features && snapchatReelsShowing(root)) {
+                    blockSocial(pkg, BlockerPrefs.SocialSnapchatReels)
                     return true
                 }
             }
             in YouTubePackages -> {
-                if (BlockerPrefs.SocialYouTubeIncognito in features && youTubeIncognitoShowing(root)) {
-                    blockSocial(pkg, BlockerPrefs.SocialYouTubeIncognito)
-                    return true
-                }
                 if (BlockerPrefs.SocialYouTubeShorts in features && youTubeShortsShowing(root)) {
                     blockSocial(pkg, BlockerPrefs.SocialYouTubeShorts)
                     return true
@@ -188,29 +155,11 @@ class KomaAccessibilityService : AccessibilityService() {
     }
 
     private fun socialAppliesTo(pkg: String, features: Set<String>): Boolean = when (pkg) {
-        in WhatsAppPackages -> BlockerPrefs.SocialWhatsAppChannels in features
-        in TelegramPackages -> BlockerPrefs.SocialTelegramSearch in features
-        in FacebookPackages -> BlockerPrefs.SocialFacebookSearch in features
-        in InstagramPackages ->
-            BlockerPrefs.SocialInstagramSearch in features || BlockerPrefs.SocialInstagramReels in features
-        in XPackages -> BlockerPrefs.SocialXSearch in features
-        in SnapchatPackages ->
-            BlockerPrefs.SocialSnapchatSearch in features || BlockerPrefs.SocialSnapchatStories in features
-        in YouTubePackages ->
-            BlockerPrefs.SocialYouTubeSearch in features ||
-                BlockerPrefs.SocialYouTubeShorts in features ||
-                BlockerPrefs.SocialYouTubeIncognito in features
+        in InstagramPackages -> BlockerPrefs.SocialInstagramReels in features
+        in FacebookPackages -> BlockerPrefs.SocialFacebookReels in features
+        in SnapchatPackages -> BlockerPrefs.SocialSnapchatReels in features
+        in YouTubePackages -> BlockerPrefs.SocialYouTubeShorts in features
         else -> false
-    }
-
-    private fun searchFeatureFor(pkg: String): String? = when (pkg) {
-        in TelegramPackages -> BlockerPrefs.SocialTelegramSearch
-        in FacebookPackages -> BlockerPrefs.SocialFacebookSearch
-        in InstagramPackages -> BlockerPrefs.SocialInstagramSearch
-        in XPackages -> BlockerPrefs.SocialXSearch
-        in SnapchatPackages -> BlockerPrefs.SocialSnapchatSearch
-        in YouTubePackages -> BlockerPrefs.SocialYouTubeSearch
-        else -> null
     }
 
     private fun blockSocial(pkg: String, feature: String) {
@@ -220,57 +169,59 @@ class KomaAccessibilityService : AccessibilityService() {
         lastSocialBlockKey = key
         lastSocialBlockAt = now
         performGlobalAction(GLOBAL_ACTION_BACK)
-        if (now - lastSocialToastAt >= SocialToastDebounceMillis) {
-            lastSocialToastAt = now
+        showBlockedToast(now)
+    }
+
+    private fun blockBlockedWebsite(pkg: String): Boolean {
+        val blocked = BlockerPrefs.blockedWebsites(this)
+        if (blocked.isEmpty()) return false
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != pkg) return false
+        val hosts = HashSet<String>()
+        collectBrowserHosts(root, hosts, IntArray(1), 0)
+        val match = hosts.firstOrNull { BlockerPrefs.isBlockedWebsite(it, blocked) }
+            ?: return false
+        val key = "$pkg:$match"
+        val now = SystemClock.uptimeMillis()
+        if (key == lastWebsiteKey && now - lastWebsiteBlockAt < WebsiteBlockDebounceMillis) {
+            return true
+        }
+        lastWebsiteKey = key
+        lastWebsiteBlockAt = now
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        showBlockedToast(now)
+        return true
+    }
+
+    private fun collectBrowserHosts(
+        node: AccessibilityNodeInfo?,
+        out: MutableSet<String>,
+        visited: IntArray,
+        depth: Int,
+    ) {
+        if (node == null || depth > SocialMaxDepth || visited[0]++ > SocialMaxNodes) return
+        if (node.isVisibleToUser) {
+            val id = shortId(node).orEmpty()
+            if (UrlFieldTokens.any { it in id }) {
+                listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                    .forEach { raw ->
+                        raw.split(Regex("\\s+")).forEach { token ->
+                            BlockerPrefs.normalizeWebsite(token)?.let { out.add(it) }
+                        }
+                    }
+            }
+        }
+        for (i in 0 until node.childCount) {
+            collectBrowserHosts(node.getChild(i), out, visited, depth + 1)
+        }
+    }
+
+    private fun showBlockedToast(now: Long) {
+        if (now - lastBlockedToastAt >= SocialToastDebounceMillis) {
+            lastBlockedToastAt = now
             Toast.makeText(this, "Blocked by Koma", Toast.LENGTH_SHORT).show()
         }
     }
-
-    private fun whatsAppChannelShowing(root: AccessibilityNodeInfo): Boolean {
-        if ("newsletter" in lastWhatsAppClass.lowercase()) return true
-        val win = Rect()
-        root.getBoundsInScreen(win)
-        val h = win.height().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val topLimit = win.top + h * 30 / 100
-        var updatesSelected = false
-        var updatesTitle = false
-        var statusOrChannels = false
-        var followersInTop = false
-        var visited = 0
-        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > SocialMaxDepth || visited++ > SocialMaxNodes) return
-            if (node.isVisibleToUser) {
-                val text = node.text?.toString()?.trim().orEmpty()
-                val desc = node.contentDescription?.toString()?.trim().orEmpty()
-                val lowerText = text.lowercase()
-                val lowerDesc = desc.lowercase()
-                if (node.isSelected && (isUpdatesLabel(lowerText) || isUpdatesLabel(lowerDesc))) {
-                    updatesSelected = true
-                }
-                if (lowerText in WaStatusLabels || lowerDesc in WaStatusLabels) {
-                    statusOrChannels = true
-                }
-                val r = Rect()
-                node.getBoundsInScreen(r)
-                if (r.top in win.top until topLimit) {
-                    if (!node.isClickable && (isUpdatesLabel(lowerText) || isUpdatesLabel(lowerDesc))) {
-                        updatesTitle = true
-                    }
-                    if (WaFollowersRegex.containsMatchIn(lowerText) ||
-                        WaFollowersRegex.containsMatchIn(lowerDesc)
-                    ) {
-                        followersInTop = true
-                    }
-                }
-            }
-            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
-        }
-        walk(root, 0)
-        return followersInTop && !updatesSelected && !(updatesTitle && statusOrChannels)
-    }
-
-    private fun isUpdatesLabel(lower: String): Boolean =
-        WaUpdates.any { lower == it || lower.startsWith("$it,") || lower.startsWith("$it ") }
 
     private fun instagramReelsShowing(root: AccessibilityNodeInfo): Boolean =
         anyVisibleNode(root) { node ->
@@ -278,11 +229,39 @@ class KomaAccessibilityService : AccessibilityService() {
             id != null && (id in IgReelsIds || id.startsWith("clips_viewer_"))
         }
 
-    private fun snapchatStoriesShowing(root: AccessibilityNodeInfo): Boolean =
-        anyVisibleNode(root) { node ->
+    private fun facebookReelsShowing(root: AccessibilityNodeInfo): Boolean {
+        if (lastWindowPkg in FacebookPackages) {
+            val cls = lastWindowClass.lowercase()
+            if ("reel" in cls || "clips" in cls) return true
+        }
+        return anyVisibleNode(root) { node ->
+            val id = shortId(node).orEmpty()
+            when {
+                id in FbReelsIds -> true
+                "reel" in id && ("viewer" in id || "player" in id || "pager" in id) -> true
+                node.isSelected -> {
+                    val label = listOfNotNull(
+                        node.text?.toString(),
+                        node.contentDescription?.toString(),
+                        id,
+                    ).joinToString(" ").lowercase()
+                    "reels" in label || "reel" in label
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun snapchatReelsShowing(root: AccessibilityNodeInfo): Boolean {
+        if (lastWindowPkg in SnapchatPackages) {
+            val cls = lastWindowClass.lowercase()
+            if ("story" in cls || "stories" in cls || "spotlight" in cls) return true
+        }
+        return anyVisibleNode(root) { node ->
             val id = shortId(node).orEmpty()
             when {
                 id == "df_large_story" || id.startsWith("df_large_story") -> true
+                id.startsWith("spotlight_viewer") || id.startsWith("df_spotlight_viewer") -> true
                 id == "ngs_community_icon_container" -> hasSelectedInSubtree(node, 4)
                 node.isSelected -> {
                     val label = listOfNotNull(
@@ -290,18 +269,12 @@ class KomaAccessibilityService : AccessibilityService() {
                         node.contentDescription?.toString(),
                         id,
                     ).joinToString(" ").lowercase()
-                    "stories" in label || "ngs_community" in label
+                    "stories" in label || "spotlight" in label || "ngs_community" in label
                 }
                 else -> false
             }
         }
-
-    private fun youTubeIncognitoShowing(root: AccessibilityNodeInfo): Boolean =
-        anyVisibleNode(root) { node ->
-            val text = node.text?.toString().orEmpty()
-            val desc = node.contentDescription?.toString().orEmpty()
-            "incognito" in text.lowercase() || "incognito" in desc.lowercase()
-        }
+    }
 
     private fun youTubeShortsShowing(root: AccessibilityNodeInfo): Boolean {
         val win = Rect()
@@ -411,11 +384,7 @@ class KomaAccessibilityService : AccessibilityService() {
     }
 
     private fun isAppBlocked(pkg: String): Boolean =
-        BlockerPrefs.blockedApps(this).contains(pkg) ||
-            (
-                BlockerPrefs.socialBlockedApps(this).contains(pkg) &&
-                    BlockerPrefs.socialBlockActive(this)
-                )
+        BlockerPrefs.blockedApps(this).contains(pkg)
 
     private fun blockApp(pkg: String) {
         val now = SystemClock.uptimeMillis()
@@ -465,6 +434,7 @@ class KomaAccessibilityService : AccessibilityService() {
         const val BlockDebounceMillis = 700L
         const val KeywordToastDebounceMillis = 800L
         const val SocialBlockDebounceMillis = 700L
+        const val WebsiteBlockDebounceMillis = 900L
         const val SocialToastDebounceMillis = 1500L
         const val MaxDepth = 24
         const val SocialMaxDepth = 30
@@ -474,6 +444,11 @@ class KomaAccessibilityService : AccessibilityService() {
             "type url", "enter url",
         )
         val ChatFieldTokens = listOf("message", "chat", "send", "reply", "comment")
+        val UrlFieldTokens = listOf(
+            "url_bar", "urlbar", "url_view", "url_viewer", "omnibox",
+            "address_bar", "addressbar", "location_bar", "locationbar",
+            "edit_url", "browser_url", "toolbar_url",
+        )
         val BrowserPackages = setOf(
             "com.brave.browser", "com.brave.browser_beta", "com.brave.browser_nightly",
             "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
@@ -484,20 +459,10 @@ class KomaAccessibilityService : AccessibilityService() {
             "com.kiwibrowser.browser", "com.ecosia.android", "com.yandex.browser",
             "com.qwant.liberty",
         )
-        val WhatsAppPackages = setOf("com.whatsapp", "com.whatsapp.w4b")
-        val TelegramPackages = setOf(
-            "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram",
-        )
         val FacebookPackages = setOf("com.facebook.katana", "com.facebook.lite")
         val InstagramPackages = setOf("com.instagram.android")
-        val XPackages = setOf("com.twitter.android")
         val SnapchatPackages = setOf("com.snapchat.android")
         val YouTubePackages = setOf("com.google.android.youtube")
-        val WaUpdates = setOf("updates", "अपडेट", "अपडेट्स")
-        val WaStatusLabels = setOf("status", "channels", "add status", "स्टेटस", "चैनल")
-        val WaFollowersRegex = Regex(
-            """^[\d.,]+\s*[a-z]{0,2}\s*(followers?|फ़ॉलोअर|फॉलोअर)""",
-        )
         val ViewsRegex = Regex(
             """(\d[\d.,]*\s*[kmb]?\s*(views?|watching)\b)|\bno views\b""",
             RegexOption.IGNORE_CASE,
@@ -512,6 +477,14 @@ class KomaAccessibilityService : AccessibilityService() {
             "clips_caption_component",
             "clips_author_username",
             "clips_sent_by",
+        )
+        val FbReelsIds = setOf(
+            "reels_viewer",
+            "reels_player",
+            "reels_pager",
+            "reels_root_layout",
+            "reel_viewer",
+            "fb_reels_viewer",
         )
         val ShortsIds = setOf(
             "shorts_video_pager",
