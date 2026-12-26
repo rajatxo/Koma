@@ -51,8 +51,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Declared so the accessibility permission can be granted on the
-             onboarding page. Event handling arrives with focus blocking. -->
+        <!-- Blocks selected apps, filters typed keywords, and guards the focus timer. -->
         <service
             android:name=".service.KomaAccessibilityService"
             android:exported="true"

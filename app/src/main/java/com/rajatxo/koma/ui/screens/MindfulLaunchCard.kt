@@ -166,6 +166,7 @@ private fun PornBlockerOptions(u: Dp) {
         val initial = BlockerPrefs.blockedApps(context)
         mutableStateOf(ArrayList(initial))
     }
+    var keywordFilter by remember { mutableStateOf(BlockerPrefs.keywordFilter(context)) }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -272,6 +273,16 @@ private fun PornBlockerOptions(u: Dp) {
         title = "Block apps",
         hint = "Closes selected apps when opened (needs Accessibility).",
     )
+    ToggleRow(
+        u = u,
+        icon = Icons.Filled.Search,
+        title = "Block porn keywords",
+        sub = "Clears adult keywords typed in other apps. Best effort, on-device.",
+        checked = keywordFilter,
+    ) {
+        keywordFilter = it
+        BlockerPrefs.saveKeywordFilter(context, it)
+    }
 }
 
 @Composable

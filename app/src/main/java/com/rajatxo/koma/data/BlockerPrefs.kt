@@ -9,6 +9,7 @@ object BlockerPrefs {
     private const val Prefs = "koma_prefs"
     private const val KeyBlockedApps = "blocked_apps"
     private const val KeyDnsProvider = "dns_provider"
+    private const val KeyKeywordFilter = "keyword_filter"
 
     fun blockedApps(context: Context): Set<String> =
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
@@ -17,6 +18,15 @@ object BlockerPrefs {
     fun saveBlockedApps(context: Context, apps: Set<String>) {
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putStringSet(KeyBlockedApps, apps).apply()
+    }
+
+    fun keywordFilter(context: Context): Boolean =
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+            .getBoolean(KeyKeywordFilter, false)
+
+    fun saveKeywordFilter(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
+            .putBoolean(KeyKeywordFilter, enabled).apply()
     }
 
     fun dnsProvider(context: Context): String? =

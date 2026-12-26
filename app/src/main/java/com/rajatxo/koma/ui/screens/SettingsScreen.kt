@@ -188,7 +188,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                 PermissionDivider(w)
                 PermissionRow(
                     w, R.drawable.ic_accessibility, "Accessibility",
-                    "Lets Koma see which app opens and block sites.", accessibility,
+                    "Lets Koma close blocked apps and filter typed keywords.", accessibility,
                 ) { openAccessibilitySettings(context) }
                 PermissionDivider(w)
                 PermissionRow(

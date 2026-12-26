@@ -2,25 +2,29 @@ package com.rajatxo.koma.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.rajatxo.koma.MainActivity
 import com.rajatxo.koma.data.BlockerPrefs
+import com.rajatxo.koma.data.PornKeywords
 
 /**
- * Sends blocked apps back Home when they open, and watches for the one screen that can end
- * a focus run from the outside: an app's info page with "Force stop" on it. Nothing else is
- * touched, so the phone stays usable while a run is active.
+ * Sends blocked apps back Home when they open, clears typed adult keywords when the filter is
+ * on, and watches for the one screen that can end a focus run from the outside: an app's info
+ * page with "Force stop" on it. Nothing else is touched, so the phone stays usable.
  */
 class KomaAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastPull = 0L
     private var lastBlockedPackage: String? = null
     private var lastBlockedAt = 0L
+    private var lastKeywordBlockAt = 0L
     private val check = Runnable {
         if (looksLikeForceStop()) pullBack()
     }
@@ -29,10 +33,17 @@ class KomaAccessibilityService : AccessibilityService() {
         event ?: return
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
         ) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+        if (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            if (BlockerPrefs.keywordFilter(this) && !isKeyboardPackage(pkg)) {
+                blockKeyword(event)
+            }
+            return
+        }
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             BlockerPrefs.blockedApps(this).contains(pkg)
         ) {
@@ -46,6 +57,35 @@ class KomaAccessibilityService : AccessibilityService() {
         // the window's text lands a frame or two after the state change: check once it settles
         handler.removeCallbacks(check)
         handler.postDelayed(check, CheckDelayMillis)
+    }
+
+    private fun blockKeyword(event: AccessibilityEvent) {
+        val source = event.source
+            ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return
+        if (!source.isEditable || source.isPassword) return
+        val text = event.text?.joinToString(" ").orEmpty()
+            .ifBlank { source.text?.toString().orEmpty() }
+        if (!PornKeywords.matches(text)) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastKeywordBlockAt < KeywordDebounceMillis) return
+        lastKeywordBlockAt = now
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+        }
+        if (!source.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+        Toast.makeText(this, "Blocked by Koma", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun isKeyboardPackage(pkg: String): Boolean {
+        val defaultIme = Settings.Secure.getString(
+            contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD,
+        )?.substringBefore('/')
+        return pkg == defaultIme ||
+            pkg.contains("inputmethod", ignoreCase = true) ||
+            pkg.contains("keyboard", ignoreCase = true)
     }
 
     private fun blockApp(pkg: String) {
@@ -94,6 +134,7 @@ class KomaAccessibilityService : AccessibilityService() {
         const val CheckDelayMillis = 120L
         const val PullDebounceMillis = 700L
         const val BlockDebounceMillis = 700L
+        const val KeywordDebounceMillis = 800L
         const val MaxDepth = 24
     }
 }
