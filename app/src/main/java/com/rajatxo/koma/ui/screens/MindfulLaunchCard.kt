@@ -277,7 +277,7 @@ private fun PornBlockerOptions(u: Dp) {
         u = u,
         icon = Icons.Filled.Search,
         title = "Block porn keywords",
-        sub = "Clears adult keywords typed in other apps. Best effort, on-device.",
+        sub = "Clears adult keywords in search and address boxes, not chats. Best effort, on-device.",
         checked = keywordFilter,
     ) {
         keywordFilter = it

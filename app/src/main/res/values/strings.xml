@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Koma</string>
-    <string name="accessibility_description">Koma uses accessibility to close blocked apps, clear text containing adult keywords on this device, and keep focus sessions from being force-stopped. It does not store or send what you type.</string>
+    <string name="accessibility_description">Koma uses accessibility to close blocked apps, clear adult keywords typed into search boxes on this device, and keep focus sessions from being force-stopped. It does not store or send what you type.</string>
 </resources>

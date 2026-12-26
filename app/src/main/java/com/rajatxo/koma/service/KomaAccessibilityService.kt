@@ -15,9 +15,9 @@ import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.data.PornKeywords
 
 /**
- * Sends blocked apps back Home when they open, clears typed adult keywords when the filter is
- * on, and watches for the one screen that can end a focus run from the outside: an app's info
- * page with "Force stop" on it. Nothing else is touched, so the phone stays usable.
+ * Sends blocked apps back Home when they open, clears adult keywords in search boxes when the
+ * filter is on, and watches for the one screen that can end a focus run from the outside: an
+ * app's info page with "Force stop" on it. Nothing else is touched, so the phone stays usable.
  */
 class KomaAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -64,6 +64,7 @@ class KomaAccessibilityService : AccessibilityService() {
             ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return
         if (!source.isEditable || source.isPassword) return
+        if (!looksLikeSearchField(source)) return
         val text = event.text?.joinToString(" ").orEmpty()
             .ifBlank { source.text?.toString().orEmpty() }
         if (!PornKeywords.matches(text)) return
@@ -77,6 +78,17 @@ class KomaAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_HOME)
         }
         Toast.makeText(this, "Blocked by Koma", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun looksLikeSearchField(node: AccessibilityNodeInfo): Boolean {
+        val label = listOfNotNull(
+            node.viewIdResourceName,
+            node.hintText?.toString(),
+            node.contentDescription?.toString(),
+        ).joinToString(" ").lowercase()
+        // A chat composer that happens to mention "search" stays untouched.
+        if (ChatFieldTokens.any { it in label }) return false
+        return SearchFieldTokens.any { it in label }
     }
 
     private fun isKeyboardPackage(pkg: String): Boolean {
@@ -136,5 +148,10 @@ class KomaAccessibilityService : AccessibilityService() {
         const val BlockDebounceMillis = 700L
         const val KeywordDebounceMillis = 800L
         const val MaxDepth = 24
+        val SearchFieldTokens = listOf(
+            "search", "query", "omnibox", "url_bar", "url bar", "address bar",
+            "type url", "enter url",
+        )
+        val ChatFieldTokens = listOf("message", "chat", "send", "reply", "comment")
     }
 }

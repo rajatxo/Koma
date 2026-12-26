@@ -51,7 +51,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Blocks selected apps, filters typed keywords, and guards the focus timer. -->
+        <!-- Blocks selected apps, filters search keywords, and guards the focus timer. -->
         <service
             android:name=".service.KomaAccessibilityService"
             android:exported="true"
