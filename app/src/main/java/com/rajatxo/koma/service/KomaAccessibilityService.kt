@@ -24,7 +24,7 @@ class KomaAccessibilityService : AccessibilityService() {
     private var lastPull = 0L
     private var lastBlockedPackage: String? = null
     private var lastBlockedAt = 0L
-    private var lastKeywordBlockAt = 0L
+    private var lastKeywordToastAt = 0L
     private val check = Runnable {
         if (looksLikeForceStop()) pullBack()
     }
@@ -65,19 +65,19 @@ class KomaAccessibilityService : AccessibilityService() {
             ?: return
         if (!source.isEditable || source.isPassword) return
         if (!looksLikeSearchField(source)) return
-        val text = event.text?.joinToString(" ").orEmpty()
-            .ifBlank { source.text?.toString().orEmpty() }
+        val text = source.text?.toString()
+            ?: event.text?.joinToString(" ").orEmpty()
         if (!PornKeywords.matches(text)) return
         val now = SystemClock.uptimeMillis()
-        if (now - lastKeywordBlockAt < KeywordDebounceMillis) return
-        lastKeywordBlockAt = now
+        val showToast = now - lastKeywordToastAt >= KeywordToastDebounceMillis
+        if (showToast) lastKeywordToastAt = now
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
         }
         if (!source.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
         }
-        Toast.makeText(this, "Blocked by Koma", Toast.LENGTH_SHORT).show()
+        if (showToast) Toast.makeText(this, "Blocked by Koma", Toast.LENGTH_SHORT).show()
     }
 
     private fun looksLikeSearchField(node: AccessibilityNodeInfo): Boolean {
@@ -146,7 +146,7 @@ class KomaAccessibilityService : AccessibilityService() {
         const val CheckDelayMillis = 120L
         const val PullDebounceMillis = 700L
         const val BlockDebounceMillis = 700L
-        const val KeywordDebounceMillis = 800L
+        const val KeywordToastDebounceMillis = 800L
         const val MaxDepth = 24
         val SearchFieldTokens = listOf(
             "search", "query", "omnibox", "url_bar", "url bar", "address bar",
