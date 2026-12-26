@@ -15,6 +15,19 @@ object BlockerPrefs {
     private const val KeySocialSchedule = "social_schedule"
     private const val KeySocialStart = "social_start_minute"
     private const val KeySocialEnd = "social_end_minute"
+    private const val KeySocialFeatures = "social_features"
+
+    const val SocialWhatsAppChannels = "wa_channels"
+    const val SocialTelegramSearch = "tg_search"
+    const val SocialFacebookSearch = "fb_search"
+    const val SocialInstagramSearch = "ig_search"
+    const val SocialInstagramReels = "ig_reels"
+    const val SocialXSearch = "x_search"
+    const val SocialSnapchatSearch = "sc_search"
+    const val SocialSnapchatStories = "sc_stories"
+    const val SocialYouTubeSearch = "yt_search"
+    const val SocialYouTubeShorts = "yt_shorts"
+    const val SocialYouTubeIncognito = "yt_incognito"
 
     fun blockedApps(context: Context): Set<String> =
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
@@ -59,6 +72,15 @@ object BlockerPrefs {
     fun saveSocialEndMinute(context: Context, minute: Int) {
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putInt(KeySocialEnd, minute).apply()
+    }
+
+    fun socialFeatures(context: Context): Set<String> =
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+            .getStringSet(KeySocialFeatures, emptySet())?.toSet().orEmpty()
+
+    fun saveSocialFeatures(context: Context, features: Set<String>) {
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
+            .putStringSet(KeySocialFeatures, features).apply()
     }
 
     /** Off schedule means all day. Overnight windows like 22:00-07:00 wrap midnight. */

@@ -149,6 +149,13 @@ private data class ToggleSpec(
     val icon: ImageVector,
 )
 
+private data class SocialToggleSpec(
+    val id: String,
+    val title: String,
+    val sub: String,
+    val icon: ImageVector,
+)
+
 private data class DnsPreset(val id: String, val label: String, val host: String)
 
 private val DnsPresets = listOf(
@@ -297,6 +304,7 @@ private fun SocialBlockerOptions(u: Dp) {
     var scheduled by remember { mutableStateOf(BlockerPrefs.socialScheduleEnabled(context)) }
     var start by remember { mutableStateOf(BlockerPrefs.socialStartMinute(context)) }
     var end by remember { mutableStateOf(BlockerPrefs.socialEndMinute(context)) }
+    var features by remember { mutableStateOf(BlockerPrefs.socialFeatures(context)) }
 
     AppPickerRow(
         u = u,
@@ -339,7 +347,88 @@ private fun SocialBlockerOptions(u: Dp) {
             }
         }
     }
+    SocialBlockOptions.forEach { spec ->
+        ToggleRow(
+            u = u,
+            icon = spec.icon,
+            title = spec.title,
+            sub = spec.sub,
+            checked = spec.id in features,
+        ) { enabled ->
+            features = if (enabled) features + spec.id else features - spec.id
+            BlockerPrefs.saveSocialFeatures(context, features)
+        }
+    }
 }
+
+private val SocialBlockOptions = listOf(
+    SocialToggleSpec(
+        BlockerPrefs.SocialWhatsAppChannels,
+        "Block Whatsapp Channels",
+        "Best effort · backs out of channel screens",
+        Icons.Filled.Call,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialTelegramSearch,
+        "Block Telegram Search",
+        "Best effort · backs out of search",
+        Icons.Filled.Send,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialFacebookSearch,
+        "Block Facebook Search",
+        "Best effort · backs out of search",
+        Icons.Filled.Person,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialInstagramSearch,
+        "Block Instagram Search",
+        "Best effort · backs out of search",
+        Icons.Filled.AccountCircle,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialInstagramReels,
+        "Block Instagram Reels",
+        "Best effort · backs out of Reels",
+        Icons.Filled.PlayArrow,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialXSearch,
+        "Block X (Twitter) Search",
+        "Best effort · backs out of search",
+        Icons.Filled.Close,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialSnapchatSearch,
+        "Block Snapchat Search",
+        "Best effort · backs out of search",
+        Icons.Filled.AccountBox,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialSnapchatStories,
+        "Block Snapchat Stories",
+        "Best effort · backs out of Stories",
+        Icons.Filled.Share,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialYouTubeSearch,
+        "Block Youtube Search",
+        "Best effort · backs out of search",
+        Icons.Filled.Search,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialYouTubeShorts,
+        "Block Youtube Shorts",
+        "Best effort · backs out of Shorts",
+        Icons.Filled.KeyboardArrowUp,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialYouTubeIncognito,
+        "Block Youtube Incognito",
+        "Best effort · backs out of Incognito",
+        Icons.Filled.Menu,
+    ),
+)
 
 @Composable
 private fun TimeRow(
