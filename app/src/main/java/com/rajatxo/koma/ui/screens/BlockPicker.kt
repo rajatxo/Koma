@@ -812,7 +812,7 @@ private fun loadMostUsedApps(
         .mapValues { (_, entries) -> entries.sumOf { it.totalTimeInForeground } }
         .entries
         .sortedByDescending { it.value }
-        .map { byPackage.getValue(it.key) }
+        .map { it.key to byPackage.getValue(it.key) }
         .take(8)
         .toList()
     if (ranked.isNotEmpty()) return ranked
@@ -820,6 +820,6 @@ private fun loadMostUsedApps(
         "com.instagram.android", "com.facebook.katana", "com.google.android.youtube",
         "com.whatsapp", "com.snapchat.android", "com.twitter.android",
         "com.zhiliaoapp.musically", "com.android.chrome", "org.telegram.messenger",
-    ).mapNotNull { byPackage[it] }
+    ).mapNotNull { pkg -> byPackage[pkg]?.let { pkg to it } }
     return (popular + installed).distinctBy { it.first }.take(8)
 }
