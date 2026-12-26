@@ -44,9 +44,7 @@ class KomaAccessibilityService : AccessibilityService() {
             }
             return
         }
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            BlockerPrefs.blockedApps(this).contains(pkg)
-        ) {
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isAppBlocked(pkg)) {
             blockApp(pkg)
             return
         }
@@ -102,6 +100,13 @@ class KomaAccessibilityService : AccessibilityService() {
             pkg.contains("inputmethod", ignoreCase = true) ||
             pkg.contains("keyboard", ignoreCase = true)
     }
+
+    private fun isAppBlocked(pkg: String): Boolean =
+        BlockerPrefs.blockedApps(this).contains(pkg) ||
+            (
+                BlockerPrefs.socialBlockedApps(this).contains(pkg) &&
+                    BlockerPrefs.socialBlockActive(this)
+            )
 
     private fun blockApp(pkg: String) {
         val now = SystemClock.uptimeMillis()

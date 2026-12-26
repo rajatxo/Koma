@@ -1,7 +1,9 @@
 package com.rajatxo.koma.ui.screens
 
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
@@ -109,7 +111,7 @@ fun BlockerCard(
                 when (i) {
                     0 -> MindfulOptions(u)
                     1 -> PornBlockerOptions(u)
-                    2 -> ToggleListOptions(u, SocialBlockOptions)
+                    2 -> SocialBlockerOptions(u)
                     3 -> ToggleListOptions(u, NotificationBlockOptions)
                     4 -> ToggleListOptions(u, GeneralBlockOptions)
                     5 -> ToggleListOptions(u, CustomBlockOptions)
@@ -286,6 +288,102 @@ private fun PornBlockerOptions(u: Dp) {
 }
 
 @Composable
+private fun SocialBlockerOptions(u: Dp) {
+    val context = LocalContext.current
+    var selectedApps by remember {
+        val initial = BlockerPrefs.socialBlockedApps(context)
+        mutableStateOf(ArrayList(initial))
+    }
+    var scheduled by remember { mutableStateOf(BlockerPrefs.socialScheduleEnabled(context)) }
+    var start by remember { mutableStateOf(BlockerPrefs.socialStartMinute(context)) }
+    var end by remember { mutableStateOf(BlockerPrefs.socialEndMinute(context)) }
+
+    AppPickerRow(
+        u = u,
+        icon = Icons.Filled.List,
+        selected = selectedApps,
+        onChange = {
+            selectedApps = it
+            BlockerPrefs.saveSocialBlockedApps(context, it.toSet())
+        },
+        title = "Block social apps",
+        hint = "Closes selected apps when opened (needs Accessibility).",
+    )
+    ToggleRow(
+        u = u,
+        icon = Icons.Filled.DateRange,
+        title = "Use schedule",
+        sub = if (scheduled) {
+            "Only block during the time window below."
+        } else {
+            "Off: block selected apps all day."
+        },
+        checked = scheduled,
+    ) {
+        scheduled = it
+        BlockerPrefs.saveSocialScheduleEnabled(context, it)
+    }
+    if (scheduled) {
+        Divider(u)
+        TimeRow(u, Icons.Filled.DateRange, "Start", start) {
+            pickMinute(context, start) {
+                start = it
+                BlockerPrefs.saveSocialStartMinute(context, it)
+            }
+        }
+        Divider(u)
+        TimeRow(u, Icons.Filled.DateRange, "End", end) {
+            pickMinute(context, end) {
+                end = it
+                BlockerPrefs.saveSocialEndMinute(context, it)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeRow(
+    u: Dp,
+    icon: ImageVector,
+    title: String,
+    minute: Int,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = u * 12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(u, icon)
+        Spacer(Modifier.width(u * 12))
+        Label(title, u * 14, Modifier.weight(1f))
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(u * 12))
+                .background(Color.White.copy(alpha = 0.12f))
+                .padding(horizontal = u * 14, vertical = u * 8),
+        ) {
+            Label(formatMinute(minute), u * 14, fontFamily = PoppinsFamily)
+        }
+    }
+}
+
+private fun pickMinute(context: Context, minute: Int, onPicked: (Int) -> Unit) {
+    TimePickerDialog(
+        context,
+        { _, hour, min -> onPicked(hour * 60 + min) },
+        minute / 60,
+        minute % 60,
+        true,
+    ).show()
+}
+
+private fun formatMinute(minute: Int): String =
+    "%02d:%02d".format(minute / 60, minute % 60)
+
+@Composable
 private fun ToggleListOptions(u: Dp, options: List<ToggleSpec>) {
     var mask by rememberSaveable { mutableStateOf(0) }
     options.forEachIndexed { i, spec ->
@@ -300,20 +398,6 @@ private fun ToggleListOptions(u: Dp, options: List<ToggleSpec>) {
         ) { mask = mask xor bit }
     }
 }
-
-private val SocialBlockOptions = listOf(
-    ToggleSpec("Block Whatsapp Channels", icon = Icons.Filled.Call),
-    ToggleSpec("Block Telegram Search", icon = Icons.Filled.Send),
-    ToggleSpec("Block Facebook Search", icon = Icons.Filled.Person),
-    ToggleSpec("Block Instagram Search", icon = Icons.Filled.AccountCircle),
-    ToggleSpec("Block Instagram Reels", icon = Icons.Filled.PlayArrow),
-    ToggleSpec("Block X (Twitter) Search", icon = Icons.Filled.Close),
-    ToggleSpec("Block Snapchat Search", icon = Icons.Filled.AccountBox),
-    ToggleSpec("Block Snapchat Stories", icon = Icons.Filled.Share),
-    ToggleSpec("Block Youtube Search", icon = Icons.Filled.Search),
-    ToggleSpec("Block Youtube Shorts", icon = Icons.Filled.KeyboardArrowUp),
-    ToggleSpec("Block Youtube Incognito", icon = Icons.Filled.Menu),
-)
 
 private val NotificationBlockOptions = listOf(
     ToggleSpec("Block all notifications", "Silence every app alert while focusing", Icons.Filled.Notifications),

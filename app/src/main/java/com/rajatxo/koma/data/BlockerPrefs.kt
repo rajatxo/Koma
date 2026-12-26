@@ -3,6 +3,7 @@ package com.rajatxo.koma.data
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import java.time.LocalTime
 
 /** Local settings shared by the blocker screens and the accessibility service. */
 object BlockerPrefs {
@@ -10,6 +11,10 @@ object BlockerPrefs {
     private const val KeyBlockedApps = "blocked_apps"
     private const val KeyDnsProvider = "dns_provider"
     private const val KeyKeywordFilter = "keyword_filter"
+    private const val KeySocialBlockedApps = "social_blocked_apps"
+    private const val KeySocialSchedule = "social_schedule"
+    private const val KeySocialStart = "social_start_minute"
+    private const val KeySocialEnd = "social_end_minute"
 
     fun blockedApps(context: Context): Set<String> =
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
@@ -18,6 +23,53 @@ object BlockerPrefs {
     fun saveBlockedApps(context: Context, apps: Set<String>) {
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putStringSet(KeyBlockedApps, apps).apply()
+    }
+
+    fun socialBlockedApps(context: Context): Set<String> =
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+            .getStringSet(KeySocialBlockedApps, emptySet())?.toSet().orEmpty()
+
+    fun saveSocialBlockedApps(context: Context, apps: Set<String>) {
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
+            .putStringSet(KeySocialBlockedApps, apps).apply()
+    }
+
+    fun socialScheduleEnabled(context: Context): Boolean =
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+            .getBoolean(KeySocialSchedule, false)
+
+    fun saveSocialScheduleEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
+            .putBoolean(KeySocialSchedule, enabled).apply()
+    }
+
+    fun socialStartMinute(context: Context): Int =
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+            .getInt(KeySocialStart, 22 * 60)
+
+    fun saveSocialStartMinute(context: Context, minute: Int) {
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
+            .putInt(KeySocialStart, minute).apply()
+    }
+
+    fun socialEndMinute(context: Context): Int =
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+            .getInt(KeySocialEnd, 7 * 60)
+
+    fun saveSocialEndMinute(context: Context, minute: Int) {
+        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
+            .putInt(KeySocialEnd, minute).apply()
+    }
+
+    /** Off schedule means all day. Overnight windows like 22:00-07:00 wrap midnight. */
+    fun socialBlockActive(context: Context): Boolean {
+        if (!socialScheduleEnabled(context)) return true
+        val start = socialStartMinute(context)
+        val end = socialEndMinute(context)
+        if (start == end) return true
+        val now = LocalTime.now()
+        val minute = now.hour * 60 + now.minute
+        return if (start < end) minute in start until end else minute >= start || minute < end
     }
 
     fun keywordFilter(context: Context): Boolean =
