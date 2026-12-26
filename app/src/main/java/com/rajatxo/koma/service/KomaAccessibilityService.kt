@@ -63,7 +63,8 @@ class KomaAccessibilityService : AccessibilityService() {
         val source = event.source
             ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return
-        if (!source.isEditable || source.isPassword) return
+        val canSetText = (source.actions and AccessibilityNodeInfo.ACTION_SET_TEXT) != 0
+        if ((!source.isEditable && !canSetText) || source.isPassword) return
         if (!looksLikeSearchField(source)) return
         val text = source.text?.toString()
             ?: event.text?.joinToString(" ").orEmpty()
@@ -88,7 +89,9 @@ class KomaAccessibilityService : AccessibilityService() {
         ).joinToString(" ").lowercase()
         // A chat composer that happens to mention "search" stays untouched.
         if (ChatFieldTokens.any { it in label }) return false
-        return SearchFieldTokens.any { it in label }
+        if (SearchFieldTokens.any { it in label }) return true
+        // Browser web inputs often carry no search hint; treat their non-chat fields as search.
+        return node.packageName?.toString() in BrowserPackages
     }
 
     private fun isKeyboardPackage(pkg: String): Boolean {
@@ -153,5 +156,15 @@ class KomaAccessibilityService : AccessibilityService() {
             "type url", "enter url",
         )
         val ChatFieldTokens = listOf("message", "chat", "send", "reply", "comment")
+        val BrowserPackages = setOf(
+            "com.brave.browser", "com.brave.browser_beta", "com.brave.browser_nightly",
+            "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
+            "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.focus",
+            "com.microsoft.emmx", "com.opera.browser", "com.opera.mini.native",
+            "com.sec.android.app.sbrowser", "com.duckduckgo.mobile.android",
+            "com.google.android.googlequicksearchbox", "com.vivaldi.browser",
+            "com.kiwibrowser.browser", "com.ecosia.android", "com.yandex.browser",
+            "com.qwant.liberty",
+        )
     }
 }
