@@ -7,6 +7,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.rajatxo.koma.ui.KomaRoot
 import com.rajatxo.koma.service.FocusService
+import com.rajatxo.koma.service.KomaGuardService
 import com.rajatxo.koma.ui.screens.warmChains
 import com.rajatxo.koma.ui.screens.warmDetoxCardLight
 import com.rajatxo.koma.ui.screens.warmDetoxCovers
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
         val display = resources.displayMetrics
         warmChains(watchRadius(display.widthPixels.toFloat()), cacheDir)
         FocusService.prepare(this)
+        KomaGuardService.sync(this)
 
         // Everything else the tabs need, built while the splash is on screen.
         val appContext = applicationContext

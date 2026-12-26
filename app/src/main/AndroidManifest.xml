@@ -76,6 +76,16 @@
             </intent-filter>
         </service>
 
+        <!-- Keeps the process alive while any app, website or social rule is enabled. -->
+        <service
+            android:name=".service.KomaGuardService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps Koma's accessibility-based app, website and social blockers running in the background." />
+        </service>
+
         <!-- The countdown in the shade while a focus session runs. -->
         <service
             android:name=".service.FocusService"

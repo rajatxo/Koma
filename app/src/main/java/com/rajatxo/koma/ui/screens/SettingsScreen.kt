@@ -183,12 +183,12 @@ fun SettingsScreen(onClose: () -> Unit) {
                 PermissionDivider(w)
                 PermissionRow(
                     w, R.drawable.ic_blocker, "Notification access",
-                    "Lets Koma mute selected app alerts.", notificationAccess,
+                    "Lets Koma verify YouTube videos in Study Mode and mute alerts.", notificationAccess,
                 ) { openNotificationAccessSettings(context) }
                 PermissionDivider(w)
                 PermissionRow(
                     w, R.drawable.ic_accessibility, "Accessibility",
-                    "Lets Koma close blocked apps and filter search keywords.", accessibility,
+                    "Lets Koma block apps, social screens, websites and run Study Mode.", accessibility,
                 ) { openAccessibilitySettings(context) }
                 PermissionDivider(w)
                 PermissionRow(

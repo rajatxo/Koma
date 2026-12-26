@@ -3,6 +3,7 @@ package com.rajatxo.koma.data
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import com.rajatxo.koma.service.KomaGuardService
 
 /** Local settings shared by the blocker screens and the accessibility service. */
 object BlockerPrefs {
@@ -18,6 +19,12 @@ object BlockerPrefs {
     const val SocialFacebookReels = "fb_reels"
     const val SocialYouTubeShorts = "yt_shorts"
     const val SocialSnapchatReels = "sc_stories"
+    const val SocialYouTubeStudy = "yt_study"
+
+    private val KnownSocialFeatures = setOf(
+        SocialInstagramReels, SocialFacebookReels, SocialYouTubeShorts,
+        SocialSnapchatReels, SocialYouTubeStudy,
+    )
 
     fun blockedApps(context: Context): Set<String> {
         val prefs = context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
@@ -33,6 +40,7 @@ object BlockerPrefs {
     fun saveBlockedApps(context: Context, apps: Set<String>) {
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putStringSet(KeyBlockedApps, apps).apply()
+        KomaGuardService.sync(context)
     }
 
     fun blockedWebsites(context: Context): Set<String> =
@@ -43,6 +51,7 @@ object BlockerPrefs {
         val clean = websites.mapNotNull { normalizeWebsite(it) }.toSet()
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putStringSet(KeyBlockedWebsites, clean).apply()
+        KomaGuardService.sync(context)
     }
 
     /** Host only, e.g. https://www.Example.com/path -> example.com. */
@@ -65,11 +74,15 @@ object BlockerPrefs {
 
     fun socialFeatures(context: Context): Set<String> =
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
-            .getStringSet(KeySocialFeatures, emptySet())?.toSet().orEmpty()
+            .getStringSet(KeySocialFeatures, emptySet()).orEmpty()
+            .filter { it in KnownSocialFeatures }
+            .toSet()
 
     fun saveSocialFeatures(context: Context, features: Set<String>) {
+        val clean = features.filter { it in KnownSocialFeatures }.toSet()
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
-            .putStringSet(KeySocialFeatures, features).apply()
+            .putStringSet(KeySocialFeatures, clean).apply()
+        KomaGuardService.sync(context)
     }
 
     fun keywordFilter(context: Context): Boolean =
@@ -79,7 +92,14 @@ object BlockerPrefs {
     fun saveKeywordFilter(context: Context, enabled: Boolean) {
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE).edit()
             .putBoolean(KeyKeywordFilter, enabled).apply()
+        KomaGuardService.sync(context)
     }
+
+    fun anyProtectionEnabled(context: Context): Boolean =
+        blockedApps(context).isNotEmpty() ||
+            blockedWebsites(context).isNotEmpty() ||
+            socialFeatures(context).isNotEmpty() ||
+            keywordFilter(context)
 
     fun dnsProvider(context: Context): String? =
         context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)

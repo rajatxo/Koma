@@ -303,26 +303,32 @@ private val SocialBlockOptions = listOf(
     SocialToggleSpec(
         BlockerPrefs.SocialInstagramReels,
         "Block Instagram Reels",
-        "Best effort · backs out of Reels",
+        "Backs out of Reels instantly",
         Icons.Filled.PlayArrow,
     ),
     SocialToggleSpec(
         BlockerPrefs.SocialFacebookReels,
         "Block Facebook Reels",
-        "Best effort · backs out of Reels",
+        "Backs out of Reels instantly",
         Icons.Filled.ThumbUp,
     ),
     SocialToggleSpec(
         BlockerPrefs.SocialYouTubeShorts,
         "Block Youtube Shorts",
-        "Best effort · backs out of Shorts",
+        "Backs out of Shorts instantly",
         Icons.Filled.KeyboardArrowUp,
     ),
     SocialToggleSpec(
         BlockerPrefs.SocialSnapchatReels,
         "Block Snapchat Reels",
-        "Best effort · backs out of Stories and Spotlight",
+        "Backs out of Stories and Spotlight",
         Icons.Filled.Share,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialYouTubeStudy,
+        "YouTube Study Mode",
+        "Search only · blocks home feed and non-study videos",
+        Icons.Filled.Search,
     ),
 )
 
