@@ -100,22 +100,35 @@ fun BlockerCard(
                 maxLines = 1,
             )
             Spacer(Modifier.height(u * 18))
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = width * 0.04f)
-                    .background(SectionCardColor, RoundedCornerShape(u * 24))
-                    .padding(horizontal = u * 22, vertical = u * 4),
+                    .padding(horizontal = width * 0.04f),
             ) {
-                when (i) {
-                    0 -> MindfulOptions(u)
-                    1 -> PornBlockerOptions(u)
-                    2 -> SocialBlockerOptions(u)
-                    3 -> ToggleListOptions(u, NotificationBlockOptions)
-                    4 -> ToggleListOptions(u, GeneralBlockOptions)
-                    5 -> ToggleListOptions(u, CustomBlockOptions)
-                    else -> ToggleListOptions(u, AlertsReminderOptions)
+                val shape = RoundedCornerShape(u * 24)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(SectionCardColor, shape)
+                        .padding(horizontal = u * 22, vertical = u * 4),
+                ) {
+                    when (i) {
+                        0 -> MindfulOptions(u)
+                        1 -> PornBlockerOptions(u)
+                        2 -> SocialBlockerOptions(u)
+                        3 -> ToggleListOptions(u, NotificationBlockOptions)
+                        4 -> ToggleListOptions(u, GeneralBlockOptions)
+                        5 -> ToggleListOptions(u, CustomBlockOptions)
+                        else -> ToggleListOptions(u, AlertsReminderOptions)
+                    }
                 }
+                ComingSoonOverlay(
+                    modifier = Modifier.matchParentSize(),
+                    shape = shape,
+                    iconSize = u * 28,
+                    textSize = u * 16,
+                )
             }
         }
     }
@@ -124,9 +137,9 @@ fun BlockerCard(
 /** Rows inside the Mindful Launch section. */
 @Composable
 private fun MindfulOptions(u: Dp) {
-    var breathe by rememberSaveable { mutableStateOf(true) }
+    var breathe by rememberSaveable { mutableStateOf(false) }
     var askWhy by rememberSaveable { mutableStateOf(false) }
-    var showTime by rememberSaveable { mutableStateOf(true) }
+    var showTime by rememberSaveable { mutableStateOf(false) }
     var holdToOpen by rememberSaveable { mutableStateOf(false) }
     var wait by rememberSaveable { mutableStateOf("10s") }
     var allowance by rememberSaveable { mutableStateOf("5") }
@@ -183,7 +196,7 @@ private fun PornBlockerOptions(u: Dp) {
     }
 
     val provider = DnsPresets.firstOrNull { it.id == providerId } ?: DnsPresets.first()
-    val filterOn = !dnsHost.isNullOrBlank()
+    val filterOn = !BlockerPrefs.ComingSoonLocked && !dnsHost.isNullOrBlank()
 
     Row(
         Modifier.fillMaxWidth().padding(vertical = u * 12),

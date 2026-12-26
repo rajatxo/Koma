@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -90,9 +95,8 @@ internal fun loadIcon(pm: PackageManager, packageName: String): ImageBitmap? {
 @Composable
 internal fun DetoxGroupsSection(width: Dp) {
     val context = LocalContext.current
-    var blockedApps by remember { mutableStateOf(BlockerPrefs.blockedApps(context)) }
-    var blockedWebsites by remember { mutableStateOf(BlockerPrefs.blockedWebsites(context)) }
-    var picker by remember { mutableStateOf<BlockPickerMode?>(null) }
+    val blockedApps = remember { BlockerPrefs.blockedApps(context) }
+    val blockedWebsites = remember { BlockerPrefs.blockedWebsites(context) }
 
     val cardWidth = width * 0.41f
     LazyRow(
@@ -103,50 +107,61 @@ internal fun DetoxGroupsSection(width: Dp) {
         horizontalArrangement = Arrangement.spacedBy(width * 0.026f),
     ) {
         item(key = "block_apps") {
-            BlockAppsCard(
-                cardWidth = cardWidth,
-                blockedApps = blockedApps,
-                onClick = { picker = BlockPickerMode.Apps },
-            )
+            BlockAppsCard(cardWidth = cardWidth, blockedApps = blockedApps)
         }
         item(key = "block_websites") {
-            BlockWebsiteCard(
-                cardWidth = cardWidth,
-                blockedWebsites = blockedWebsites,
-                onClick = { picker = BlockPickerMode.Websites },
-            )
+            BlockWebsiteCard(cardWidth = cardWidth, blockedWebsites = blockedWebsites)
         }
         item(key = "custom") {
             DetoxCustomGroupCard(cardWidth = cardWidth)
         }
     }
+}
 
-    picker?.let { mode ->
-        BlockPickerDialog(
-            mode = mode,
-            blockedApps = blockedApps,
-            blockedWebsites = blockedWebsites,
-            onAppsChange = {
-                blockedApps = it
-                BlockerPrefs.saveBlockedApps(context, it)
-            },
-            onWebsitesChange = {
-                blockedWebsites = it
-                BlockerPrefs.saveBlockedWebsites(context, it)
-            },
-            onClose = { picker = null },
-        )
+@Composable
+internal fun ComingSoonOverlay(
+    modifier: Modifier = Modifier,
+    shape: Shape,
+    iconSize: Dp,
+    textSize: Dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = {},
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = "Coming Soon",
+                tint = KomaColors.Gold,
+                modifier = Modifier.size(iconSize),
+            )
+            Spacer(Modifier.height(iconSize * 0.2f))
+            Text(
+                text = "Coming Soon",
+                color = KomaColors.Gold,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { textSize.toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
-private fun BlockAppsCard(
-    cardWidth: Dp,
-    blockedApps: Set<String>,
-    onClick: () -> Unit,
-) {
+private fun BlockAppsCard(cardWidth: Dp, blockedApps: Set<String>) {
     val packages = remember(blockedApps) { blockedApps.sorted() }
-    BlockGroupCard(cardWidth = cardWidth, title = "Block apps", onClick = onClick) {
+    BlockGroupCard(cardWidth = cardWidth, title = "Block apps") {
         CardPreviewGrid(cardWidth = cardWidth, extra = packages.size - 3) { slot ->
             AppIconSlot(packages.getOrNull(slot), iconSize(cardWidth))
         }
@@ -154,13 +169,9 @@ private fun BlockAppsCard(
 }
 
 @Composable
-private fun BlockWebsiteCard(
-    cardWidth: Dp,
-    blockedWebsites: Set<String>,
-    onClick: () -> Unit,
-) {
+private fun BlockWebsiteCard(cardWidth: Dp, blockedWebsites: Set<String>) {
     val sites = remember(blockedWebsites) { blockedWebsites.sorted() }
-    BlockGroupCard(cardWidth = cardWidth, title = "Block website", onClick = onClick) {
+    BlockGroupCard(cardWidth = cardWidth, title = "Block website") {
         CardPreviewGrid(cardWidth = cardWidth, extra = sites.size - 3) { slot ->
             WebsiteSlot(sites.getOrNull(slot), iconSize(cardWidth))
         }
@@ -173,16 +184,13 @@ private fun iconSize(cardWidth: Dp): Dp = cardWidth * 0.315f * 0.93f
 private fun BlockGroupCard(
     cardWidth: Dp,
     title: String,
-    onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val titleSize = with(density) { (cardWidth * 0.092f).toSp() }
     val cardScale = 0.93f
     Column(
-        modifier = Modifier
-            .width(cardWidth)
-            .clickable(role = Role.Button, onClick = onClick),
+        modifier = Modifier.width(cardWidth),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -190,11 +198,23 @@ private fun BlockGroupCard(
                 .fillMaxWidth(cardScale)
                 .aspectRatio(1.02f)
                 .detoxCard()
-                .glossyRim(DetoxCardShape)
-                .padding(cardWidth * 0.10f * cardScale),
+                .glossyRim(DetoxCardShape),
             contentAlignment = Alignment.Center,
         ) {
-            content()
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(cardWidth * 0.10f * cardScale),
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+            ComingSoonOverlay(
+                modifier = Modifier.matchParentSize(),
+                shape = DetoxCardShape,
+                iconSize = cardWidth * 0.18f,
+                textSize = cardWidth * 0.098f,
+            )
         }
         Spacer(Modifier.height(cardWidth * 0.085f))
         Text(
@@ -386,6 +406,12 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
                     }
                 }
             }
+            ComingSoonOverlay(
+                modifier = Modifier.matchParentSize(),
+                shape = DetoxCardShape,
+                iconSize = cardWidth * 0.18f,
+                textSize = cardWidth * 0.098f,
+            )
         }
         Spacer(Modifier.height(cardWidth * 0.085f))
         Text(

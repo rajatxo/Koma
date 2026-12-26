@@ -573,7 +573,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                         ) {
                             Text(
                                 text = "New features are coming soon",
-                                color = KomaColors.Cream.copy(alpha = 0.55f),
+                                color = KomaColors.Gold.copy(alpha = 0.9f),
                                 fontFamily = PoppinsFamily,
                                 fontSize = with(LocalDensity.current) {
                                     (uiW * 0.036f).toSp()

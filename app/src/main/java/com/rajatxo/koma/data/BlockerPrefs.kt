@@ -21,12 +21,16 @@ object BlockerPrefs {
     const val SocialSnapchatReels = "sc_stories"
     const val SocialYouTubeStudy = "yt_study"
 
+    /** Blocker page is parked behind Coming Soon: keep stored settings dormant and all rules off. */
+    const val ComingSoonLocked = true
+
     private val KnownSocialFeatures = setOf(
         SocialInstagramReels, SocialFacebookReels, SocialYouTubeShorts,
         SocialSnapchatReels, SocialYouTubeStudy,
     )
 
     fun blockedApps(context: Context): Set<String> {
+        if (ComingSoonLocked) return emptySet()
         val prefs = context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
         val current = prefs.getStringSet(KeyBlockedApps, emptySet())?.toSet().orEmpty()
         val legacy = prefs.getStringSet(KeyLegacySocialApps, emptySet())?.toSet().orEmpty()
@@ -44,7 +48,8 @@ object BlockerPrefs {
     }
 
     fun blockedWebsites(context: Context): Set<String> =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+        if (ComingSoonLocked) emptySet()
+        else context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
             .getStringSet(KeyBlockedWebsites, emptySet())?.toSet().orEmpty()
 
     fun saveBlockedWebsites(context: Context, websites: Set<String>) {
@@ -73,7 +78,8 @@ object BlockerPrefs {
         blocked.any { host == it || host.endsWith(".$it") }
 
     fun socialFeatures(context: Context): Set<String> =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+        if (ComingSoonLocked) emptySet()
+        else context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
             .getStringSet(KeySocialFeatures, emptySet()).orEmpty()
             .filter { it in KnownSocialFeatures }
             .toSet()
@@ -86,7 +92,8 @@ object BlockerPrefs {
     }
 
     fun keywordFilter(context: Context): Boolean =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+        if (ComingSoonLocked) false
+        else context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
             .getBoolean(KeyKeywordFilter, false)
 
     fun saveKeywordFilter(context: Context, enabled: Boolean) {
@@ -96,13 +103,15 @@ object BlockerPrefs {
     }
 
     fun anyProtectionEnabled(context: Context): Boolean =
-        blockedApps(context).isNotEmpty() ||
+        if (ComingSoonLocked) false
+        else blockedApps(context).isNotEmpty() ||
             blockedWebsites(context).isNotEmpty() ||
             socialFeatures(context).isNotEmpty() ||
             keywordFilter(context)
 
     fun dnsProvider(context: Context): String? =
-        context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
+        if (ComingSoonLocked) null
+        else context.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
             .getString(KeyDnsProvider, null)
 
     fun saveDnsProvider(context: Context, id: String) {
