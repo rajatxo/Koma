@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
+import com.rajatxo.koma.ui.components.ArmillaryHourglass
 import com.rajatxo.koma.ui.components.MetallicPocketWatch
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.rememberCurrentHandAngles
@@ -339,7 +342,10 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
     }
 }
 
-/** Home — the live pocket watch on the canvas, under the wordmark header. */
+/** Swipe order: pocket watch, armillary hourglass; new pages go after these. */
+private const val HomePageCount = 2
+
+/** Home — swipeable art pages under the wordmark header. */
 @Composable
 private fun HomePage() {
     val time by rememberCurrentHandAngles()
@@ -351,12 +357,22 @@ private fun HomePage() {
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
+        val pagerState = rememberPagerState(pageCount = { HomePageCount })
         val watchWidth = minOf(maxWidth * 0.72f, maxHeight * 0.55f)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            MetallicPocketWatch(
-                handAngles = { time },
-                watchWidth = watchWidth,
-            )
+        val globeSize = minOf(maxWidth * 0.89f, maxHeight * 0.80f)
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when (page) {
+                    0 -> MetallicPocketWatch(
+                        handAngles = { time },
+                        watchWidth = watchWidth,
+                    )
+                    1 -> ArmillaryHourglass(globeSize = globeSize)
+                }
+            }
         }
     }
 }
