@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -342,13 +340,14 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
     }
 }
 
-/** Swipe order: pocket watch, armillary hourglass; new pages go after these. */
-private const val HomePageCount = 2
+/** Home clock styles: new ones go at the end of this list. */
+private val HomeClockLabels = listOf("Pocket watch", "Armillary")
 
-/** Home — swipeable art pages under the wordmark header. */
+/** Home — one selected clock style at the centre, picked with the top buttons. */
 @Composable
 private fun HomePage() {
     val time by rememberCurrentHandAngles()
+    var selectedClock by rememberSaveable { mutableStateOf(0) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -357,20 +356,58 @@ private fun HomePage() {
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
-        val pagerState = rememberPagerState(pageCount = { HomePageCount })
+        val width = komaDesignWidth(maxWidth, maxHeight)
         val watchWidth = minOf(maxWidth * 0.72f, maxHeight * 0.55f)
         val globeSize = minOf(maxWidth * 0.89f, maxHeight * 0.80f)
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                when (page) {
-                    0 -> MetallicPocketWatch(
-                        handAngles = { time },
-                        watchWidth = watchWidth,
+
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            when (selectedClock) {
+                0 -> MetallicPocketWatch(
+                    handAngles = { time },
+                    watchWidth = watchWidth,
+                )
+                else -> ArmillaryHourglass(
+                    globeSize = globeSize,
+                    samples = 1,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = maxHeight * 0.012f + width * 0.12f),
+            horizontalArrangement = Arrangement.spacedBy(maxWidth * 0.03f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HomeClockLabels.forEachIndexed { index, label ->
+                val selected = selectedClock == index
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (selected) KomaColors.Sage.copy(alpha = 0.16f)
+                            else KomaColors.Card.copy(alpha = 0.70f),
+                        )
+                        .border(
+                            width = width * 0.0028f,
+                            color = if (selected) KomaColors.Sage else KomaColors.Line,
+                            shape = RoundedCornerShape(50),
+                        )
+                        .clickable { selectedClock = index }
+                        .padding(
+                            horizontal = width * 0.055f,
+                            vertical = maxHeight * 0.012f,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) KomaColors.Sage else KomaColors.Muted,
+                        fontFamily = CalSansFamily,
+                        fontSize = with(LocalDensity.current) { (width * 0.038f).toSp() },
+                        maxLines = 1,
                     )
-                    1 -> ArmillaryHourglass(globeSize = globeSize)
                 }
             }
         }

@@ -3,10 +3,12 @@ package com.rajatxo.koma.ui.components
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -40,16 +42,35 @@ fun ArmillaryHourglass(
 ) {
     val sized = modifier.size(globeSize)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GlobeShader(sized, yaw, pitch, samples.coerceIn(1, 4))
+        Box(sized, contentAlignment = Alignment.Center) {
+            GlobeShader(
+                modifier = Modifier
+                    .size(globeSize * RenderScale)
+                    .graphicsLayer {
+                        scaleX = 1f / RenderScale
+                        scaleY = 1f / RenderScale
+                    },
+                yaw = yaw,
+                pitch = pitch,
+                samples = samples.coerceIn(1, 4),
+            )
+        }
     } else {
         Spacer(sized)
     }
 }
 
+// The ray march is heavy on phones: rasterise at reduced resolution, then scale the cached layer.
+private const val RenderScale = 0.7f
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 private fun GlobeShader(modifier: Modifier, yaw: Float, pitch: Float, samples: Int) {
-    val shader = remember { RuntimeShader(GLOBE_AGSL) }
+    val shader = remember { runCatching { RuntimeShader(GLOBE_AGSL) }.getOrNull() }
+    if (shader == null) {
+        Spacer(modifier)
+        return
+    }
     Spacer(
         modifier
             // Offscreen: rendered once, then reused as a texture.
