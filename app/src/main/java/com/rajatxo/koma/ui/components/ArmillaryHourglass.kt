@@ -139,8 +139,8 @@ fun ArmillaryHourglass(
         drawLine(
             brush = Brush.horizontalGradient(
                 colors = listOf(bronzeDark, paleGold, bronzeMid),
-                start = Offset(cx - w * 0.009f, cy),
-                end = Offset(cx + w * 0.009f, cy),
+                startX = cx - w * 0.009f,
+                endX = cx + w * 0.009f,
             ),
             start = Offset(cx, cy - outerR),
             end = Offset(cx, cy + outerR),
@@ -299,8 +299,8 @@ fun ArmillaryHourglass(
             drawLine(
                 brush = Brush.horizontalGradient(
                     colors = listOf(bronzeDark, paleGold, bronzeMid, bronzeDark),
-                    start = Offset(x - w * 0.008f, cy),
-                    end = Offset(x + w * 0.008f, cy),
+                    startX = x - w * 0.008f,
+                    endX = x + w * 0.008f,
                 ),
                 start = Offset(x, cy - w * 0.190f),
                 end = Offset(x, cy + w * 0.190f),
