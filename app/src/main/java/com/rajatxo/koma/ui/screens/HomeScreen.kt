@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
+import com.rajatxo.koma.ui.components.MetallicPocketWatch
 import com.rajatxo.koma.ui.components.glowBackground
+import com.rajatxo.koma.ui.components.rememberCurrentHandAngles
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.komaIsLandscape
 import com.rajatxo.koma.ui.foundation.KomaTab
@@ -108,6 +110,7 @@ fun HomeScreen() {
             label = "tabPage",
         ) { tab ->
             when (tab) {
+                KomaTab.Home -> HomePage()
                 KomaTab.Timer -> TimerScreen()
                 KomaTab.Blocker -> BlockerScreen()
                 else -> TabPage(width = width)
@@ -333,6 +336,28 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
                 .size(width * 0.088f)
                 .clickable { onProfile() },
         )
+    }
+}
+
+/** Home — the live pocket watch on the canvas, under the wordmark header. */
+@Composable
+private fun HomePage() {
+    val time by rememberCurrentHandAngles()
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            ),
+    ) {
+        val watchWidth = minOf(maxWidth * 0.72f, maxHeight * 0.55f)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            MetallicPocketWatch(
+                handAngles = { time },
+                watchWidth = watchWidth,
+            )
+        }
     }
 }
 
