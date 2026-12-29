@@ -359,6 +359,12 @@ private fun HomePage() {
         val width = komaDesignWidth(maxWidth, maxHeight)
         val watchWidth = minOf(maxWidth * 0.72f, maxHeight * 0.55f)
         val globeSize = minOf(maxWidth * 0.89f, maxHeight * 0.80f)
+        val buttonsTop = maxHeight * 0.012f + width * 0.12f
+        val buttonGap = maxWidth * 0.03f
+        val buttonPadH = width * 0.055f
+        val buttonPadV = maxHeight * 0.012f
+        val buttonBorder = width * 0.0028f
+        val buttonFont = with(LocalDensity.current) { (width * 0.038f).toSp() }
 
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when (selectedClock) {
@@ -376,8 +382,8 @@ private fun HomePage() {
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = maxHeight * 0.012f + width * 0.12f),
-            horizontalArrangement = Arrangement.spacedBy(maxWidth * 0.03f),
+                .padding(top = buttonsTop),
+            horizontalArrangement = Arrangement.spacedBy(buttonGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HomeClockLabels.forEachIndexed { index, label ->
@@ -390,14 +396,14 @@ private fun HomePage() {
                             else KomaColors.Card.copy(alpha = 0.70f),
                         )
                         .border(
-                            width = width * 0.0028f,
+                            width = buttonBorder,
                             color = if (selected) KomaColors.Sage else KomaColors.Line,
                             shape = RoundedCornerShape(50),
                         )
                         .clickable { selectedClock = index }
                         .padding(
-                            horizontal = width * 0.055f,
-                            vertical = maxHeight * 0.012f,
+                            horizontal = buttonPadH,
+                            vertical = buttonPadV,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -405,7 +411,7 @@ private fun HomePage() {
                         text = label,
                         color = if (selected) KomaColors.Sage else KomaColors.Muted,
                         fontFamily = CalSansFamily,
-                        fontSize = with(LocalDensity.current) { (width * 0.038f).toSp() },
+                        fontSize = buttonFont,
                         maxLines = 1,
                     )
                 }
