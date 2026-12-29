@@ -372,7 +372,10 @@ private fun HomePage() {
                     handAngles = { time },
                     watchWidth = watchWidth,
                 )
-                else -> ArmillaryHourglass(globeSize = globeSize)
+                else -> ArmillaryHourglass(
+                    globeSize = globeSize,
+                    samples = 1,
+                )
             }
         }
 
