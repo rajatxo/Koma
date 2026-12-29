@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.components.ArmillaryHourglass
+import com.rajatxo.koma.ui.components.DragonflyPocketWatch
 import com.rajatxo.koma.ui.components.MetallicPocketWatch
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.rememberCurrentHandAngles
@@ -341,7 +342,7 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
 }
 
 /** Home clock styles: new ones go at the end of this list. */
-private val HomeClockLabels = listOf("Pocket watch", "Armillary")
+private val HomeClockLabels = listOf("Pocket watch", "Armillary", "Dragonfly")
 
 /** Home — one selected clock style at the centre, picked with the top buttons. */
 @Composable
@@ -372,7 +373,8 @@ private fun HomePage() {
                     handAngles = { time },
                     watchWidth = watchWidth,
                 )
-                else -> ArmillaryHourglass(globeSize = globeSize)
+                1 -> ArmillaryHourglass(globeSize = globeSize)
+                else -> DragonflyPocketWatch(watchWidth = watchWidth)
             }
         }
 
