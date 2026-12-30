@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,6 +110,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -335,7 +337,7 @@ private fun blendStops(bg: Color): Array<Pair<Float, Color>> {
 // Detox covers. These are temporary Pinterest references; AI artwork can
 // replace them with the same 3:4 portrait ratio and filenames.
 private data class DetoxActivity(
-    val cover: Int,
+    val cover: Int?, // null = the living garden, drawn in code (DetoxGarden.kt)
     val title: String,
     val duration: String,
 )
@@ -345,6 +347,7 @@ private val DetoxActivities = listOf(
     DetoxActivity(R.drawable.detox_cover_walk, "Walk", "30m"),
     DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30m"),
     DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1h"),
+    DetoxActivity(null, "Garden", "20m"),
 )
 
 // Decoded cover art, warmed during the splash so the carousel opens instantly.
@@ -352,11 +355,13 @@ private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageB
 
 internal fun warmDetoxCovers(context: Context) {
     val res = context.applicationContext.resources
+    warmDetoxGarden()
     DetoxActivities.forEach { activity ->
-        if (!DetoxCoverCache.containsKey(activity.cover)) {
+        val cover = activity.cover ?: return@forEach
+        if (!DetoxCoverCache.containsKey(cover)) {
             runCatching {
-                BitmapFactory.decodeResource(res, activity.cover)?.let {
-                    DetoxCoverCache[activity.cover] = it.asImageBitmap()
+                BitmapFactory.decodeResource(res, cover)?.let {
+                    DetoxCoverCache[cover] = it.asImageBitmap()
                 }
             }
         }
@@ -398,12 +403,17 @@ private fun smoothstep(from: Float, to: Float, x: Float): Float {
  * Detox tab page. HomeScreen owns the header row and bottom nav; its title slot
  * should call [DetoxMorphTitle].
  *
- * A full-bleed, swipeable cover carousel at the top (four test images for now).
+ * A full-bleed, swipeable cover carousel at the top (four test images and the living garden).
  * Scrolling up moves the cover together with the cards below it while it blurs
  * and fades, and a fixed blur fade covers whatever passes under the header.
  */
 @Composable
-fun BlockerScreen(modifier: Modifier = Modifier) {
+fun BlockerScreen(
+    modifier: Modifier = Modifier,
+    onBlockApps: () -> Unit = {},
+    onBlockWebsites: () -> Unit = {},
+    onCreateGroup: () -> Unit = {},
+) {
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     BoxWithConstraints(
@@ -598,7 +608,7 @@ fun BlockerScreen(modifier: Modifier = Modifier) {
                                 maxLines = 1,
                             )
                             Spacer(Modifier.height(uiW * 0.035f))
-                            DetoxGroupsSection(width = uiW)
+                            DetoxGroupsSection(uiW, onBlockApps, onBlockWebsites, onCreateGroup)
                             Spacer(Modifier.height(uiW * 0.04f))
                             BlockerCard(
                                 width = uiW,
@@ -799,6 +809,7 @@ private fun DetoxCoverCarousel(
                     page = page,
                     pagerState = pagerState,
                     swipeCurve = { swipeCurve },
+                    scrollProgress = scrollProgress,
                     width = width,
                     height = height,
                 )
@@ -819,11 +830,12 @@ private fun DetoxCoverPage(
     page: Int,
     pagerState: PagerState,
     swipeCurve: () -> Float,
+    scrollProgress: () -> Float,
     width: Dp,
     height: Dp,
 ) {
     val activity = DetoxActivities[page % DetoxActivities.size]
-    val cover = rememberDetoxCover(activity.cover)
+    val cover = activity.cover?.let { rememberDetoxCover(it) }
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
@@ -861,7 +873,13 @@ private fun DetoxCoverPage(
                     scaleY = scale
                     translationX = d * size.width * SWIPE_MEDIA_TRAVEL
                 }
-            if (cover != null) {
+            if (activity.cover == null) {
+                DetoxGarden(
+                    modifier = coverModifier,
+                    // Rests while it is swiped away or scrolled out of sight.
+                    active = { abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
+                )
+            } else if (cover != null) {
                 Image(
                     bitmap = cover,
                     contentDescription = activity.title,
@@ -1184,7 +1202,12 @@ internal fun loadIcon(pm: PackageManager, packageName: String): ImageBitmap? {
 }
 
 @Composable
-internal fun DetoxGroupsSection(width: Dp) {
+internal fun DetoxGroupsSection(
+    width: Dp,
+    onBlockApps: () -> Unit = {},
+    onBlockWebsites: () -> Unit = {},
+    onCreateGroup: () -> Unit = {},
+) {
     val context = LocalContext.current
     val blockedApps = remember { BlockerPrefs.blockedApps(context) }
     val blockedWebsites = remember { BlockerPrefs.blockedWebsites(context) }
@@ -1198,13 +1221,13 @@ internal fun DetoxGroupsSection(width: Dp) {
         horizontalArrangement = Arrangement.spacedBy(width * 0.026f),
     ) {
         item(key = "block_apps") {
-            BlockAppsCard(cardWidth = cardWidth, blockedApps = blockedApps)
+            BlockAppsCard(cardWidth = cardWidth, blockedApps = blockedApps, onClick = onBlockApps)
         }
         item(key = "block_websites") {
-            BlockWebsiteCard(cardWidth = cardWidth, blockedWebsites = blockedWebsites)
+            BlockWebsiteCard(cardWidth = cardWidth, blockedWebsites = blockedWebsites, onClick = onBlockWebsites)
         }
         item(key = "custom") {
-            DetoxCustomGroupCard(cardWidth = cardWidth)
+            DetoxCustomGroupCard(cardWidth = cardWidth, onClick = onCreateGroup)
         }
     }
 }
@@ -1250,9 +1273,9 @@ internal fun ComingSoonOverlay(
 }
 
 @Composable
-private fun BlockAppsCard(cardWidth: Dp, blockedApps: Set<String>) {
+private fun BlockAppsCard(cardWidth: Dp, blockedApps: Set<String>, onClick: () -> Unit) {
     val packages = remember(blockedApps) { blockedApps.sorted() }
-    BlockGroupCard(cardWidth = cardWidth, title = "Block apps") {
+    BlockGroupCard(cardWidth = cardWidth, title = "Block apps", onClick = onClick) {
         CardPreviewGrid(cardWidth = cardWidth, extra = packages.size - 3) { slot ->
             AppIconSlot(packages.getOrNull(slot), iconSize(cardWidth))
         }
@@ -1260,13 +1283,31 @@ private fun BlockAppsCard(cardWidth: Dp, blockedApps: Set<String>) {
 }
 
 @Composable
-private fun BlockWebsiteCard(cardWidth: Dp, blockedWebsites: Set<String>) {
+private fun BlockWebsiteCard(cardWidth: Dp, blockedWebsites: Set<String>, onClick: () -> Unit) {
     val sites = remember(blockedWebsites) { blockedWebsites.sorted() }
-    BlockGroupCard(cardWidth = cardWidth, title = "Block website") {
+    BlockGroupCard(cardWidth = cardWidth, title = "Block website", onClick = onClick) {
         CardPreviewGrid(cardWidth = cardWidth, extra = sites.size - 3) { slot ->
             WebsiteSlot(sites.getOrNull(slot), iconSize(cardWidth))
         }
     }
+}
+
+/** Sinks a little under the finger, with a tap you can feel. */
+@Composable
+private fun Modifier.pressable(label: String, onClick: () -> Unit): Modifier {
+    val view = LocalView.current
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(touch, indication = null, onClickLabel = label, role = Role.Button) {
+            view.detoxTap()
+            onClick()
+        }
 }
 
 private fun iconSize(cardWidth: Dp): Dp = cardWidth * 0.315f * 0.93f
@@ -1275,6 +1316,7 @@ private fun iconSize(cardWidth: Dp): Dp = cardWidth * 0.315f * 0.93f
 private fun BlockGroupCard(
     cardWidth: Dp,
     title: String,
+    onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1288,8 +1330,8 @@ private fun BlockGroupCard(
             modifier = Modifier
                 .fillMaxWidth(cardScale)
                 .aspectRatio(1.02f)
-                .detoxCard()
-                .glossyRim(DetoxCardShape),
+                .pressable(title, onClick)
+                .glassBox(cardWidth * 0.27f),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -1300,12 +1342,6 @@ private fun BlockGroupCard(
             ) {
                 content()
             }
-            ComingSoonOverlay(
-                modifier = Modifier.matchParentSize(),
-                shape = DetoxCardShape,
-                iconSize = cardWidth * 0.18f,
-                textSize = cardWidth * 0.098f,
-            )
         }
         Spacer(Modifier.height(cardWidth * 0.085f))
         Text(
@@ -1445,7 +1481,7 @@ private fun OverflowSlot(extra: Int, size: Dp) {
 }
 
 @Composable
-private fun DetoxCustomGroupCard(cardWidth: Dp) {
+private fun DetoxCustomGroupCard(cardWidth: Dp, onClick: () -> Unit) {
     val density = LocalDensity.current
     val titleSize = with(density) { (cardWidth * 0.092f).toSp() }
     Column(
@@ -1456,8 +1492,8 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
             modifier = Modifier
                 .fillMaxWidth(0.93f)
                 .aspectRatio(1.02f)
-                .detoxCard()
-                .glossyRim(DetoxCardShape),
+                .pressable("Create group block", onClick)
+                .glassBox(cardWidth * 0.27f),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1497,12 +1533,6 @@ private fun DetoxCustomGroupCard(cardWidth: Dp) {
                     }
                 }
             }
-            ComingSoonOverlay(
-                modifier = Modifier.matchParentSize(),
-                shape = DetoxCardShape,
-                iconSize = cardWidth * 0.18f,
-                textSize = cardWidth * 0.098f,
-            )
         }
         Spacer(Modifier.height(cardWidth * 0.085f))
         Text(
@@ -1643,8 +1673,6 @@ private fun ramp(from: Float, to: Float, x: Float): Float {
 
 
 
-private val SectionCardColor = Color(0xFF181818)
-
 internal val BlockerSectionTitles = listOf(
     "Mindful Launch",
     "Porn Blocker",
@@ -1697,13 +1725,12 @@ fun BlockerCard(
                     .fillMaxWidth()
                     .padding(horizontal = width * 0.04f),
             ) {
-                val shape = RoundedCornerShape(u * 24)
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(shape)
-                        .background(SectionCardColor, shape)
-                        .padding(horizontal = u * 22, vertical = u * 4),
+                        .glassBox(u * 38)
+                        .clip(glassShape(u * 38))
+                        .padding(horizontal = u * 22, vertical = u * 10),
                 ) {
                     when (i) {
                         0 -> MindfulOptions(u)
@@ -1715,12 +1742,6 @@ fun BlockerCard(
                         else -> ToggleListOptions(u, AlertsReminderOptions)
                     }
                 }
-                ComingSoonOverlay(
-                    modifier = Modifier.matchParentSize(),
-                    shape = shape,
-                    iconSize = u * 28,
-                    textSize = u * 16,
-                )
             }
         }
     }
@@ -1788,7 +1809,7 @@ private fun PornBlockerOptions(u: Dp) {
     }
 
     val provider = DnsPresets.firstOrNull { it.id == providerId } ?: DnsPresets.first()
-    val filterOn = !BlockerPrefs.ComingSoonLocked && !dnsHost.isNullOrBlank()
+    val filterOn = !dnsHost.isNullOrBlank()
 
     Row(
         Modifier.fillMaxWidth().padding(vertical = u * 12),
@@ -2167,6 +2188,7 @@ private fun OptionRow(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
+    val view = LocalView.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = u * 12),
         verticalAlignment = Alignment.CenterVertically,
@@ -2186,7 +2208,10 @@ private fun OptionRow(
                             if (on) Color.White
                             else Color.White.copy(alpha = 0.12f),
                         )
-                        .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
+                        .selectable(selected = on, role = Role.RadioButton) {
+                            view.detoxTap()
+                            onSelect(option)
+                        }
                         .padding(horizontal = u * 8),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2223,12 +2248,16 @@ private fun ToggleRow(
     dividerAbove: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
+    val view = LocalView.current
     val thumb by animateDpAsState(if (checked) u * 23 else u * 3, label = "thumb")
     if (dividerAbove) Divider(u)
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, role = Role.Switch) {
+                view.detoxToggle(it)
+                onChange(it)
+            }
             .padding(vertical = u * 12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
