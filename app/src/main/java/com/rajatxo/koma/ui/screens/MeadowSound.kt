@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 import kotlin.random.Random
 
-/** Only BAA, WHOOP, CLICK and DONE make a sound. The rest stay silent on purpose. */
+/** WHOOP (the uploaded sheep clip), CLICK and DONE make a sound. The rest stay silent on purpose. */
 internal enum class Sfx(val gapMs: Long) {
     BAA(2500), WHOOP(120), CLICK(40), DONE(0),
     HOP(0), LAND(0), BONK(0), MUNCH(0), STEP(0), GRASS(0), OPEN(0), CLOSE(0),
@@ -33,37 +33,6 @@ internal object MeadowSound {
     private fun wave(secs: Float, f: (Float) -> Float) = FloatArray((secs * RATE).toInt()) { f(it / RATE.toFloat()) }
 
     private fun pcm(a: FloatArray) = ShortArray(a.size) { (a[it].coerceIn(-1f, 1f) * 32000).toInt().toShort() }
-
-    /** A soft sheep "baaa": about 245 Hz, 1.2 s, strong 3rd and 4th harmonics, gentle wobble. */
-    private fun baa(): FloatArray {
-        val harmonics = floatArrayOf(0.10f, 0.21f, 1f, 0.55f, 0.12f, 0.20f, 0.21f, 0.37f, 0.41f, 0.17f, 0.15f, 0.25f, 0.38f, 0.19f, 0.13f, 0.11f)
-        val r = Random(7)
-        var phase = 0f
-        var breath = 0f
-        return wave(1.2f) { t ->
-            val x = t / 1.2f
-            val wobble = sin(TWO_PI * 5.5f * t)
-            phase += (241f + 13f * sin(x * PI.toFloat()) - 5f * x + 2.5f * wobble) / RATE
-            phase -= floor(phase)
-            var v = 0f
-            for (i in harmonics.indices) v += harmonics[i] * sin(TWO_PI * phase * (i + 1))
-            breath += (r.nextFloat() * 2f - 1f - breath) * 0.35f
-            val env = min(1f, t / 0.09f) * min(1f, (1.2f - t) / 0.22f)
-            (v * 0.17f + breath * 0.035f) * env * (0.80f + 0.20f * wobble)
-        }
-    }
-
-    /** The cartoon "whoop" when a sheep is tapped. */
-    private fun whoop(): FloatArray {
-        var phase = 0f
-        return wave(0.38f) { t ->
-            val x = t / 0.38f
-            phase += (260f + 640f * x * x) / RATE
-            phase -= floor(phase)
-            val env = sin(PI.toFloat() * x).pow(0.7f)
-            (sin(TWO_PI * phase) + 0.18f * sin(TWO_PI * phase * 2f)) * env * 0.32f
-        }
-    }
 
     private fun click(): FloatArray = wave(0.09f) { t -> sin(TWO_PI * 660f * t) * min(1f, t * 200f) * exp(-t * 45f) * 0.22f }
 
@@ -150,7 +119,10 @@ internal object MeadowSound {
             .build()
         val p = SoundPool.Builder().setMaxStreams(5).setAudioAttributes(attrs).build()
         pool = p
-        val effects = mapOf(Sfx.BAA to baa(), Sfx.WHOOP to whoop(), Sfx.CLICK to click(), Sfx.DONE to done())
+        runCatching {
+            context.assets.openFd("sounds/sheep.mp3").use { ids[Sfx.WHOOP] = p.load(it, 1) }
+        }
+        val effects = mapOf(Sfx.CLICK to click(), Sfx.DONE to done())
         for ((s, data) in effects) {
             val f = java.io.File(context.cacheDir, "meadow_v2_${s.name}.wav")
             wav(f, pcm(data))
@@ -176,10 +148,7 @@ internal object MeadowSound {
         val now = SystemClock.uptimeMillis()
         if (now - (last[s] ?: 0L) < s.gapMs) return
         last[s] = now
-        // the sheep keeps its natural voice: only a small change in pitch
-        val pitch = if (s == Sfx.BAA) rate.coerceIn(0.9f, 1.15f) else rate
-        val level = if (s == Sfx.BAA) volume * 0.7f else volume
-        pool?.play(id, level, level, 1, 0, pitch)
+        pool?.play(id, volume, volume, 1, 0, rate)
     }
 
     fun enable(value: Boolean) { on = value; sync() }
@@ -200,5 +169,6 @@ internal object MeadowSound {
         pool?.release(); pool = null
         music?.release(); music = null
         ids.clear(); last.clear()
+        on = true
     }
 }

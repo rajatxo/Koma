@@ -118,6 +118,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -125,6 +126,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -2822,7 +2824,7 @@ private class MeadowFlock {
         val near = all.minBy { hypot(it.x - x, it.z - z) }
         if (hypot(near.x - x, near.z - z) < 0.50f) {
             near.friend?.friend = null; near.friend = null
-            near.mind = MeadowMind.HOP; near.hops = 2 + near.rnd.nextInt(3); near.pause = 0f; near.spin = (near.rnd.nextFloat() - 0.5f) * 2.4f
+            near.mind = MeadowMind.HOP; MeadowSound.play(Sfx.WHOOP); near.hops = 2 + near.rnd.nextInt(3); near.pause = 0f; near.spin = (near.rnd.nextFloat() - 0.5f) * 2.4f
             all.filter { it !== near && it.mind == MeadowMind.GRAZE && hypot(it.x - near.x, it.z - near.z) < 2.2f }.forEach { it.mind = MeadowMind.LOOK; it.left = 1.6f + it.rnd.nextFloat(); face(it, near) }
             return true
         }
@@ -3660,6 +3662,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var soundOn by remember { mutableStateOf(true) }
     val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
     val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 140 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
     val exit = remember { Animatable(0f) }
@@ -3756,18 +3759,59 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                 },
             )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words; translationY = exit.value * 14.dp.toPx() }) {
-                Text(
-                    text = "Relaxing",
-                    modifier = Modifier
+                Box(
+                    Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = statusTop + u * 24f),
-                    color = KomaColors.Cream,
-                    fontFamily = CalSansFamily,
-                    fontSize = with(density) { (u * 30f).toSp() },
-                    fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(shadow = titleShadow),
-                    maxLines = 1,
-                )
+                        .fillMaxWidth()
+                        .padding(top = statusTop + u * 16f)
+                        .height(u * 43f),
+                ) {
+                    Canvas(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = u * 20f)
+                            .size(u * 43f)
+                            .clip(CircleShape)
+                            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox") {
+                                here.hapticTap(); MeadowSound.play(Sfx.CLICK); leaving = true
+                            },
+                    ) {
+                        drawCircle(Color.White.copy(alpha = 0.10f))
+                        val a = size.width * 0.36f
+                        val b = size.width * 0.64f
+                        drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
+                        drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
+                    }
+                    Text(
+                        text = "Relaxing",
+                        modifier = Modifier.align(Alignment.Center),
+                        color = KomaColors.Cream,
+                        fontFamily = CalSansFamily,
+                        fontSize = with(density) { (u * 30f).toSp() },
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(shadow = titleShadow),
+                        maxLines = 1,
+                    )
+                    SvgIcon(
+                        data = MusicPath,
+                        viewBox = 20f,
+                        box = u * 29f,
+                        color = if (soundOn) Color(0xFFE2B04A) else Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = u * 20f)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = if (soundOn) "Mute sounds" else "Unmute sounds",
+                            ) {
+                                here.hapticTap()
+                                soundOn = !soundOn
+                                MeadowSound.enable(soundOn)
+                            },
+                    )
+                }
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -3791,3 +3835,19 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
 }
 
 private fun android.view.View.hapticDone() { performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS) }
+
+private const val MusicPath =
+    "M10.147 2.022A.5.5 0 0 0 9.5 2.5v9.905a3.25 3.25 0 1 0 .995 2.165l.005-.07V7.177" +
+        "l5.853 1.8A.5.5 0 0 0 17 8.5V5.977a2.5 2.5 0 0 0-1.765-2.39z"
+
+/** Draws the focus page's music note at the same look. */
+@Composable
+private fun SvgIcon(data: String, viewBox: Float, box: Dp, color: Color = Color.White, modifier: Modifier = Modifier) {
+    val path = remember(data) { PathParser().parsePathString(data).toPath() }
+    Canvas(modifier.size(box)) {
+        val k = size.minDimension / viewBox
+        withTransform({ scale(scaleX = k, scaleY = k, pivot = Offset.Zero) }) {
+            drawPath(path, color)
+        }
+    }
+}
