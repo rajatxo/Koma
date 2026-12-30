@@ -2658,7 +2658,7 @@ private fun buildSheep(): MeadowMesh {
 private const val CHUNK = 1.75f                 // metres
 private const val FIELD_X = 4                // chunks across
 private const val FIELD_Z = 9                // chunks deep
-private const val BLADES = 900               // per chunk (lighter, same coverage with wider blades)
+private const val BLADES = 3600              // per chunk
 private const val BLADE_VERTS = 7
 private const val GRASS_STRIDE = 12
 private const val FIELD_LEFT = -FIELD_X * CHUNK / 2f
@@ -2693,7 +2693,7 @@ private fun buildLawn(): MeadowLawn {
                 val inner = r.nextFloat()
                 val len = size * mMix(0.62f, 1.08f, r.nextFloat())
                 val lean = mMix(0.22f, 1.10f, inner) * (if (tall) 1f else 1.1f)      // radians away from upright at the tip, times 1.x
-                val half = (if (tall) 0.0096f else 0.0080f) * mMix(0.75f, 1.25f, r.nextFloat())
+                val half = (if (tall) 0.0074f else 0.0062f) * mMix(0.75f, 1.25f, r.nextFloat())
                 val twist = (r.nextFloat() - 0.5f) * 0.9f
                 val wx = -sin(a + twist); val wz = cos(a + twist)
                 val h = ((mClamp(hue * 0.65f + r.nextFloat() * 0.35f)) * 127f).roundToInt()
@@ -3084,24 +3084,25 @@ vec3 sway(vec3 p, float t) {
 private val GrassV = LIGHT + GRASS_MOVE + """
 layout(location = 0) in vec4 aPos; layout(location = 1) in vec4 aNor;
 uniform mat4 uVP;
-out vec3 vP, vN; out vec3 vK;
+out vec3 vP, vN; out vec3 vK; out float vPatchy;
 void main() {
   vec3 p = vec3(aPos.x * 12.0, aPos.y, aPos.z * 12.0); float t = aPos.w;
   float tall = smoothstep(0.02, 0.24, p.y);
   p = sway(p, t);
   vP = p; vN = aNor.xyz; vK = vec3(t, aNor.w, tall);
+  vPatchy = vnoise(p.xz * 0.9 + 3.0);
   gl_Position = uVP * vec4(p, 1.0);
 }
 """
 
 private val GrassF = LIGHT + """
-in vec3 vP, vN; in vec3 vK;
+in vec3 vP, vN; in vec3 vK; in float vPatchy;
 out vec4 o;
 void main() {
   float t = vK.x, h = vK.y;
   vec3 V = normalize(uEye - vP), N = normalize(vN);
   if (dot(N, V) < 0.0) N = -N;
-  float patchy = vnoise(vP.xz * 0.9 + 3.0);
+  float patchy = vPatchy;
   vec3 low = vec3(0.012, 0.050, 0.008), mid = vec3(0.070, 0.230, 0.018), top = vec3(0.180, 0.400, 0.036);
   vec3 a = mix(mix(low, mid, smoothstep(0.0, 0.5, t)), top, smoothstep(0.35, 1.0, t));
   a = mix(a, a * vec3(1.55, 1.12, 0.62), smoothstep(0.55, 1.0, h) * 0.75);
@@ -3315,7 +3316,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private var wool = 0; private var flockMap = 0; private var flockFbo = 0; private var grassMap = 0; private var grassFbo = 0
     private val map = if (full) 1536 else 1024
     private val sunVP = FloatArray(16); private val sun = FloatArray(3)
-    private val body = FloatArray(16 * 4); private val spot = FloatArray(2)
+    private val body = FloatArray(16 * 4); private val activeBody = FloatArray(16 * 4); private val spot = FloatArray(2)
 
     private fun gen(f: (Int, IntArray, Int) -> Unit): Int { val a = IntArray(1); f(1, a, 0); return a[0] }
 
@@ -3448,11 +3449,20 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             val s = flock.all[i]; val k = 1f - 0.8f * mClamp(s.y * 4f)
             for (e in intArrayOf(-1, 1)) { val o = 0.22f * e * s.size; body[n * 4] = s.x + cos(s.heading) * o; body[n * 4 + 1] = s.z + sin(s.heading) * o; body[n * 4 + 2] = 0.30f * s.size; body[n * 4 + 3] = k; n++ }
         }
-        GL.glUniform4fv(grass["uBody"], 16, body, 0); GL.glUniform1i(grass["uBodies"], n)
         val blades = parts.lawn.indexCount / 15 * 16 / 20 * 15
         for (c in lawnVao.indices) {
             val x = FIELD_LEFT + (c % FIELD_X) * CHUNK; val z = FIELD_TOP + (c / FIELD_X) * CHUNK
             if (!camera.sees(x - 0.3f, x + CHUNK + 0.3f, z - 0.3f, z + CHUNK + 0.3f)) continue
+            // Only upload bodies whose press radius reaches this chunk; far chunks skip the vertex loop.
+            var near = 0
+            for (i in 0 until n) {
+                val o = i * 4
+                val bx = body[o]; val bz = body[o + 1]; val r = body[o + 2] + 0.02f
+                if (bx + r < x || bx - r > x + CHUNK || bz + r < z || bz - r > z + CHUNK) continue
+                System.arraycopy(body, o, activeBody, near * 4, 4); near++
+            }
+            if (near > 0) GL.glUniform4fv(grass["uBody"], near, activeBody, 0)
+            GL.glUniform1i(grass["uBodies"], near)
             GL.glBindVertexArray(lawnVao[c]); GL.glDrawElements(GL.GL_TRIANGLES, blades, GL.GL_UNSIGNED_SHORT, 0)
         }
         light(ground); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
