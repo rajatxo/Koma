@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -53,8 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
-import com.rajatxo.koma.ui.components.ArmillaryHourglass
-import com.rajatxo.koma.ui.components.DragonflyPocketWatch
 import com.rajatxo.koma.ui.components.MetallicPocketWatch
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.rememberCurrentHandAngles
@@ -341,80 +340,33 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
     }
 }
 
-/** Home clock styles: new ones go at the end of this list. */
-private val HomeClockLabels = listOf("Pocket watch", "Armillary", "Dragonfly")
-
-/** Home — one selected clock style at the centre, picked with the top buttons. */
+/** Home — the silver pocket watch, placed like Timer's clock. */
 @Composable
 private fun HomePage() {
     val time by rememberCurrentHandAngles()
-    var selectedClock by rememberSaveable { mutableStateOf(0) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(
-                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-            ),
+            .padding(top = statusTop, bottom = navBottom),
     ) {
-        val width = komaDesignWidth(maxWidth, maxHeight)
+        val landscape = komaIsLandscape(maxWidth, maxHeight)
         val watchWidth = minOf(maxWidth * 0.72f, maxHeight * 0.55f)
-        val globeSize = minOf(maxWidth * 0.89f, maxHeight * 0.80f)
-        val buttonsTop = maxHeight * 0.012f + width * 0.12f
-        val buttonGap = maxWidth * 0.03f
-        val buttonPadH = width * 0.055f
-        val buttonPadV = maxHeight * 0.012f
-        val buttonBorder = width * 0.0028f
-        val buttonFont = with(LocalDensity.current) { (width * 0.038f).toSp() }
+        // Dial centre matches TimerScreen's clock (CenterY 0.32 portrait, 0.50 landscape).
+        val fullHeight = maxHeight + statusTop + navBottom
+        val centerX = maxWidth * (if (landscape) 0.26f else 0.5f)
+        val centerY = fullHeight * (if (landscape) 0.5f else 0.32f) - statusTop
+        val watchTop = centerY - watchWidth * 0.895f
 
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            when (selectedClock) {
-                0 -> MetallicPocketWatch(
-                    handAngles = { time },
-                    watchWidth = watchWidth,
-                )
-                1 -> ArmillaryHourglass(globeSize = globeSize)
-                else -> DragonflyPocketWatch(watchWidth = watchWidth)
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = buttonsTop),
-            horizontalArrangement = Arrangement.spacedBy(buttonGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HomeClockLabels.forEachIndexed { index, label ->
-                val selected = selectedClock == index
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (selected) KomaColors.Sage.copy(alpha = 0.16f)
-                            else KomaColors.Card.copy(alpha = 0.70f),
-                        )
-                        .border(
-                            width = buttonBorder,
-                            color = if (selected) KomaColors.Sage else KomaColors.Line,
-                            shape = RoundedCornerShape(50),
-                        )
-                        .clickable { selectedClock = index }
-                        .padding(
-                            horizontal = buttonPadH,
-                            vertical = buttonPadV,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) KomaColors.Sage else KomaColors.Muted,
-                        fontFamily = CalSansFamily,
-                        fontSize = buttonFont,
-                        maxLines = 1,
-                    )
-                }
-            }
+        Box(Modifier.fillMaxSize()) {
+            MetallicPocketWatch(
+                handAngles = { time },
+                watchWidth = watchWidth,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = centerX - watchWidth * 0.5f, y = watchTop),
+            )
         }
     }
 }
