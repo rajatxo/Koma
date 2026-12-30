@@ -2658,7 +2658,7 @@ private fun buildSheep(): MeadowMesh {
 private const val CHUNK = 1.75f                 // metres
 private const val FIELD_X = 4                // chunks across
 private const val FIELD_Z = 9                // chunks deep
-private const val BLADES = 3600              // per chunk
+private const val BLADES = 900               // per chunk (lighter, same coverage with wider blades)
 private const val BLADE_VERTS = 7
 private const val GRASS_STRIDE = 12
 private const val FIELD_LEFT = -FIELD_X * CHUNK / 2f
@@ -2693,7 +2693,7 @@ private fun buildLawn(): MeadowLawn {
                 val inner = r.nextFloat()
                 val len = size * mMix(0.62f, 1.08f, r.nextFloat())
                 val lean = mMix(0.22f, 1.10f, inner) * (if (tall) 1f else 1.1f)      // radians away from upright at the tip, times 1.x
-                val half = (if (tall) 0.0074f else 0.0062f) * mMix(0.75f, 1.25f, r.nextFloat())
+                val half = (if (tall) 0.0096f else 0.0080f) * mMix(0.75f, 1.25f, r.nextFloat())
                 val twist = (r.nextFloat() - 0.5f) * 0.9f
                 val wx = -sin(a + twist); val wz = cos(a + twist)
                 val h = ((mClamp(hue * 0.65f + r.nextFloat() * 0.35f)) * 127f).roundToInt()
@@ -3579,7 +3579,8 @@ private class MeadowView(
                 if (!EGL14.eglSwapBuffers(display, window)) return
                 if (++frames == 1) post { onReady() }
                 val took = (System.nanoTime() - now) / 1e6f
-                if (took < 33f) sleep((33f - took).toLong().coerceAtLeast(1L))     // a calm meadow needs no more than 30 pictures a second
+                val frameMs = if (full) 16f else 33f                               // cover 30fps, session 60fps
+                if (took < frameMs) sleep((frameMs - took).toLong().coerceAtLeast(1L))
             }
         }
 
