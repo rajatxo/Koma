@@ -387,9 +387,6 @@ private val DetoxActivities = listOf(
 // Decoded cover art, warmed during the splash so the carousel opens instantly.
 private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
 
-/** Builds the meadow geometry off the main thread when the Detox tab opens. */
-internal fun warmDetoxMeadow() { meadowParts }
-
 @Composable
 private fun rememberDetoxCover(id: Int): ImageBitmap? {
     val context = LocalContext.current

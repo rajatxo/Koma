@@ -122,6 +122,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -185,6 +186,26 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 
 private const val COVER_HEIGHT_FRACTION = 0.60f
+
+private val SoundOnIcon = ImageVector.Builder("SoundOn", 24.dp, 24.dp, 24f, 24f).apply {
+    path(fill = SolidColor(Color.White)) {
+        moveTo(3f, 9f); verticalLineTo(15f); horizontalLineTo(7f); lineTo(12f, 20f); verticalLineTo(4f); lineTo(7f, 9f); close()
+        moveTo(16.5f, 12f); curveTo(16.5f, 10.23f, 15.48f, 8.71f, 14f, 7.97f); verticalLineTo(16.03f)
+        curveToRelative(1.48f, -0.74f, 2.5f, -2.26f, 2.5f, -4.03f); close()
+        moveTo(14f, 3.23f); verticalLineTo(5.29f); curveToRelative(2.89f, 0.86f, 5f, 3.5f, 5f, 6.71f)
+        reflectiveCurveToRelative(-2.11f, 5.85f, -5f, 6.71f); verticalLineTo(20.77f)
+        curveToRelative(4.01f, -0.91f, 7f, -4.49f, 7f, -8.77f); reflectiveCurveToRelative(-2.99f, -7.86f, -7f, -8.77f); close()
+    }
+}.build()
+
+private val SoundOffIcon = ImageVector.Builder("SoundOff", 24.dp, 24.dp, 24f, 24f).apply {
+    path(fill = SolidColor(Color.White)) {
+        moveTo(3f, 9f); verticalLineTo(15f); horizontalLineTo(7f); lineTo(12f, 20f); verticalLineTo(4f); lineTo(7f, 9f); close()
+    }
+    path(stroke = SolidColor(Color.White), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round) {
+        moveTo(16f, 9f); lineTo(21f, 15f); moveTo(21f, 9f); lineTo(16f, 15f)
+    }
+}.build()
 
 /** Call when the Detox tab opens, so the first Start is instant. */
 internal fun warmDetoxMeadow() { meadowParts }
@@ -1600,7 +1621,7 @@ internal fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> U
                         Text("Nature", color = KomaColors.Cream, fontFamily = CalSansFamily, fontSize = with(density) { (u * 30).toSp() }, style = soft)
                         Text("Breathe slowly with the flock", color = KomaColors.Cream.copy(alpha = 0.82f), fontFamily = PoppinsFamily, fontSize = with(density) { (u * 12).toSp() }, style = soft)
                     }
-                    RoundButton(u, if (sound) Icons.Filled.MusicNote else Icons.Filled.MusicOff, if (sound) "Sound off" else "Sound on") {
+                    RoundButton(u, if (sound) SoundOnIcon else SoundOffIcon, if (sound) "Sound off" else "Sound on") {
                         here.hapticTap(); sound = !sound
                         prefs.edit().putBoolean("meadow_sound", sound).apply()
                         MeadowSound.enable(sound); MeadowSound.play(Sfx.CLICK, 1.3f)
