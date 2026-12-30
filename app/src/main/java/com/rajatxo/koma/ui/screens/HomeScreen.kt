@@ -222,7 +222,7 @@ fun HomeScreen() {
                     modifier = Modifier
                         .width(width * 0.205f)
                         .height(width * 0.095f)
-                        .background(Color.White.copy(alpha = 0.18f), pill),
+                        .glasmioGlass(pill, GlasmioGlassTone.Light),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(

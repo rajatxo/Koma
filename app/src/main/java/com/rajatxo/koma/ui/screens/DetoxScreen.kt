@@ -1079,8 +1079,7 @@ private fun DetoxCoverOverlay(
             Row(
                 modifier = Modifier
                     .height(width * 0.112f)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f))
+                    .glasmioGlass(CircleShape, GlasmioGlassTone.Light)
                     .then(
                         if (onStart == null) Modifier
                         else Modifier.clickable(onClickLabel = "Start ${activity.title}", role = Role.Button) {
@@ -3789,12 +3788,11 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                             .align(Alignment.CenterStart)
                             .padding(start = u * 20f)
                             .size(u * 43f)
-                            .clip(CircleShape)
+                            .glasmioGlass(CircleShape, GlasmioGlassTone.Dark)
                             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox") {
                                 here.hapticTap(); MeadowSound.play(Sfx.CLICK); leaving = true
                             },
                     ) {
-                        drawCircle(Color.White.copy(alpha = 0.10f))
                         val a = size.width * 0.36f
                         val b = size.width * 0.64f
                         drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
@@ -3818,7 +3816,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = u * 20f)
-                            .clip(CircleShape)
+                            .glasmioGlass(CircleShape, GlasmioGlassTone.Dark)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

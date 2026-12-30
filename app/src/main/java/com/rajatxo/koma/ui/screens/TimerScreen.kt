@@ -1319,7 +1319,7 @@ private fun TimerCapsule(
                 .align(Alignment.BottomCenter)
                 .width(w)
                 .fillMaxHeight()
-                .premiumFace(pillH / 2f, pillH),
+                .glasmioGlass(RoundedCornerShape(pillH / 2f), GlasmioGlassTone.Dark),
         ) {
             // closed: the time, as before
             if (open < 0.4f) {
