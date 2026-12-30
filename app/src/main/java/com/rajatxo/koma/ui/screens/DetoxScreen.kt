@@ -2822,7 +2822,7 @@ private class MeadowFlock {
         val near = all.minBy { hypot(it.x - x, it.z - z) }
         if (hypot(near.x - x, near.z - z) < 0.50f) {
             near.friend?.friend = null; near.friend = null
-            near.mind = MeadowMind.HOP; near.hops = 2 + near.rnd.nextInt(3); near.pause = 0f; near.spin = (near.rnd.nextFloat() - 0.5f) * 2.4f
+            near.mind = MeadowMind.HOP; MeadowSound.play(Sfx.WHOOP); near.hops = 2 + near.rnd.nextInt(3); near.pause = 0f; near.spin = (near.rnd.nextFloat() - 0.5f) * 2.4f
             all.filter { it !== near && it.mind == MeadowMind.GRAZE && hypot(it.x - near.x, it.z - near.z) < 2.2f }.forEach { it.mind = MeadowMind.LOOK; it.left = 1.6f + it.rnd.nextFloat(); face(it, near) }
             return true
         }
@@ -2842,7 +2842,7 @@ private class MeadowFlock {
             r < fun0 * 0.55f -> { s.mind = MeadowMind.HOP; s.hops = 1 + s.rnd.nextInt(4); s.pause = 0f; s.spin = (s.rnd.nextFloat() - 0.5f) * 2.2f }
             r < fun0 -> { roam(s, 2.6f); s.mind = MeadowMind.RUN; s.left = 6f }
             r < fun0 + 0.26f -> { roam(s, 1.7f); s.mind = MeadowMind.WALK; s.left = 9f }
-            r < fun0 + 0.40f -> { s.mind = MeadowMind.LOOK; s.left = 1.6f + 2.2f * s.rnd.nextFloat(); s.lookTo = (s.rnd.nextFloat() - 0.5f) * 1.8f }
+            r < fun0 + 0.40f -> { if (s.rnd.nextFloat() < 0.55f) MeadowSound.play(Sfx.BAA, if (s.lamb) 1.15f else 1f, 0.8f); s.mind = MeadowMind.LOOK; s.left = 1.6f + 2.2f * s.rnd.nextFloat(); s.lookTo = (s.rnd.nextFloat() - 0.5f) * 1.8f }
             else -> { s.mind = MeadowMind.GRAZE; s.left = (if (s.lamb) 2f else 4f) + 4f * s.rnd.nextFloat() }
         }
     }
@@ -3657,11 +3657,16 @@ private fun minutesOf(duration: String): Int = duration.filter { it.isDigit() }.
 /** The whole screen, the whole flock, until the time is over or the user leaves. */
 @Composable
 private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Unit) {
+    val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     val enter = remember { Animatable(0f) }
     // A renderer that never starts should not leave the dialog hanging.
     LaunchedEffect(Unit) { delay(5000); if (!ready) leaving = true }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { MeadowSound.open(context.applicationContext) } }
+        MeadowSound.fade(enter.value)
+    }
     val end = rememberSaveable { android.os.SystemClock.elapsedRealtime() + minutesOf(duration) * 60_000L }
     var left by remember { mutableStateOf((end - android.os.SystemClock.elapsedRealtime()) / 1000) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
@@ -3672,6 +3677,15 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val here = LocalView.current
+        val owner = LocalLifecycleOwner.current
+        DisposableEffect(owner) {
+            val watch = LifecycleEventObserver { _, e ->
+                if (e == Lifecycle.Event.ON_PAUSE) MeadowSound.foreground(false)
+                if (e == Lifecycle.Event.ON_RESUME) MeadowSound.foreground(true)
+            }
+            owner.lifecycle.addObserver(watch)
+            onDispose { owner.lifecycle.removeObserver(watch); MeadowSound.release() }
+        }
         DisposableEffect(here) {
             (here.parent as? DialogWindowProvider)?.window?.let { w ->
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
@@ -3698,16 +3712,16 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
         }
         LaunchedEffect(Unit) {
             while (left > 0) { delay(250); left = ((end - android.os.SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0) }
-            here.hapticDone()
-            leaving = true
+            MeadowSound.play(Sfx.DONE); here.hapticDone()
+            delay(1200); leaving = true
         }
         // One value drives the whole intro and exit, read only in the draw phase.
         LaunchedEffect(ready, leaving) {
             if (leaving) {
-                enter.animateTo(0f, tween(650, delayMillis = if (ready) 150 else 0, easing = FastOutSlowInEasing))
+                enter.animateTo(0f, tween(650, delayMillis = if (ready) 150 else 0, easing = FastOutSlowInEasing)) { MeadowSound.fade(value) }
                 closed()
             } else if (ready) {
-                enter.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+                enter.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) { MeadowSound.fade(value) }
             }
         }
 
@@ -3760,7 +3774,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                         .height(u * 46)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.34f))
-                        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox", role = Role.Button) { here.hapticTap(); leaving = true }
+                        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox", role = Role.Button) { here.hapticTap(); MeadowSound.play(Sfx.CLICK); leaving = true }
                         .padding(horizontal = u * 20),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(u * 12),
