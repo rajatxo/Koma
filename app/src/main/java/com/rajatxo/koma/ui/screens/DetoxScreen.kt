@@ -3725,6 +3725,14 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
 
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val density = LocalDensity.current
+        val titleShadow = with(density) {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.38f),
+                offset = Offset(0f, 1.5.dp.toPx()),
+                blurRadius = 4.dp.toPx(),
+            )
+        }
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -3749,15 +3757,9 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                     .graphicsLayer { alpha = words },
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
-                fontSize = with(LocalDensity.current) { (u * 30f).toSp() },
+                fontSize = with(density) { (u * 30f).toSp() },
                 fontWeight = FontWeight.SemiBold,
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.38f),
-                        offset = Offset(0f, 1.5.dp.toPx()),
-                        blurRadius = 4.dp.toPx(),
-                    ),
-                ),
+                style = TextStyle(shadow = titleShadow),
                 maxLines = 1,
             )
             Row(
