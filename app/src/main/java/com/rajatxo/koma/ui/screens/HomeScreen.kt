@@ -103,6 +103,8 @@ fun HomeScreen() {
         }
         var profileOpen by rememberSaveable { mutableStateOf(false) }
         var settingsOpen by rememberSaveable { mutableStateOf(false) }
+        val homeStage = rememberHomeStage()
+        val homeFull = activeTab == KomaTab.Home && homeStage.isFull
 
         // Build the fog's noise tables and the chains while Home is on screen,
         // so Timer opens with everything ready.
@@ -121,7 +123,7 @@ fun HomeScreen() {
             label = "tabPage",
         ) { tab ->
             when (tab) {
-                KomaTab.Home -> HomePage()
+                KomaTab.Home -> HomePage(homeStage)
                 KomaTab.Timer -> TimerScreen()
                 KomaTab.Blocker -> BlockerScreen()
                 else -> TabPage(width = width)
@@ -129,7 +131,18 @@ fun HomeScreen() {
         }
 
         // Wordmark and profile sit above the fog on Home; other tabs own their own top.
-        if (activeTab == KomaTab.Home) Header(width = width, height = height, onProfile = { profileOpen = true })
+        // It fades as the black floor comes up, and leaves in full screen.
+        val headerGone = with(LocalDensity.current) { (height * 0.16f).toPx() }
+        val headerShown by remember(headerGone) { derivedStateOf { homeStage.scroll.value < headerGone } }
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Home && !homeFull && headerShown,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+        ) {
+            Box(Modifier.graphicsLayer { alpha = 1f - (homeStage.scroll.value / headerGone).coerceIn(0f, 1f) }) {
+                Header(width = width, height = height, onProfile = { profileOpen = true })
+            }
+        }
 
         // Timer has no header, just its page title top-left.
         val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
@@ -246,7 +259,7 @@ fun HomeScreen() {
 
         // White nav capsule, centred at the bottom, nav inset owned here.
         AnimatedVisibility(
-            visible = !watchFull,
+            visible = !watchFull && !homeFull,
             enter = fadeIn(tween(260)),
             exit = fadeOut(tween(160)),
             modifier = Modifier
@@ -353,48 +366,20 @@ private fun Header(width: Dp, height: Dp, onProfile: () -> Unit) {
     }
 }
 
-/** Home — fog, chains and the silver pocket watch below the wordmark. */
+/** Home — the clock on its chain, the black floor, and the full screen style picker. See HomeClock.kt. */
 @Composable
-private fun HomePage() {
+private fun HomePage(stage: HomeStage) {
     val context = LocalContext.current
     val reduceMotion = remember {
         context.getSharedPreferences(SettingsPrefs, Context.MODE_PRIVATE).getBoolean(ReduceMotionKey, false)
     }
-    val time by rememberCurrentHandAngles()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenW = maxWidth
-        val screenH = maxHeight
-        val landscape = komaIsLandscape(screenW, screenH)
-        val designW = komaDesignWidth(screenW, screenH)
-        val r = with(LocalDensity.current) { watchRadius(designW.toPx().roundToInt().toFloat()) }
-        val watchWidth = with(LocalDensity.current) { (r * 2.1f).toDp() }
-        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        // Keep the ring below the Koma wordmark; Timer's 0.32 still applies on tall screens.
-        val headerBottom = statusTop + screenH * 0.012f + designW * 0.105f + screenH * 0.012f
-        val timerTop = screenH * (if (landscape) 0.50f else 0.32f) - watchWidth * 0.895f
-        val watchTop = maxOf(timerTop, headerBottom)
-        val centerX = screenW * (if (landscape) 0.26f else 0.5f)
-        val centerY = watchTop + watchWidth * 0.895f
-        val c = with(LocalDensity.current) { Offset(centerX.toPx(), centerY.toPx()) }
-
-        val chains by rememberChainScene(r)
-        val chainTime = rememberChainTime(chains != null, startAt = 3f, motion = !reduceMotion)
-
-        TimerBackground(animated = !reduceMotion)
-        Canvas(Modifier.fillMaxSize()) {
-            chainsBehind(chains, chainTime.floatValue, c, r, 0f, 0f)
-        }
-        MetallicPocketWatch(
-            handAngles = { time },
-            watchWidth = watchWidth,
-            modifier = Modifier.offset(
-                x = centerX - watchWidth * 0.5f,
-                y = watchTop,
-            ),
-        )
-        Canvas(Modifier.fillMaxSize()) {
-            chainsFront(chains, chainTime.floatValue, c, r, 0f, 0f)
-        }
+    HomeClockPage(
+        stage = stage,
+        // TODO: pass the user's real total focus time in minutes; it unlocks the clock styles.
+        focusedMinutes = 0,
+        motion = !reduceMotion,
+    ) {
+        // The todo list and the other Home features go here, on the black floor.
     }
 }
 
