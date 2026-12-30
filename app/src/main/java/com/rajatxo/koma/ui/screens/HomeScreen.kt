@@ -124,9 +124,9 @@ fun HomeScreen() {
         ) { tab ->
             when (tab) {
                 KomaTab.Home -> HomePage(homeStage)
+                KomaTab.Tasks -> TasksScreen(width = width)
                 KomaTab.Timer -> TimerScreen()
                 KomaTab.Blocker -> BlockerScreen()
-                else -> TabPage(width = width)
             }
         }
 
@@ -168,9 +168,9 @@ fun HomeScreen() {
             )
         }
 
-        // Apps has no header either; its page title sits top-left like Focus.
+        // Task and reminders has no header either; its page title sits top-left like Focus.
         AnimatedVisibility(
-            visible = activeTab == KomaTab.Apps,
+            visible = activeTab == KomaTab.Tasks,
             enter = fadeIn(tween(260)),
             exit = fadeOut(tween(160)),
             modifier = Modifier
@@ -182,7 +182,7 @@ fun HomeScreen() {
                 ),
         ) {
             Text(
-                text = "Apps",
+                text = "Task and reminders",
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
                 fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
@@ -380,22 +380,6 @@ private fun HomePage(stage: HomeStage) {
         motion = !reduceMotion,
     ) {
         // The todo list and the other Home features go here, on the black floor.
-    }
-}
-
-/**
- * The page under the tab capsule. Placeholder for now — the tab's title sits
- * top-left (Home has the wordmark header), so only the placeholder is centred.
- */
-@Composable
-private fun TabPage(width: Dp) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text = "Nothing here yet",
-            color = KomaColors.Muted,
-            fontFamily = CalSansFamily,
-            fontSize = (width.value * 0.042f).sp,
-        )
     }
 }
 

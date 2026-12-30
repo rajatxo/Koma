@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
  *  KomaNav.kt  —  the whole bottom bar in one file: tab list, metrics, the dark
  *  glass capsule, the lit pill, the items and the four icons (drawn in code).
  * =============================================================================
- *  Tabs: Home · Apps · Timer · Blocker
+ *  Tabs: Home · Tasks · Timer · Blocker
  *
  *  LOOK  (matched to the reference nav, every size is a fraction of bar height)
  *   - Capsule: near-black, almost flat body. ONE soft light in the top centre
@@ -112,7 +112,7 @@ import kotlinx.coroutines.launch
  */
 enum class KomaTab(val label: String) {
     Home("Home"),
-    Apps("Apps"),
+    Tasks("Task and reminders"),
     Timer("Focus"),
     Blocker("Detox"),
 }
@@ -120,7 +120,7 @@ enum class KomaTab(val label: String) {
 // ----------------------------- tunables --------------------------------------
 
 /** Left -> right order of the bar (fixed). */
-private val NavOrder = listOf(KomaTab.Home, KomaTab.Apps, KomaTab.Timer, KomaTab.Blocker)
+private val NavOrder = listOf(KomaTab.Home, KomaTab.Tasks, KomaTab.Timer, KomaTab.Blocker)
 
 /** Sizes as multiples of the bar height. */
 private const val SlotWidthRatio = 1.40f
@@ -715,7 +715,7 @@ private const val BlockerIconPath =
 private fun komaIconPath(tab: KomaTab): Path = when (tab) {
     KomaTab.Home -> svgPath(HomeIconPath)
     // Four soft squares.
-    KomaTab.Apps -> Path().apply {
+    KomaTab.Tasks -> Path().apply {
         for (x in listOf(3.5f, 12.7f)) {
             for (y in listOf(3.5f, 12.7f)) {
                 addRoundRect(RoundRect(x, y, x + 7.8f, y + 7.8f, CornerRadius(2.6f)))
