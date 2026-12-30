@@ -22,6 +22,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -138,6 +139,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -2776,6 +2778,7 @@ private class MeadowFlock {
     // where they may roam
     private val minX = -2.0f; private val maxX = 1.9f; private val minZ = -4.7f; private val maxZ = 4.6f
     private var nextGame = 2.6f
+    private var nextBaa = 3.2f
     val seen get() = if (playing) all.size else 3
     var fleeing = false; private set
 
@@ -2784,6 +2787,7 @@ private class MeadowFlock {
         fleeing = false
         all.forEach { it.home() }
         nextGame = 2.6f
+        nextBaa = 3.2f
         if (on) {
             for (i in 0..2) { all[i].mind = MeadowMind.LOOK; all[i].left = 1.2f + i * 0.7f }
             send(all[3], MeadowMind.RUN, -1.1f, -3.3f); send(all[4], MeadowMind.RUN, -0.3f, -3.9f); send(all[5], MeadowMind.WALK, 1.35f, 2.1f); send(all[6], MeadowMind.RUN, 0.3f, 2.9f); send(all[7], MeadowMind.WALK, -1.2f, 3.7f)
@@ -2864,7 +2868,15 @@ private class MeadowFlock {
 
     fun step(dt: Float) {
         clock += dt
-        if (playing && !fleeing) { nextGame -= dt; if (nextGame < 0f) { game(); nextGame = 3.2f + 3.5f * all[0].rnd.nextFloat() } }
+        if (playing && !fleeing) {
+            nextGame -= dt; if (nextGame < 0f) { game(); nextGame = 3.2f + 3.5f * all[0].rnd.nextFloat() }
+            nextBaa -= dt
+            if (nextBaa < 0f) {
+                val r = all[0].rnd
+                MeadowSound.play(Sfx.BAA, 0.92f + 0.18f * r.nextFloat(), 0.16f + 0.04f * r.nextFloat())
+                nextBaa = 3.8f + 5.2f * r.nextFloat()
+            }
+        }
         for (i in 0 until seen) if (playing) think(all[i], dt) else rest(all[i], dt)
         if (playing && !fleeing) apart()
         for (i in 0 until seen) { move(all[i], dt); pose(all[i]) }
@@ -3346,7 +3358,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private lateinit var sheepShade: MeadowProgram; private lateinit var grassShade: MeadowProgram
     private var quad = 0; private var sheepVao = 0; private val lawnVao = IntArray(FIELD_X * FIELD_Z)
     private var wool = 0; private var flockMap = 0; private var flockFbo = 0; private var grassMap = 0; private var grassFbo = 0
-    private val map = if (full) 1536 else 1024
+    private val map = 1024
     private val sunVP = FloatArray(16); private val sun = FloatArray(3)
     private val body = FloatArray(16 * 4); private val activeBody = FloatArray(16 * 4); private val spot = FloatArray(2)
 
@@ -3534,6 +3546,7 @@ private class MeadowView(
     @Volatile private var awake = true
     @Volatile private var windowShown = true
     @Volatile private var viewShown = true
+    @Volatile private var focused = true
     @Volatile var coverPart = COVER_HEIGHT_FRACTION
     @Volatile var flee = false
     private val touches = ConcurrentLinkedQueue<FloatArray>()
@@ -3546,6 +3559,7 @@ private class MeadowView(
     fun touch(x: Float, y: Float) { touches.add(floatArrayOf(x * 2f - 1f, 1f - y * 2f)) }
 
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); windowShown = visibility == VISIBLE }
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); focused = hasWindowFocus }
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         if (changedView === this) viewShown = visibility == VISIBLE
@@ -3601,7 +3615,7 @@ private class MeadowView(
         /** Fixed internal size per mode: no reallocation steps, and the cover costs less than the full screen. */
         private fun scaleSurface() {
             val s = size; val w = (s shr 32).toInt(); val h = s.toInt()
-            val maxWidth = if (full) 1080f else 864f
+            val maxWidth = if (full) 900f else 864f
             val k = min(1f, maxWidth / w)
             surface.setDefaultBufferSize((w * k).roundToInt().coerceAtLeast(2), (h * k).roundToInt().coerceAtLeast(2))
         }
@@ -3614,7 +3628,7 @@ private class MeadowView(
             val real = IntArray(2)
             var seen = size; var last = System.nanoTime(); var frames = 0
             while (!quit) {
-                if (!awake || !windowShown || !viewShown) { sleep(120); last = System.nanoTime(); continue }
+                if (!awake || !windowShown || !viewShown || !focused) { sleep(120); last = System.nanoTime(); continue }
                 if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
                 renderer.size(real[0], real[1]); renderer.coverPart = coverPart; renderer.flee = flee
@@ -3624,7 +3638,7 @@ private class MeadowView(
                 if (!EGL14.eglSwapBuffers(display, window)) return
                 if (++frames == 1) post { onReady() }
                 val took = (System.nanoTime() - now) / 1e6f
-                val frameMs = if (full) 16f else 33f                               // cover 30fps, session 60fps
+                val frameMs = 33f                                                 // 30fps keeps the shade smooth
                 if (took < frameMs) sleep((frameMs - took).toLong().coerceAtLeast(1L))
             }
         }
@@ -3663,6 +3677,9 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var soundOn by remember { mutableStateOf(true) }
+    var calmLine by remember { mutableIntStateOf(0) }
+    val soundOnNow by rememberUpdatedState(soundOn)
+    LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % CalmLines.size } }
     val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
     val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 140 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
     val exit = remember { Animatable(0f) }
@@ -3670,6 +3687,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     LaunchedEffect(Unit) { delay(5000); if (!ready) leaving = true }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { MeadowSound.open(context.applicationContext) } }
+        MeadowSound.enable(soundOnNow)
         MeadowSound.fade(shown)
     }
     LaunchedEffect(Unit) { snapshotFlow { shown }.collect { MeadowSound.fade(it) } }
@@ -3812,6 +3830,25 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                             },
                     )
                 }
+                Crossfade(
+                    targetState = calmLine,
+                    animationSpec = tween(900),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = statusTop + u * 67f, start = u * 34f, end = u * 34f),
+                    label = "calmLine",
+                ) { i ->
+                    Text(
+                        text = CalmLines[i],
+                        color = KomaColors.Cream.copy(alpha = 0.86f),
+                        fontFamily = CalSansFamily,
+                        fontSize = with(density) { (u * 13f).toSp() },
+                        lineHeight = with(density) { (u * 18f).toSp() },
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(shadow = titleShadow),
+                    )
+                }
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -3835,6 +3872,16 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
 }
 
 private fun android.view.View.hapticDone() { performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS) }
+
+private val CalmLines = listOf(
+    "Let your shoulders drop. Nothing needs you for a moment.",
+    "Breathe in slowly, and breathe out a little longer.",
+    "The meadow is quiet. You can rest here.",
+    "Let your thoughts drift by like clouds.",
+    "Soften your gaze. Let the grass move on its own.",
+    "One slow breath at a time. There is nowhere else to be.",
+    "Let the quiet settle around you.",
+)
 
 private const val MusicPath =
     "M10.147 2.022A.5.5 0 0 0 9.5 2.5v9.905a3.25 3.25 0 1 0 .995 2.165l.005-.07V7.177" +

@@ -119,9 +119,10 @@ internal object MeadowSound {
             .build()
         val p = SoundPool.Builder().setMaxStreams(5).setAudioAttributes(attrs).build()
         pool = p
-        runCatching {
-            context.assets.openFd("sounds/sheep.mp3").use { ids[Sfx.WHOOP] = p.load(it, 1) }
-        }
+        val sheep = runCatching {
+            context.assets.openFd("sounds/sheep.mp3").use { p.load(it, 1) }
+        }.getOrDefault(0)
+        if (sheep != 0) { ids[Sfx.WHOOP] = sheep; ids[Sfx.BAA] = sheep }
         val effects = mapOf(Sfx.CLICK to click(), Sfx.DONE to done())
         for ((s, data) in effects) {
             val f = java.io.File(context.cacheDir, "meadow_v2_${s.name}.wav")
