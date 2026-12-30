@@ -90,14 +90,13 @@ private val Smoke = listOf(
 private val SilverLook = CardLook(
     key = "silver", fill = Smoke,
     inner = listOf(Light(0xAEE8E8F0, 14f, 16f), Light(0x70E8E8EE, -4f, 13f), Light(0x26FFFFFF, 0f, 4f)),
-    outer = listOf(Light(0x78E6E6EE, 7f, 8f), Light(0x1EE6E6EE, 30f, 24f), Light(0x12FFFFFF, 0f, 4f)),
     rim = listOf(0f to 0x40FFFFFF, 0.3f to 0x18FFFFFF, 0.7f to 0x1CFFFFFF, 1f to 0x50FFFFFF),
 )
 
 private val BalanceLook = CardLook(
     key = "balance", fill = Smoke,
     inner = listOf(Light(0xAEE8E8F0, 14f, 16f), Light(0x38E8E8EE, -1f, 5f), Light(0x24FFFFFF, 0f, 4f)),
-    outer = SilverLook.outer, rim = SilverLook.rim,
+    rim = SilverLook.rim,
 )
 
 private val TealLook = CardLook(
@@ -108,7 +107,6 @@ private val TealLook = CardLook(
         0.947f to 0xFF29C9A5, 0.965f to 0xFF3FE7C1, 0.982f to 0xFF7FF0D3, 1f to 0xFFBFF6E6,
     ),
     inner = listOf(Light(0x78E8E8EE, 2f, 9f), Light(0x2632E6BC, 0f, 5f)),
-    outer = listOf(Light(0xB01FC49A, 13f, 13f), Light(0x3A1FC49A, 24f, 24f), Light(0x2A1FC49A, 0f, 8f)),
     rim = listOf(0f to 0x50FFFFFF, 0.22f to 0x28FFFFFF, 0.5f to 0x5040E0BC, 0.8f to 0x90A8F5E0, 1f to 0xE0E8FFF8),
 )
 
@@ -119,7 +117,6 @@ private val GreenLook = CardLook(
         0.79f to 0xFF0E2A1D, 0.85f to 0xFF10351F, 0.90f to 0xFF1E6A40, 0.95f to 0xFF2E8F55, 1f to 0xFF46B873,
     ),
     inner = listOf(Light(0x70E8E8EE, 4f, 11f), Light(0x1C40E080, 0f, 5f)),
-    outer = listOf(Light(0xA0209A50, 13f, 13f), Light(0x34209A50, 24f, 24f), Light(0x26209A50, 0f, 7f)),
     rim = listOf(0f to 0x50FFFFFF, 0.3f to 0x20FFFFFF, 0.6f to 0x3450D890, 0.85f to 0x7090F0B8, 1f to 0xC8D8FFE4),
 )
 
@@ -131,7 +128,6 @@ private val DialLook = CardLook(
     ),
     inner = listOf(Light(0x6CF0F0F6, 16f, 13f), Light(0x40FFFFFF, 0f, 4f)),
     // the clip shows this one on white with a dark shadow; on black it gets a faint light instead
-    outer = listOf(Light(0x38E6E6EE, 7f, 9f), Light(0x14E6E6EE, 28f, 24f)),
     rim = listOf(0f to 0x40FFFFFF, 0.4f to 0x22FFFFFF, 1f to 0x26FFFFFF), sheen = 0x60FFFFFF,
 )
 
@@ -392,7 +388,7 @@ internal fun RevenueCard(width: Dp, visible: Boolean) {
         haptics.done()
     }
 
-    GlassCard(TealLook, width, glow = { 0.86f + 0.14f * sin(clock.floatValue * 2.2f) }) {
+    GlassCard(TealLook, width) {
         val settled by remember { derivedStateOf { run.value >= RunLength && gone.value == 0f } }
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
@@ -563,7 +559,7 @@ internal fun WalkCard(width: Dp, visible: Boolean) {
         haptics.done()
     }
 
-    GlassCard(GreenLook, width, glow = { 0.88f + 0.12f * sin(clock.floatValue * 1.6f) }) {
+    GlassCard(GreenLook, width) {
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
                 val u = density

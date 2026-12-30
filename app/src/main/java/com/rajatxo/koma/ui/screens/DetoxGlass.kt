@@ -3,8 +3,6 @@ package com.rajatxo.koma.ui.screens
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.ui.Modifier
@@ -76,13 +74,11 @@ internal fun glassShape(radius: Dp): Shape = object : Shape {
 private const val Corner = 72f        // board: corner radius
 private const val Slice = 112f        // board: the part next to an edge that is never stretched
 private const val Board = 260f
-private const val Around = 72f        // board: room for the glow
 private const val Scale = 0.5f        // light has no detail, half size is plenty
 
 private class GlassLight(val color: Long, val y: Float, val sigma: Float)
 
 private val InnerLight = listOf(GlassLight(0xAEE8E8F0, 14f, 16f), GlassLight(0x38E8E8EE, -1f, 5f), GlassLight(0x24FFFFFF, 0f, 4f))
-private val OuterLight = listOf(GlassLight(0x78E6E6EE, 7f, 8f), GlassLight(0x1EE6E6EE, 30f, 24f), GlassLight(0x12FFFFFF, 0f, 4f))
 
 private fun board(x: Float, y: Float, w: Float, h: Float, r: Float) = Path().apply { softCorners(Size(w, h), r); translate(Offset(x, y)) }.asAndroidPath()
 private fun blur(sigma: Float) = BlurMaskFilter(max(0.1f, (sigma * Scale - 0.5f) / 0.57735f), BlurMaskFilter.Blur.NORMAL)
@@ -104,24 +100,7 @@ private val innerArt: ImageBitmap by lazy {
     bitmap.asImageBitmap()
 }
 
-private val outerArt: ImageBitmap by lazy {
-    val n = ((Board + 2 * Around) * Scale).roundToInt()
-    val bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(bitmap)
-    c.scale(Scale, Scale); c.translate(Around, Around)
-    OuterLight.forEach { l ->
-        val p = Paint(Paint.ANTI_ALIAS_FLAG); p.color = l.color.toInt(); p.maskFilter = blur(l.sigma)
-        val slim = if (l.y > 0f) l.sigma * 1.15f else 0f       // lower lights are narrower, so they shine down
-        c.drawPath(board(slim, l.y, Board - 2 * slim, Board, Corner), p)
-    }
-    // nothing shines through the box itself
-    val cut = Paint(Paint.ANTI_ALIAS_FLAG); cut.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-    c.drawPath(board(1f, 1f, Board - 2f, Board - 2f, Corner), cut)
-    bitmap.asImageBitmap()
-}
-
-/** Paint the light ahead of time, e.g. during the splash. */
-internal fun warmDetoxGlass() { innerArt; outerArt }
+internal fun warmDetoxGlass() { innerArt }
 
 private fun DrawScope.nine(art: ImageBitmap, to: Rect, slice: Float, edge: Float) {
     val s = (slice * Scale).roundToInt()
@@ -139,16 +118,14 @@ private fun DrawScope.nine(art: ImageBitmap, to: Rect, slice: Float, edge: Float
     }
 }
 
-/** The glass background with its glow. The glow reaches outside the box, so put this before any clip. */
+/** The glass background: smoky fill, soft inner light and the lit rim. */
 internal fun Modifier.glassBox(radius: Dp): Modifier = drawWithCache {
     val r = radius.toPx()
     val k = r / Corner
     val outline = Path().apply { softCorners(size, r) }
     val fill = Brush.verticalGradient(*Smoke)
     val rim = Brush.verticalGradient(*Rim)
-    val m = Around * k
     onDrawBehind {
-        nine(outerArt, Rect(-m, -m, size.width + m, size.height + m), Slice + Around, (Slice + Around) * k)
         clipPath(outline) {
             drawRect(fill)
             nine(innerArt, Rect(0f, 0f, size.width, size.height), Slice, Slice * k)

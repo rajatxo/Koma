@@ -212,36 +212,19 @@ internal class Light(val color: Long, val y: Float, val sigma: Float)
 internal class CardLook(
     val fill: List<Pair<Float, Long>>,   // top to bottom
     val inner: List<Light>,              // light falling in from the edge; y > 0 from the top, y < 0 from the bottom
-    val outer: List<Light>,              // light around the card
     val rim: List<Pair<Float, Long>>,    // thin edge line, top to bottom
     val sheen: Long = 0x00FFFFFF,        // extra light in the middle of the top edge
     val key: String,
 )
 
-private const val GlowMargin = 80f
+private class CardArt(val body: ImageBitmap)
 
-private class CardArt(val glow: ImageBitmap, val body: ImageBitmap)
-
-/** Paints a card once, off the main thread. After that it is only two pictures. */
+/** Paints a card once, off the main thread. After that it is only one picture. */
 private fun paintCard(look: CardLook, k: Float): CardArt {
     fun sigma(s: Float) = max(0.1f, (s - 0.5f) / 0.57735f)
     fun gradient(stops: List<Pair<Float, Long>>, h: Float) = LinearGradient(
         0f, 0f, 0f, h, stops.map { it.second.toInt() }.toIntArray(), stops.map { it.first }.toFloatArray(), Shader.TileMode.CLAMP,
     )
-
-    // the glow has no detail, so a small picture is enough
-    val g = k * 0.3f
-    val gw = ((CardW + 2 * GlowMargin) * g).roundToInt(); val gh = ((CardH + 2 * GlowMargin) * g).roundToInt()
-    val glow = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888)
-    val gc = android.graphics.Canvas(glow)
-    look.outer.forEach { l ->
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.color = l.color.toInt()
-        paint.maskFilter = BlurMaskFilter(sigma(l.sigma * g), BlurMaskFilter.Blur.NORMAL)
-        // lower lights are narrower, so they shine down and not sideways
-        val slim = if (l.y > 0f) l.sigma * 1.15f else 0f
-        gc.drawPath(squircle((GlowMargin + slim) * g, (GlowMargin + l.y) * g, (CardW - 2 * slim) * g, CardH * g, 90f * g).asAndroidPath(), paint)
-    }
 
     val w = (CardW * k).roundToInt(); val h = (CardH * k).roundToInt()
     val body = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -279,13 +262,13 @@ private fun paintCard(look: CardLook, k: Float): CardArt {
     val outside = android.graphics.Path(outline)
     outside.fillType = android.graphics.Path.FillType.INVERSE_WINDING
     c.drawPath(outside, cut)
-    return CardArt(glow.asImageBitmap(), body.asImageBitmap())
+    return CardArt(body.asImageBitmap())
 }
 
-/** A card of the given width. [glow] is read while drawing: 1 = normal, use it to let the light breathe. */
+/** A card of the given width. */
 @Composable
 internal fun GlassCard(
-    look: CardLook, width: Dp, modifier: Modifier = Modifier, glow: () -> Float = { 1f }, content: @Composable BoxScope.() -> Unit,
+    look: CardLook, width: Dp, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit,
 ) {
     val real = LocalDensity.current
     val k = with(real) { width.toPx() } / CardW
@@ -296,12 +279,6 @@ internal fun GlassCard(
         Box(
             modifier.size(CardW.dp, CardH.dp).drawBehind {
                 val a = art ?: return@drawBehind
-                val m = GlowMargin * k
-                drawImage(
-                    a.glow, dstOffset = IntOffset(-m.roundToInt(), -m.roundToInt()),
-                    dstSize = IntSize((size.width + 2 * m).roundToInt(), (size.height + 2 * m).roundToInt()),
-                    alpha = glow().coerceIn(0f, 1f), filterQuality = FilterQuality.Medium,
-                )
                 drawImage(a.body, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
             },
         ) {

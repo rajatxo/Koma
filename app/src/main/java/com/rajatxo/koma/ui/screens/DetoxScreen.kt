@@ -9,8 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.SurfaceTexture
@@ -24,6 +22,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -2388,13 +2387,11 @@ private fun cardGlassShape(radius: Dp): Shape = object : Shape {
 private const val Corner = 72f        // board: corner radius
 private const val Slice = 112f        // board: the part next to an edge that is never stretched
 private const val Board = 260f
-private const val Around = 72f        // board: room for the glow
 private const val Scale = 0.5f        // light has no detail, half size is plenty
 
 private class MeadowGlassLight(val color: Long, val y: Float, val sigma: Float)
 
 private val InnerLight = listOf(MeadowGlassLight(0xAEE8E8F0, 14f, 16f), MeadowGlassLight(0x38E8E8EE, -1f, 5f), MeadowGlassLight(0x24FFFFFF, 0f, 4f))
-private val OuterLight = listOf(MeadowGlassLight(0x78E6E6EE, 7f, 8f), MeadowGlassLight(0x1EE6E6EE, 30f, 24f), MeadowGlassLight(0x12FFFFFF, 0f, 4f))
 
 private fun board(x: Float, y: Float, w: Float, h: Float, r: Float) = Path().apply { softCorners(Size(w, h), r); translate(Offset(x, y)) }.asAndroidPath()
 private fun blur(sigma: Float) = BlurMaskFilter(max(0.1f, (sigma * Scale - 0.5f) / 0.57735f), BlurMaskFilter.Blur.NORMAL)
@@ -2416,25 +2413,6 @@ private val innerArt: ImageBitmap by lazy {
     bitmap.asImageBitmap()
 }
 
-private val outerArt: ImageBitmap by lazy {
-    val n = ((Board + 2 * Around) * Scale).roundToInt()
-    val bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(bitmap)
-    c.scale(Scale, Scale); c.translate(Around, Around)
-    OuterLight.forEach { l ->
-        val p = Paint(Paint.ANTI_ALIAS_FLAG); p.color = l.color.toInt(); p.maskFilter = blur(l.sigma)
-        val slim = if (l.y > 0f) l.sigma * 1.15f else 0f       // lower lights are narrower, so they shine down
-        c.drawPath(board(slim, l.y, Board - 2 * slim, Board, Corner), p)
-    }
-    // nothing shines through the box itself
-    val cut = Paint(Paint.ANTI_ALIAS_FLAG); cut.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-    c.drawPath(board(1f, 1f, Board - 2f, Board - 2f, Corner), cut)
-    bitmap.asImageBitmap()
-}
-
-/** Paint the light ahead of time, e.g. during the splash. */
-private fun warmCardGlass() { innerArt; outerArt }
-
 private fun DrawScope.nine(art: ImageBitmap, to: Rect, slice: Float, edge: Float) {
     val s = (slice * Scale).roundToInt()
     val e = edge.coerceAtMost(minOf(to.width, to.height) / 2f)
@@ -2451,16 +2429,14 @@ private fun DrawScope.nine(art: ImageBitmap, to: Rect, slice: Float, edge: Float
     }
 }
 
-/** The glass background with its glow. The glow reaches outside the box, so put this before any clip. */
+/** The glass background: smoky fill, soft inner light and the lit rim. */
 private fun Modifier.cardGlass(radius: Dp): Modifier = drawWithCache {
     val r = radius.toPx()
     val k = r / Corner
     val outline = Path().apply { softCorners(size, r) }
     val fill = Brush.verticalGradient(*Smoke)
     val rim = Brush.verticalGradient(*Rim)
-    val m = Around * k
     onDrawBehind {
-        nine(outerArt, Rect(-m, -m, size.width + m, size.height + m), Slice + Around, (Slice + Around) * k)
         clipPath(outline) {
             drawRect(fill)
             nine(innerArt, Rect(0f, 0f, size.width, size.height), Slice, Slice * k)
@@ -3220,17 +3196,56 @@ private val GrassShadeV = LIGHT + "layout(location = 0) in vec4 aPos; void main(
 private const val ShadeF = "#version 300 es\nprecision mediump float; void main() {}"
 
 private const val AirV = "#version 300 es\nlayout(location = 0) in vec2 aPos; out vec2 v; void main() { v = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }"
-/** Warm haze from the sun side, slow cloud shadow, darker corners. */
+/** Warm haze from the sun side, slow cloud shadow, darker corners. Full screen gets tree shade top and bottom. */
 private const val AirF = """#version 300 es
 precision highp float;
-in vec2 v; uniform float uTime, uFade; out vec4 o;
+in vec2 v; uniform float uTime, uFade, uFull, uAspect; out vec4 o;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float branch(vec2 p, vec2 a, vec2 b, float wa, float wb) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+  float d = length(pa - ba * h) - mix(wa, wb, h);
+  return 1.0 - smoothstep(-0.004, 0.032, d);
+}
+float canopy(vec2 p, float w) {
+  float b = 0.0;
+  // The main limbs sweep across the marked band.
+  b = max(b, branch(p, vec2(-w * 1.15, 0.86), vec2(-w * 0.42, 0.68), 0.012, 0.021));
+  b = max(b, branch(p, vec2(-w * 0.42, 0.68), vec2(w * 0.28, 0.76), 0.021, 0.026));
+  b = max(b, branch(p, vec2(w * 0.28, 0.76), vec2(w * 1.15, 0.61), 0.026, 0.010));
+  b = max(b, branch(p, vec2(w * 1.15, 0.98), vec2(w * 0.34, 0.84), 0.011, 0.020));
+  b = max(b, branch(p, vec2(w * 0.34, 0.84), vec2(-w * 0.36, 0.94), 0.020, 0.014));
+  b = max(b, branch(p, vec2(-w * 0.36, 0.94), vec2(-w * 1.15, 0.72), 0.014, 0.009));
+  // Twigs reaching into the band.
+  b = max(b, branch(p, vec2(-w * 0.42, 0.68), vec2(-w * 0.20, 0.54), 0.012, 0.004));
+  b = max(b, branch(p, vec2(w * 0.34, 0.84), vec2(w * 0.12, 0.96), 0.013, 0.004));
+  b = max(b, branch(p, vec2(w * 0.28, 0.76), vec2(w * 0.55, 0.92), 0.013, 0.004));
+  b = max(b, branch(p, vec2(-w * 0.36, 0.94), vec2(-w * 0.58, 0.84), 0.012, 0.004));
+  float leaves = vnoise(p * vec2(18.0, 14.0)) * 0.55 + vnoise(p * vec2(37.0, 31.0) + 2.0) * 0.45;
+  float edge = smoothstep(0.62, 0.98, p.y);
+  float leafy = smoothstep(0.35, 0.75, leaves + b * 0.65) * edge;
+  return max(b * smoothstep(0.30, 0.55, p.y), leafy * 0.85);
+}
 void main() {
   float sun = exp(-length((v - vec2(1.05, 1.15)) * vec2(0.62, 0.50)) * 1.55);
   float beam = 0.86 + 0.14 * sin(atan(v.y - 1.5, v.x - 1.4) * 22.0 + uTime * 0.07);
   float dark = smoothstep(0.75, 1.75, length(v * vec2(0.92, 0.85))) * 0.42;
   float warm = sun * 0.34 * beam;
   float a = warm + dark - warm * dark;
-  o = vec4(mix(vec3(0.0, 0.03, 0.01), vec3(1.0, 0.88, 0.58), warm / max(a, 1e-3)), a);
+  vec3 col = mix(vec3(0.0, 0.03, 0.01), vec3(1.0, 0.88, 0.58), warm / max(a, 1e-3));
+  if (uFull > 0.0) {
+    vec2 p = vec2(v.x * uAspect, v.y);
+    float trees = max(canopy(p, uAspect), canopy(vec2(p.x, -p.y), uAspect));
+    float top = smoothstep(0.34, 1.02, v.y), bottom = smoothstep(0.34, 1.02, -v.y);
+    float band = max(top, bottom);
+    float shadow = clamp(band * 0.42 + trees * (0.45 + 0.55 * band) * 0.52, 0.0, 0.72) * uFull;
+    float shadeA = a * (1.0 - shadow) + shadow;
+    col = (col * a * (1.0 - shadow) + vec3(0.010, 0.022, 0.009) * shadow) / max(shadeA, 1e-4);
+    a = shadeA;
+  }
+  o = vec4(col, a);
 }
 """
 
@@ -3307,6 +3322,8 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     @Volatile var onTouch: ((Boolean) -> Unit)? = null
     /** Full screen starts exactly where the cover is: the cover's height as a part of the screen. */
     @Volatile var coverPart = 0.6f
+    /** 0 = playing, 1 = eased back to the cover framing while the session closes. */
+    @Volatile var retreat = 0f
     var target = 0                                        // framebuffer to draw into
 
     private var w = 1; private var h = 1; private var time = 0f; private var arrive = 0f
@@ -3400,7 +3417,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private fun aim() {
         if (!full) { camera.set(-0.10f, 0.42f, 3.25f, w, h, 0f); return }
         // from the cover's view up and back, until the whole flock fits; then still
-        val e = mStep(0f, 1f, mStep(0.15f, 3.4f, arrive))
+        val e = mStep(0f, 1f, mStep(0.15f, 3.4f, arrive)) * (1f - retreat.coerceIn(0f, 1f))
         camera.set(
             mMix(-0.10f, 0f, e), mMix(0.42f, 0.10f, e),
             mMix(3.25f, 4.65f, e), w, h, mMix(1f - coverPart, 0f, e),
@@ -3479,7 +3496,8 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
 
         // the air
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
-        GL.glUseProgram(air.id); GL.glUniform1f(air["uTime"], time); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        GL.glUseProgram(air.id); GL.glUniform1f(air["uTime"], time); GL.glUniform1f(air["uFull"], if (full) 1f else 0f)
+        GL.glUniform1f(air["uAspect"], w.toFloat() / h); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         GL.glDisable(GL.GL_BLEND); GL.glColorMask(true, true, true, true); GL.glBindVertexArray(0)
     }
 
@@ -3501,6 +3519,7 @@ private class MeadowView(
     @Volatile private var windowShown = true
     @Volatile private var viewShown = true
     @Volatile var coverPart = COVER_HEIGHT_FRACTION
+    @Volatile var retreat = 0f
     private val touches = ConcurrentLinkedQueue<FloatArray>()
 
     init { surfaceTextureListener = this; isOpaque = true }
@@ -3582,7 +3601,7 @@ private class MeadowView(
                 if (!awake || !windowShown || !viewShown) { sleep(120); last = System.nanoTime(); continue }
                 if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
-                renderer.size(real[0], real[1]); renderer.coverPart = coverPart
+                renderer.size(real[0], real[1]); renderer.coverPart = coverPart; renderer.retreat = retreat
                 while (true) renderer.touches.add(touches.poll() ?: break)
                 val now = System.nanoTime(); val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 renderer.frame(dt)
@@ -3666,8 +3685,11 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
             here.hapticDone()
             leaving = true
         }
-        val shown by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 220 else 260), label = "session")
-        LaunchedEffect(leaving) { if (leaving) { delay(260); onClosed() } }
+        val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
+        // The exit reverses the camera glide, then dissolves onto the cover: like the Focus clock closing.
+        val retreat by animateFloatAsState(if (leaving) 1f else 0f, tween(1150, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "retreat")
+        val exitFade = 1f - smoothstep(0.68f, 1f, retreat)
+        LaunchedEffect(leaving) { if (leaving) { delay(if (ready) 1200 else 80); onClosed() } }
         val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 160 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
 
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -3684,7 +3706,8 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                         view = it
                     }
                 },
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
+                update = { it.retreat = retreat },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown * exitFade },
             )
             Row(
                 Modifier
