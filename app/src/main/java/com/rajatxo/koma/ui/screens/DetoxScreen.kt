@@ -1,23 +1,36 @@
 package com.rajatxo.koma.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.widget.Toast
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,13 +39,27 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -55,44 +83,67 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rajatxo.koma.R
+import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// Detox tab — the page in one file: main page, group blocking cards, card styling, and all blocker sections.
 
 // ── Lutea playlist cover scroll-away constants (Mochy's CoverSoft) ──
 private const val COVER_HEIGHT_FRACTION = 0.60f
@@ -1090,5 +1141,1124 @@ private fun DrawScope.drawSwipeCopy(
             size = Size(maskRight - maskLeft, h),
             blendMode = BlendMode.DstOut,
         )
+    }
+}
+
+
+
+/** Every launchable app on the phone, sorted by label, for feature app pickers. */
+internal fun loadInstalledApps(context: Context): List<Pair<String, String>> = runCatching {
+    val pm = context.packageManager
+    val homePackage = pm.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+        PackageManager.MATCH_DEFAULT_ONLY,
+    )?.activityInfo?.packageName
+    val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    pm.queryIntentActivities(launcherIntent, 0)
+        .asSequence()
+        .mapNotNull { it.activityInfo?.applicationInfo }
+        .filter { it.packageName != context.packageName && it.packageName != homePackage }
+        .distinctBy { it.packageName }
+        .map { info ->
+            val label = runCatching { pm.getApplicationLabel(info).toString() }
+                .getOrDefault(info.packageName)
+                .ifBlank { info.packageName }
+            info.packageName to label
+        }
+        .sortedBy { it.second.lowercase() }
+        .toList()
+}.getOrDefault(emptyList())
+
+private val DetoxIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+internal fun loadIcon(pm: PackageManager, packageName: String): ImageBitmap? {
+    DetoxIconCache[packageName]?.let { return it }
+    return runCatching {
+        val info = pm.getApplicationInfo(packageName, 0)
+        val side = 144
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        pm.getApplicationIcon(info).apply { setBounds(0, 0, side, side) }
+            .draw(android.graphics.Canvas(bitmap))
+        bitmap.asImageBitmap().also { DetoxIconCache[packageName] = it }
+    }.getOrNull()
+}
+
+@Composable
+internal fun DetoxGroupsSection(width: Dp) {
+    val context = LocalContext.current
+    val blockedApps = remember { BlockerPrefs.blockedApps(context) }
+    val blockedWebsites = remember { BlockerPrefs.blockedWebsites(context) }
+
+    val cardWidth = width * 0.41f
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = width * 0.005f),
+        contentPadding = PaddingValues(horizontal = width * 0.065f),
+        horizontalArrangement = Arrangement.spacedBy(width * 0.026f),
+    ) {
+        item(key = "block_apps") {
+            BlockAppsCard(cardWidth = cardWidth, blockedApps = blockedApps)
+        }
+        item(key = "block_websites") {
+            BlockWebsiteCard(cardWidth = cardWidth, blockedWebsites = blockedWebsites)
+        }
+        item(key = "custom") {
+            DetoxCustomGroupCard(cardWidth = cardWidth)
+        }
+    }
+}
+
+@Composable
+internal fun ComingSoonOverlay(
+    modifier: Modifier = Modifier,
+    shape: Shape,
+    iconSize: Dp,
+    textSize: Dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = {},
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = "Coming Soon",
+                tint = KomaColors.Gold,
+                modifier = Modifier.size(iconSize),
+            )
+            Spacer(Modifier.height(iconSize * 0.2f))
+            Text(
+                text = "Coming Soon",
+                color = KomaColors.Gold,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { textSize.toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlockAppsCard(cardWidth: Dp, blockedApps: Set<String>) {
+    val packages = remember(blockedApps) { blockedApps.sorted() }
+    BlockGroupCard(cardWidth = cardWidth, title = "Block apps") {
+        CardPreviewGrid(cardWidth = cardWidth, extra = packages.size - 3) { slot ->
+            AppIconSlot(packages.getOrNull(slot), iconSize(cardWidth))
+        }
+    }
+}
+
+@Composable
+private fun BlockWebsiteCard(cardWidth: Dp, blockedWebsites: Set<String>) {
+    val sites = remember(blockedWebsites) { blockedWebsites.sorted() }
+    BlockGroupCard(cardWidth = cardWidth, title = "Block website") {
+        CardPreviewGrid(cardWidth = cardWidth, extra = sites.size - 3) { slot ->
+            WebsiteSlot(sites.getOrNull(slot), iconSize(cardWidth))
+        }
+    }
+}
+
+private fun iconSize(cardWidth: Dp): Dp = cardWidth * 0.315f * 0.93f
+
+@Composable
+private fun BlockGroupCard(
+    cardWidth: Dp,
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val titleSize = with(density) { (cardWidth * 0.092f).toSp() }
+    val cardScale = 0.93f
+    Column(
+        modifier = Modifier.width(cardWidth),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(cardScale)
+                .aspectRatio(1.02f)
+                .detoxCard()
+                .glossyRim(DetoxCardShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(cardWidth * 0.10f * cardScale),
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+            ComingSoonOverlay(
+                modifier = Modifier.matchParentSize(),
+                shape = DetoxCardShape,
+                iconSize = cardWidth * 0.18f,
+                textSize = cardWidth * 0.098f,
+            )
+        }
+        Spacer(Modifier.height(cardWidth * 0.085f))
+        Text(
+            text = title,
+            color = KomaColors.Cream,
+            fontFamily = PoppinsFamily,
+            fontSize = titleSize,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CardPreviewGrid(
+    cardWidth: Dp,
+    extra: Int,
+    slot: @Composable (Int) -> Unit,
+) {
+    val cardScale = 0.93f
+    val gap = cardWidth * 0.085f * cardScale
+    val size = iconSize(cardWidth)
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            slot(0)
+            slot(1)
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            slot(2)
+            if (extra > 0) OverflowSlot(extra, size) else EmptySlot(size)
+        }
+    }
+}
+
+@Composable
+private fun AppIconSlot(packageName: String?, size: Dp) {
+    if (packageName == null) {
+        EmptySlot(size)
+        return
+    }
+    val context = LocalContext.current
+    val icon by produceState(
+        initialValue = DetoxIconCache[packageName],
+        key1 = packageName,
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                loadIcon(context.packageManager, packageName)
+            }
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bitmap = icon
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = packageName,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WebsiteSlot(host: String?, size: Dp) {
+    if (host == null) {
+        EmptySlot(size)
+        return
+    }
+    val fontSize = with(LocalDensity.current) { (size * 0.38f).toSp() }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = host.substringBefore('.').take(1).uppercase(),
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun EmptySlot(size: Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.05f)),
+    )
+}
+
+@Composable
+private fun OverflowSlot(extra: Int, size: Dp) {
+    val fontSize = with(LocalDensity.current) { (size * 0.34f).toSp() }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color(0xFF2C2C2E)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "+$extra",
+            color = KomaColors.Cream,
+            fontFamily = CalSansFamily,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun DetoxCustomGroupCard(cardWidth: Dp) {
+    val density = LocalDensity.current
+    val titleSize = with(density) { (cardWidth * 0.092f).toSp() }
+    Column(
+        modifier = Modifier.width(cardWidth),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.93f)
+                .aspectRatio(1.02f)
+                .detoxCard()
+                .glossyRim(DetoxCardShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Create group block",
+                    color = KomaColors.Cream,
+                    fontFamily = CalSansFamily,
+                    fontSize = with(density) { (cardWidth * 0.084f).toSp() },
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(cardWidth * 0.09f))
+                Box(
+                    modifier = Modifier
+                        .size(cardWidth * 0.26f)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2A2A2D)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(cardWidth * 0.12f)) {
+                        val stroke = size.minDimension * 0.11f
+                        val color = KomaColors.Cream
+                        drawLine(
+                            color,
+                            androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.12f),
+                            androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.88f),
+                            stroke,
+                            StrokeCap.Round,
+                        )
+                        drawLine(
+                            color,
+                            androidx.compose.ui.geometry.Offset(size.width * 0.12f, size.height * 0.5f),
+                            androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.5f),
+                            stroke,
+                            StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+            ComingSoonOverlay(
+                modifier = Modifier.matchParentSize(),
+                shape = DetoxCardShape,
+                iconSize = cardWidth * 0.18f,
+                textSize = cardWidth * 0.098f,
+            )
+        }
+        Spacer(Modifier.height(cardWidth * 0.085f))
+        Text(
+            text = "Custom blocking",
+            color = KomaColors.Cream,
+            fontFamily = PoppinsFamily,
+            fontSize = titleSize,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+
+
+private const val CORNER = 0.31f
+private const val CORNER_CURVE = 2.7f
+private const val CORNER_STEPS = 24
+
+// One fixed card colour pair, same grey as before, whatever cover is showing.
+private val CardDark = Color(0xFF0C0C0E)
+private val CardLight = Color(0xFF92929D)
+
+/** Smooth "squircle" outline of the card. */
+val DetoxCardShape = GenericShape { size, _ -> squircle(size) }
+
+/** Card outline as a [Shape], so children can be clipped to the same shape. */
+fun detoxCardShape(cornerRadiusPx: Float? = null): Shape = GenericShape { size, _ ->
+    squircle(size, cornerRadiusPx)
+}
+
+/** Glossy glass rim matching the bottom nav capsule's lit edges. */
+fun Modifier.glossyRim(shape: Shape, strength: Float = 1f): Modifier = border(
+    width = 0.85.dp,
+    brush = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.22f * strength),
+        0.45f to Color.White.copy(alpha = 0.05f * strength),
+        0.78f to Color.White.copy(alpha = 0.05f * strength),
+        1f to Color.White.copy(alpha = 0.24f * strength),
+    ),
+    shape = shape,
+)
+
+/** Dark card lit by the soft white light mask, tinted with one fixed grey. */
+fun Modifier.detoxCard(cornerRadiusPx: Float? = null): Modifier = drawWithCache {
+    val width = size.width.roundToInt().coerceAtLeast(1)
+    val height = size.height.roundToInt().coerceAtLeast(1)
+    val outline = Path().apply { squircle(size, cornerRadiusPx) }
+    val dstSize = IntSize(width, height)
+    onDrawBehind {
+        clipPath(outline) {
+            drawRect(CardDark)
+            drawImage(
+                image = sharedMask,
+                dstOffset = IntOffset.Zero,
+                dstSize = dstSize,
+                colorFilter = ColorFilter.tint(CardLight),
+            )
+        }
+    }
+}
+
+private fun Path.squircle(size: Size, cornerRadiusPx: Float? = null) {
+    val r = (cornerRadiusPx ?: (size.minDimension * CORNER))
+        .coerceAtMost(size.minDimension * 0.5f)
+    // Corner centre x, y and start angle, going clockwise from top-left.
+    val corners = listOf(
+        Triple(r, r, 180f),
+        Triple(size.width - r, r, 270f),
+        Triple(size.width - r, size.height - r, 0f),
+        Triple(r, size.height - r, 90f),
+    )
+    var first = true
+    for ((cx, cy, start) in corners) {
+        for (i in 0..CORNER_STEPS) {
+            val angle = (start + 90f * i / CORNER_STEPS) * (PI.toFloat() / 180f)
+            val x = cx + r * bend(cos(angle))
+            val y = cy + r * bend(sin(angle))
+            if (first) moveTo(x, y) else lineTo(x, y)
+            first = false
+        }
+    }
+    close()
+}
+
+private fun bend(value: Float): Float = sign(value) * abs(value).pow(2f / CORNER_CURVE)
+
+// The mask is smooth, so one small bitmap stretched to any card size looks identical.
+private const val MASK_WIDTH = 256
+private const val MASK_HEIGHT = 251 // 1.02 card aspect
+
+private val sharedMask: ImageBitmap by lazy {
+    lightMask(MASK_WIDTH, MASK_HEIGHT).asImageBitmap()
+}
+
+/** Build the card light mask ahead of time (e.g. during the splash). */
+internal fun warmDetoxCardLight() {
+    sharedMask
+}
+
+/** White pixels whose opacity is the amount of light on the card. */
+private fun lightMask(width: Int, height: Int): Bitmap {
+    val pixels = IntArray(width * height)
+    val noise = Random(1) // tiny dither, prevents colour banding
+    for (row in 0 until height) {
+        val v = (row + 0.5f) / height
+        for (col in 0 until width) {
+            val u = (col + 0.5f) / width
+            val fromCentre = abs(u - 0.5f)
+
+            // Arch where the top light ends: higher in the middle, lower at the sides.
+            val arch = 0.31f + 0.23f * ramp(0.26f, 0.50f, fromCentre)
+            val hotSpot = exp(-(fromCentre / 0.27f).pow(2))
+            val top = (1f - ramp(-0.08f, 1.08f, v / arch)) * (0.46f + 0.50f * hotSpot)
+
+            // Faint light running down both sides.
+            val side = (1f - ramp(0f, 0.17f, min(u, 1f - u))) *
+                ramp(0.02f, 0.24f, v) * (1f - ramp(0.22f, 0.60f, v)) * 0.34f
+
+            // A little extra light in both upper corners.
+            val corner = 0.16f *
+                exp(-((fromCentre - 0.31f) / 0.13f).pow(2) - ((v - 0.20f) / 0.12f).pow(2))
+
+            val amount = 1f - (1f - top) * (1f - side) * (1f - corner)
+            val alpha = (amount * 255f + noise.nextFloat() - 0.5f)
+                .roundToInt()
+                .coerceIn(0, 255)
+            pixels[row * width + col] = android.graphics.Color.argb(alpha, 255, 255, 255)
+        }
+    }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+}
+
+private fun ramp(from: Float, to: Float, x: Float): Float {
+    val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+
+
+private val SectionCardColor = Color(0xFF181818)
+
+internal val BlockerSectionTitles = listOf(
+    "Mindful Launch",
+    "Porn Blocker",
+    "Social media blocker",
+    "Notification blocker",
+    "General blocker",
+    "Custom blocking",
+    "Alerts & Reminder",
+)
+
+/** Plain blocker sections: tracked headings like Group Blocking, then icon toggles. */
+@Composable
+fun BlockerCard(
+    width: Dp,
+    modifier: Modifier = Modifier,
+    onHeadingPositioned: (index: Int, centerY: Float) -> Unit = { _, _ -> },
+    headingHidden: (index: Int) -> Boolean = { false },
+) {
+    val u = width / 390f // one design unit
+    val edge = width * 0.065f
+    val headingSize = with(LocalDensity.current) { (width * 0.055f).toSp() }
+    Column(modifier.fillMaxWidth()) {
+        BlockerSectionTitles.forEachIndexed { i, title ->
+            val trackIndex = i + 1
+            if (i > 0) Spacer(Modifier.height(u * 28))
+            Text(
+                text = title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned {
+                        onHeadingPositioned(
+                            trackIndex,
+                            it.positionInRoot().y + it.size.height / 2f,
+                        )
+                    }
+                    // Hidden while the header copy is carrying it.
+                    .graphicsLayer {
+                        alpha = if (headingHidden(trackIndex)) 0f else 1f
+                    }
+                    .padding(start = edge),
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = headingSize,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(u * 18))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = width * 0.04f),
+            ) {
+                val shape = RoundedCornerShape(u * 24)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(SectionCardColor, shape)
+                        .padding(horizontal = u * 22, vertical = u * 4),
+                ) {
+                    when (i) {
+                        0 -> MindfulOptions(u)
+                        1 -> PornBlockerOptions(u)
+                        2 -> SocialBlockerOptions(u)
+                        3 -> ToggleListOptions(u, NotificationBlockOptions)
+                        4 -> ToggleListOptions(u, GeneralBlockOptions)
+                        5 -> ToggleListOptions(u, CustomBlockOptions)
+                        else -> ToggleListOptions(u, AlertsReminderOptions)
+                    }
+                }
+                ComingSoonOverlay(
+                    modifier = Modifier.matchParentSize(),
+                    shape = shape,
+                    iconSize = u * 28,
+                    textSize = u * 16,
+                )
+            }
+        }
+    }
+}
+
+/** Rows inside the Mindful Launch section. */
+@Composable
+private fun MindfulOptions(u: Dp) {
+    var breathe by rememberSaveable { mutableStateOf(false) }
+    var askWhy by rememberSaveable { mutableStateOf(false) }
+    var showTime by rememberSaveable { mutableStateOf(false) }
+    var holdToOpen by rememberSaveable { mutableStateOf(false) }
+    var wait by rememberSaveable { mutableStateOf("10s") }
+    var allowance by rememberSaveable { mutableStateOf("5") }
+    var selectedApps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    AppPickerRow(u, Icons.Outlined.List, selectedApps, onChange = { selectedApps = it })
+    ToggleRow(u, Icons.Filled.FavoriteBorder, "Breathing pause", "A short breath before the app opens", breathe) { breathe = it }
+    ToggleRow(u, Icons.Filled.Info, "Ask why", "Pick a reason before continuing", askWhy) { askWhy = it }
+    ToggleRow(u, Icons.Filled.Done, "Hold to open", "Press and hold instead of a tap", holdToOpen) { holdToOpen = it }
+    ToggleRow(u, Icons.Filled.DateRange, "Time spent today", "Show it on the pause screen", showTime) { showTime = it }
+    Divider(u)
+    OptionRow(u, Icons.Outlined.DateRange, "Wait time", listOf("5s", "10s", "20s"), wait) { wait = it }
+    Divider(u)
+    OptionRow(u, Icons.Outlined.Star, "Daily allowance", listOf("3", "5", "Unlimited"), allowance) { allowance = it }
+}
+
+private data class ToggleSpec(
+    val title: String,
+    val sub: String = "",
+    val icon: ImageVector,
+)
+
+private data class SocialToggleSpec(
+    val id: String,
+    val title: String,
+    val sub: String,
+    val icon: ImageVector,
+)
+
+private data class DnsPreset(val id: String, val label: String, val host: String)
+
+private val DnsPresets = listOf(
+    DnsPreset("cloudflare", "Cloudflare", "family.cloudflare-dns.com"),
+    DnsPreset("adguard", "AdGuard", "family.adguard-dns.com"),
+)
+
+@Composable
+private fun PornBlockerOptions(u: Dp) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var dnsHost by remember { mutableStateOf(BlockerPrefs.privateDnsHost(context)) }
+    var providerId by remember {
+        mutableStateOf(BlockerPrefs.dnsProvider(context) ?: DnsPresets.first().id)
+    }
+    var keywordFilter by remember { mutableStateOf(BlockerPrefs.keywordFilter(context)) }
+
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                dnsHost = BlockerPrefs.privateDnsHost(context)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
+    val provider = DnsPresets.firstOrNull { it.id == providerId } ?: DnsPresets.first()
+    val filterOn = !BlockerPrefs.ComingSoonLocked && !dnsHost.isNullOrBlank()
+
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = u * 12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(u, Icons.Filled.Lock)
+        Spacer(Modifier.width(u * 12))
+        Column(Modifier.weight(1f)) {
+            Label("Adult content filter", u * 14)
+            Label(
+                if (filterOn) "On · $dnsHost" else "Blocks adult sites using Android Private DNS",
+                u * 11,
+                color = Color(0xFF9C9C9C),
+                fontFamily = PoppinsFamily,
+            )
+        }
+        Spacer(Modifier.width(u * 10))
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(u * 10))
+                .background(
+                    if (filterOn) Color.White else Color.White.copy(alpha = 0.12f),
+                )
+                .padding(horizontal = u * 8, vertical = u * 4),
+        ) {
+            Label(
+                if (filterOn) "On" else "Off",
+                u * 11,
+                color = if (filterOn) Color.Black else Color.White,
+                fontFamily = PoppinsFamily,
+            )
+        }
+    }
+    Divider(u)
+    OptionRow(
+        u,
+        Icons.Filled.Settings,
+        "Provider",
+        DnsPresets.map { it.label },
+        provider.label,
+    ) { label ->
+        val picked = DnsPresets.first { it.label == label }
+        providerId = picked.id
+        BlockerPrefs.saveDnsProvider(context, picked.id)
+    }
+    Divider(u)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = u * 12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(u, Icons.Filled.Info)
+        Spacer(Modifier.width(u * 12))
+        Column(Modifier.weight(1f)) {
+            Label(provider.host, u * 13)
+            Label(
+                "Copies the hostname and opens Private DNS",
+                u * 11,
+                color = Color(0xFF9C9C9C),
+                fontFamily = PoppinsFamily,
+            )
+        }
+        Spacer(Modifier.width(u * 10))
+        Box(
+            Modifier
+                .height(u * 36)
+                .clip(RoundedCornerShape(u * 12))
+                .background(Color.White)
+                .clickable(role = Role.Button) {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText("Private DNS hostname", provider.host),
+                    )
+                    Toast.makeText(context, "Hostname copied", Toast.LENGTH_SHORT).show()
+                    BlockerPrefs.openPrivateDnsSettings(context)
+                }
+                .padding(horizontal = u * 12),
+            contentAlignment = Alignment.Center,
+        ) {
+            Label("Set up", u * 13, color = Color.Black, fontFamily = PoppinsFamily)
+        }
+    }
+    Divider(u)
+    ToggleRow(
+        u = u,
+        icon = Icons.Filled.Search,
+        title = "Block porn keywords",
+        sub = "Clears adult keywords in search and address boxes, not chats. Best effort, on-device.",
+        checked = keywordFilter,
+        dividerAbove = false,
+    ) {
+        keywordFilter = it
+        BlockerPrefs.saveKeywordFilter(context, it)
+    }
+}
+
+@Composable
+private fun SocialBlockerOptions(u: Dp) {
+    val context = LocalContext.current
+    var features by remember { mutableStateOf(BlockerPrefs.socialFeatures(context)) }
+
+    SocialBlockOptions.forEachIndexed { index, spec ->
+        ToggleRow(
+            u = u,
+            icon = spec.icon,
+            title = spec.title,
+            sub = spec.sub,
+            checked = spec.id in features,
+            dividerAbove = index > 0,
+        ) { enabled ->
+            features = if (enabled) features + spec.id else features - spec.id
+            BlockerPrefs.saveSocialFeatures(context, features)
+        }
+    }
+}
+
+private val SocialBlockOptions = listOf(
+    SocialToggleSpec(
+        BlockerPrefs.SocialInstagramReels,
+        "Block Instagram Reels",
+        "Backs out of Reels instantly",
+        Icons.Filled.PlayArrow,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialFacebookReels,
+        "Block Facebook Reels",
+        "Backs out of Reels instantly",
+        Icons.Filled.ThumbUp,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialYouTubeShorts,
+        "Block Youtube Shorts",
+        "Backs out of Shorts instantly",
+        Icons.Filled.KeyboardArrowUp,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialSnapchatReels,
+        "Block Snapchat Reels",
+        "Backs out of Stories and Spotlight",
+        Icons.Filled.Share,
+    ),
+    SocialToggleSpec(
+        BlockerPrefs.SocialYouTubeStudy,
+        "YouTube Study Mode",
+        "Search only · blocks home feed and non-study videos",
+        Icons.Filled.Search,
+    ),
+)
+
+@Composable
+private fun ToggleListOptions(u: Dp, options: List<ToggleSpec>) {
+    var mask by rememberSaveable { mutableStateOf(0) }
+    options.forEachIndexed { i, spec ->
+        val bit = 1 shl i
+        ToggleRow(
+            u = u,
+            icon = spec.icon,
+            title = spec.title,
+            sub = spec.sub,
+            checked = mask and bit != 0,
+            dividerAbove = i > 0,
+        ) { mask = mask xor bit }
+    }
+}
+
+private val NotificationBlockOptions = listOf(
+    ToggleSpec("Block all notifications", "Silence every app alert while focusing", Icons.Filled.Notifications),
+    ToggleSpec("Block push notifications", "Stop banner and sound alerts", Icons.Filled.Phone),
+    ToggleSpec("Block lock screen notifications", "Hide notification content when locked", Icons.Outlined.Lock),
+    ToggleSpec("Block notification badges", "Remove unread count dots", Icons.Filled.AddCircle),
+    ToggleSpec("Block heads-up alerts", "Stop alerts popping over apps", Icons.Filled.KeyboardArrowDown),
+)
+
+private val GeneralBlockOptions = listOf(
+    ToggleSpec("Block Setting Section", "Blocks keywords in phone settings", Icons.Filled.Settings),
+    ToggleSpec("Block Phone Reboot", "Stops restarting your phone", Icons.Filled.Refresh),
+    ToggleSpec("Block In-App Browsing", "Blocks browsers inside all apps", Icons.Filled.Build),
+    ToggleSpec("Block Split Screen", "Stops split-screen multitasking", Icons.Filled.Add),
+    ToggleSpec("Prevent Uninstall", "Stops removing the app", Icons.Filled.Delete),
+    ToggleSpec("Block Newly Installed Apps", "Blocks apps installed after setup", Icons.Filled.Create),
+    ToggleSpec("Block Newly Installed Browsers", "Blocks new browser installs", Icons.Filled.KeyboardArrowRight),
+    ToggleSpec("Block Unsupported Browsers", "Only allows Chrome, Edge, Brave, Opera and Firefox", Icons.Filled.Check),
+)
+
+private val CustomBlockOptions = listOf(
+    ToggleSpec("Lock Koma", "Password locks the Koma app", Icons.Filled.Lock),
+    ToggleSpec("Custom block screen text", "Message shown when a site is blocked", Icons.Filled.Edit),
+    ToggleSpec("Custom redirect", "Redirect blocked sites to a URL", Icons.AutoMirrored.Filled.ArrowForward),
+)
+
+private val AlertsReminderOptions = listOf(
+    ToggleSpec("Accountability partner", "A partner approves changes to blocking settings", Icons.Filled.ThumbUp),
+    ToggleSpec("Daily Affirmations", "Phone locks each morning until affirmations are spoken", Icons.Filled.CheckCircle),
+    ToggleSpec("Streak reminders", "Alerts to keep your detox streak going", Icons.Outlined.Favorite),
+    ToggleSpec("Daily usage report", "Summary of focused and blocked time", Icons.Outlined.List),
+)
+
+/** First row of the Mindful Launch section: pick which apps the feature applies to. */
+@Composable
+private fun AppPickerRow(
+    u: Dp,
+    icon: ImageVector,
+    selected: ArrayList<String>,
+    onChange: (ArrayList<String>) -> Unit,
+    title: String = "Apps",
+    hint: String = "",
+) {
+    val context = LocalContext.current
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    LaunchedEffect(picking) {
+        if (picking && apps.isEmpty()) {
+            apps = withContext(Dispatchers.IO) { loadInstalledApps(context) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = u * 10)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RowIcon(u, icon)
+            Spacer(Modifier.width(u * 12))
+            Column(Modifier.weight(1f)) {
+                Label(title, u * 14)
+                Label(
+                    when (selected.size) {
+                        0 -> "No apps selected"
+                        1 -> "1 app selected"
+                        else -> "${selected.size} apps selected"
+                    },
+                    u * 12,
+                    color = Color(0xFF9C9C9C),
+                    fontFamily = PoppinsFamily,
+                )
+                if (hint.isNotEmpty()) {
+                    Label(hint, u * 10, color = Color(0xFF9C9C9C), fontFamily = PoppinsFamily)
+                }
+            }
+            Box(
+                Modifier
+                    .height(u * 36)
+                    .clip(RoundedCornerShape(u * 12))
+                    .background(
+                        if (picking) Color.White
+                        else Color.White.copy(alpha = 0.12f),
+                    )
+                    .clickable(role = Role.Button) { picking = !picking }
+                    .padding(horizontal = u * 14),
+                contentAlignment = Alignment.Center,
+            ) {
+                Label(
+                    if (picking) "Done" else "Choose",
+                    u * 14,
+                    color = if (picking) Color.Black else Color.White,
+                    fontFamily = PoppinsFamily,
+                )
+            }
+        }
+        if (picking) {
+            if (apps.isEmpty()) {
+                Label(
+                    "Loading apps…",
+                    u * 12,
+                    modifier = Modifier.padding(top = u * 10, start = u * 50),
+                    color = Color(0xFF9C9C9C),
+                    fontFamily = PoppinsFamily,
+                )
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = u * 10),
+                    horizontalArrangement = Arrangement.spacedBy(u * 10),
+                ) {
+                    items(apps, key = { it.first }) { (pkg, name) ->
+                        val on = pkg in selected
+                        Column(
+                            modifier = Modifier.width(u * 58).clickable {
+                                val next = ArrayList(selected)
+                                if (on) next.remove(pkg) else next.add(pkg)
+                                onChange(next)
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(u * 48)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (on) Color.White
+                                        else Color.White.copy(alpha = 0.12f),
+                                    )
+                                    .padding(u * 2),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AppIcon(pkg, name, Modifier.fillMaxSize())
+                            }
+                            Spacer(Modifier.height(u * 4))
+                            Label(
+                                name,
+                                u * 10,
+                                color = if (on) Color.White else Color(0xFFB4B2AB),
+                                fontFamily = PoppinsFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(pkg: String, label: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(initialValue = null, key1 = pkg) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { loadIcon(context.packageManager, pkg) }
+        }
+    }
+    val bitmap = icon
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = label,
+            modifier = modifier.clip(CircleShape),
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        Box(modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f)))
+    }
+}
+
+/** Primary labels use Cal Sans; secondary copy uses Poppins. */
+@Composable
+private fun Label(
+    text: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+    fontFamily: androidx.compose.ui.text.font.FontFamily = CalSansFamily,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    val density = LocalDensity.current
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontFamily = fontFamily,
+        fontSize = with(density) { size.toSp() },
+        lineHeight = with(density) { (size * 1.2f).toSp() },
+        maxLines = maxLines,
+        overflow = overflow,
+    )
+}
+
+@Composable
+private fun RowIcon(u: Dp, icon: ImageVector) {
+    Box(
+        Modifier.size(u * 24),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color(0xFFC7C7C7),
+            modifier = Modifier.size(u * 20),
+        )
+    }
+}
+
+/** Row of single-choice chips under a section's primary label. */
+@Composable
+private fun OptionRow(
+    u: Dp,
+    icon: ImageVector,
+    title: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = u * 12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(u, icon)
+        Spacer(Modifier.width(u * 12))
+        Label(title, u * 14, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(u * 6)) {
+            options.forEach { option ->
+                val on = option == selected
+                Box(
+                    Modifier
+                        .height(u * 34)
+                        .widthIn(min = u * 38)
+                        .clip(RoundedCornerShape(u * 14))
+                        .background(
+                            if (on) Color.White
+                            else Color.White.copy(alpha = 0.12f),
+                        )
+                        .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
+                        .padding(horizontal = u * 8),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Label(
+                        option,
+                        u * 12,
+                        color = if (on) Color.Black else Color.White,
+                        fontFamily = PoppinsFamily,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Divider(u: Dp) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = u * 36)
+            .height(u)
+            .background(Color.White.copy(alpha = 0.10f)),
+    )
+}
+
+@Composable
+private fun ToggleRow(
+    u: Dp,
+    icon: ImageVector,
+    title: String,
+    sub: String = "",
+    checked: Boolean,
+    dividerAbove: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    val thumb by animateDpAsState(if (checked) u * 23 else u * 3, label = "thumb")
+    if (dividerAbove) Divider(u)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = u * 12),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(u, icon)
+        Spacer(Modifier.width(u * 12))
+        Column(Modifier.weight(1f)) {
+            Label(title, u * 14)
+            if (sub.isNotEmpty()) {
+                Label(sub, u * 11, color = Color(0xFF9C9C9C), fontFamily = PoppinsFamily)
+            }
+        }
+        Spacer(Modifier.width(u * 10))
+        Box(
+            Modifier
+                .size(u * 48, u * 28)
+                .clip(CircleShape)
+                .background(
+                    if (checked) Color.White
+                    else Color.White.copy(alpha = 0.22f),
+                ),
+        ) {
+            Box(
+                Modifier
+                    .offset(thumb, u * 3)
+                    .size(u * 22)
+                    .background(
+                        SolidColor(if (checked) Color.Black else Color.White),
+                        CircleShape,
+                    ),
+            )
+        }
     }
 }
