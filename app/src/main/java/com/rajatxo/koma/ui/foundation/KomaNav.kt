@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
  *  KomaNav.kt  —  the whole bottom bar in one file: tab list, metrics, the dark
  *  glass capsule, the lit pill, the items and the four icons (drawn in code).
  * =============================================================================
- *  Tabs: Home · Tasks · Timer · Blocker
+ *  Tabs: Home · Desk · Focus · Detox
  *
  *  LOOK  (matched to the reference nav, every size is a fraction of bar height)
  *   - Capsule: near-black, almost flat body. ONE soft light in the top centre
@@ -112,7 +112,7 @@ import kotlinx.coroutines.launch
  */
 enum class KomaTab(val label: String) {
     Home("Home"),
-    Tasks("Task and reminders"),
+    Tasks("Desk"),
     Timer("Focus"),
     Blocker("Detox"),
 }

@@ -168,7 +168,7 @@ fun HomeScreen() {
             )
         }
 
-        // Task and reminders has no header either; its page title sits top-left like Focus.
+        // Desk has no header either; its page title sits top-left like Focus.
         AnimatedVisibility(
             visible = activeTab == KomaTab.Tasks,
             enter = fadeIn(tween(260)),
@@ -182,7 +182,7 @@ fun HomeScreen() {
                 ),
         ) {
             Text(
-                text = "Task and reminders",
+                text = "Desk",
                 color = KomaColors.Cream,
                 fontFamily = CalSansFamily,
                 fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
