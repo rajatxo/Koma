@@ -3102,11 +3102,11 @@ void main() {
   vec3 V = normalize(uEye - vP), N = normalize(vN);
   if (dot(N, V) < 0.0) N = -N;
   float patchy = vnoise(vP.xz * 0.9 + 3.0);
-  vec3 low = vec3(0.016, 0.066, 0.008), mid = vec3(0.090, 0.285, 0.020), top = vec3(0.225, 0.510, 0.042);
+  vec3 low = vec3(0.012, 0.050, 0.008), mid = vec3(0.070, 0.230, 0.018), top = vec3(0.180, 0.400, 0.036);
   vec3 a = mix(mix(low, mid, smoothstep(0.0, 0.5, t)), top, smoothstep(0.35, 1.0, t));
   a = mix(a, a * vec3(1.55, 1.12, 0.62), smoothstep(0.55, 1.0, h) * 0.75);
   a = mix(a, a * vec3(0.55, 0.82, 0.90), smoothstep(0.45, 0.0, h) * 0.65);
-  a *= mix(0.78, 1.24, patchy);
+  a *= mix(0.80, 1.18, patchy);
   float open = mix(0.10, 1.0, smoothstep(0.0, 0.135, vP.y));
   vec3 q = inSun(vP);
   float s = soft(uFlockShade, q, 1.5, 0.0012) * mix(0.16, 1.0, soft(uGrassShade, q, 1.2, 0.0016));
@@ -3131,8 +3131,7 @@ in vec3 vP; out vec4 o;
 void main() {
   vec2 p = vP.xz;
   float n = vnoise(p * 9.0) * 0.5 + vnoise(p * 27.0) * 0.3 + vnoise(p * 81.0) * 0.2;
-  vec3 a = mix(vec3(0.005, 0.010, 0.003), vec3(0.020, 0.040, 0.009), n);
-  a *= 0.88 + 0.24 * vnoise(p * 3.5 + 11.0);
+  vec3 a = mix(vec3(0.008, 0.022, 0.005), vec3(0.030, 0.082, 0.012), n);
   vec3 q = inSun(vP);
   float s = soft(uFlockShade, q, 1.6, 0.0012) * mix(0.18, 1.0, soft(uGrassShade, q, 1.4, 0.0016));
   o = vec4(film(a * (SUN * s * uSun.y * 1.2 + SKY * 0.34)), 1.0);
@@ -3297,7 +3296,7 @@ private class MeadowCamera {
 
 // ---------------------------------------------------------------- drawing it
 
-private const val SHELLS = 6
+private const val SHELLS = 4
 
 /** Draws the meadow. All calls come from one GL thread. [full] = the full-screen version, where they play. */
 private class MeadowRenderer(private val parts: MeadowParts, private val full: Boolean) {
@@ -3314,7 +3313,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private lateinit var sheepShade: MeadowProgram; private lateinit var grassShade: MeadowProgram
     private var quad = 0; private var sheepVao = 0; private val lawnVao = IntArray(FIELD_X * FIELD_Z)
     private var wool = 0; private var flockMap = 0; private var flockFbo = 0; private var grassMap = 0; private var grassFbo = 0
-    private val map = if (full) 2048 else 1536
+    private val map = if (full) 1536 else 1024
     private val sunVP = FloatArray(16); private val sun = FloatArray(3)
     private val body = FloatArray(16 * 4); private val spot = FloatArray(2)
 
@@ -3450,7 +3449,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             for (e in intArrayOf(-1, 1)) { val o = 0.22f * e * s.size; body[n * 4] = s.x + cos(s.heading) * o; body[n * 4 + 1] = s.z + sin(s.heading) * o; body[n * 4 + 2] = 0.30f * s.size; body[n * 4 + 3] = k; n++ }
         }
         GL.glUniform4fv(grass["uBody"], 16, body, 0); GL.glUniform1i(grass["uBodies"], n)
-        val blades = parts.lawn.indexCount
+        val blades = parts.lawn.indexCount / 15 * 16 / 20 * 15
         for (c in lawnVao.indices) {
             val x = FIELD_LEFT + (c % FIELD_X) * CHUNK; val z = FIELD_TOP + (c / FIELD_X) * CHUNK
             if (!camera.sees(x - 0.3f, x + CHUNK + 0.3f, z - 0.3f, z + CHUNK + 0.3f)) continue
@@ -3537,7 +3536,7 @@ private class MeadowView(
             val v = IntArray(2)
             if (!EGL14.eglInitialize(display, v, 0, v, 1)) return false
             val found = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
-            for (samples in intArrayOf(4, 2, 0)) for (depth in intArrayOf(24, 16)) {
+            for (samples in intArrayOf(2, 0)) for (depth in intArrayOf(24, 16)) {
                 if (found[0] != null) break
                 val want = intArrayOf(
                     EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
@@ -3554,10 +3553,11 @@ private class MeadowView(
             return window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)
         }
 
-        /** Fixed 1080p-class internal size: the full-quality picture from the first frame, with no steps. */
+        /** Fixed internal size per mode: no reallocation steps, and the cover costs less than the full screen. */
         private fun scaleSurface() {
             val s = size; val w = (s shr 32).toInt(); val h = s.toInt()
-            val k = min(1f, 1080f / w)
+            val maxWidth = if (full) 1080f else 864f
+            val k = min(1f, maxWidth / w)
             surface.setDefaultBufferSize((w * k).roundToInt().coerceAtLeast(2), (h * k).roundToInt().coerceAtLeast(2))
         }
 
