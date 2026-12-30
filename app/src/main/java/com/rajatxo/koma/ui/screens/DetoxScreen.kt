@@ -2822,7 +2822,7 @@ private class MeadowFlock {
         val near = all.minBy { hypot(it.x - x, it.z - z) }
         if (hypot(near.x - x, near.z - z) < 0.50f) {
             near.friend?.friend = null; near.friend = null
-            near.mind = MeadowMind.HOP; MeadowSound.play(Sfx.WHOOP); near.hops = 2 + near.rnd.nextInt(3); near.pause = 0f; near.spin = (near.rnd.nextFloat() - 0.5f) * 2.4f
+            near.mind = MeadowMind.HOP; near.hops = 2 + near.rnd.nextInt(3); near.pause = 0f; near.spin = (near.rnd.nextFloat() - 0.5f) * 2.4f
             all.filter { it !== near && it.mind == MeadowMind.GRAZE && hypot(it.x - near.x, it.z - near.z) < 2.2f }.forEach { it.mind = MeadowMind.LOOK; it.left = 1.6f + it.rnd.nextFloat(); face(it, near) }
             return true
         }
@@ -2842,7 +2842,7 @@ private class MeadowFlock {
             r < fun0 * 0.55f -> { s.mind = MeadowMind.HOP; s.hops = 1 + s.rnd.nextInt(4); s.pause = 0f; s.spin = (s.rnd.nextFloat() - 0.5f) * 2.2f }
             r < fun0 -> { roam(s, 2.6f); s.mind = MeadowMind.RUN; s.left = 6f }
             r < fun0 + 0.26f -> { roam(s, 1.7f); s.mind = MeadowMind.WALK; s.left = 9f }
-            r < fun0 + 0.40f -> { if (s.rnd.nextFloat() < 0.55f) MeadowSound.play(Sfx.BAA, if (s.lamb) 1.15f else 1f, 0.8f); s.mind = MeadowMind.LOOK; s.left = 1.6f + 2.2f * s.rnd.nextFloat(); s.lookTo = (s.rnd.nextFloat() - 0.5f) * 1.8f }
+            r < fun0 + 0.40f -> { s.mind = MeadowMind.LOOK; s.left = 1.6f + 2.2f * s.rnd.nextFloat(); s.lookTo = (s.rnd.nextFloat() - 0.5f) * 1.8f }
             else -> { s.mind = MeadowMind.GRAZE; s.left = (if (s.lamb) 2f else 4f) + 4f * s.rnd.nextFloat() }
         }
     }
@@ -3660,13 +3660,16 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    val enter = remember { Animatable(0f) }
+    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
+    val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 140 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
+    val exit = remember { Animatable(0f) }
     // A renderer that never starts should not leave the dialog hanging.
     LaunchedEffect(Unit) { delay(5000); if (!ready) leaving = true }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { MeadowSound.open(context.applicationContext) } }
-        MeadowSound.fade(enter.value)
+        MeadowSound.fade(shown)
     }
+    LaunchedEffect(Unit) { snapshotFlow { shown }.collect { MeadowSound.fade(it) } }
     val end = rememberSaveable { android.os.SystemClock.elapsedRealtime() + minutesOf(duration) * 60_000L }
     var left by remember { mutableStateOf((end - android.os.SystemClock.elapsedRealtime()) / 1000) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
@@ -3715,13 +3718,11 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
             MeadowSound.play(Sfx.DONE); here.hapticDone()
             delay(1200); leaving = true
         }
-        // One value drives the whole intro and exit, read only in the draw phase.
-        LaunchedEffect(ready, leaving) {
+        // Closing: the flock runs off, the view grows slightly and fades, then the dialog closes.
+        LaunchedEffect(leaving) {
             if (leaving) {
-                enter.animateTo(0f, tween(650, delayMillis = if (ready) 150 else 0, easing = FastOutSlowInEasing)) { MeadowSound.fade(value) }
+                exit.animateTo(1f, tween(650, delayMillis = if (ready) 150 else 0, easing = FastOutSlowInEasing)) { MeadowSound.fade(1f - value) }
                 closed()
-            } else if (ready) {
-                enter.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) { MeadowSound.fade(value) }
             }
         }
 
@@ -3750,11 +3751,11 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                 },
                 update = { it.flee = leaving },
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    alpha = enter.value
-                    scaleX = 1.08f - 0.08f * enter.value; scaleY = scaleX
+                    alpha = shown * (1f - exit.value)
+                    scaleX = 1f + 0.08f * exit.value; scaleY = scaleX
                 },
             )
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * 14.dp.toPx() }) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words; translationY = exit.value * 14.dp.toPx() }) {
                 Text(
                     text = "Relaxing",
                     modifier = Modifier
