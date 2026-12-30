@@ -2773,9 +2773,11 @@ private class MeadowFlock {
     private val minX = -2.0f; private val maxX = 1.9f; private val minZ = -4.7f; private val maxZ = 4.6f
     private var nextGame = 2.6f
     val seen get() = if (playing) all.size else 3
+    var fleeing = false; private set
 
     fun play(on: Boolean) {
         playing = on
+        fleeing = false
         all.forEach { it.home() }
         nextGame = 2.6f
         if (on) {
@@ -2785,6 +2787,24 @@ private class MeadowFlock {
     }
 
     private fun send(s: MeadowSheep, m: MeadowMind, x: Float, z: Float) { s.mind = m; s.tx = mClamp(x, minX, maxX); s.tz = mClamp(z, minZ, maxZ); s.left = 14f }
+
+    /** The session is closing: every sheep bolts outward, off the screen. */
+    fun flee() {
+        if (fleeing || !playing) return
+        fleeing = true
+        for (s in all) {
+            s.friend = null; s.lead = false; s.mind = MeadowMind.RUN
+            var dx = s.x; var dz = s.z - 0.4f
+            val l = hypot(dx, dz)
+            if (l < 0.45f) {
+                val a = s.heading + if (s.id % 2 == 0) 0.65f else -0.65f
+                dx = cos(a); dz = sin(a)
+            }
+            val d = hypot(dx, dz).coerceAtLeast(0.01f)
+            s.tx = s.x + dx / d * 14f; s.tz = s.z + dz / d * 14f
+            s.left = 30f; s.speed = max(s.speed, 1.80f)
+        }
+    }
 
     private fun roam(s: MeadowSheep, far: Float) {
         for (k in 0..11) {
@@ -2840,9 +2860,9 @@ private class MeadowFlock {
 
     fun step(dt: Float) {
         clock += dt
-        if (playing) { nextGame -= dt; if (nextGame < 0f) { game(); nextGame = 3.2f + 3.5f * all[0].rnd.nextFloat() } }
+        if (playing && !fleeing) { nextGame -= dt; if (nextGame < 0f) { game(); nextGame = 3.2f + 3.5f * all[0].rnd.nextFloat() } }
         for (i in 0 until seen) if (playing) think(all[i], dt) else rest(all[i], dt)
-        if (playing) apart()
+        if (playing && !fleeing) apart()
         for (i in 0 until seen) { move(all[i], dt); pose(all[i]) }
     }
 
@@ -2896,7 +2916,7 @@ private class MeadowFlock {
             MeadowMind.RUN -> {
                 s.neckTo = -0.10f; s.nodTo = 0.02f; s.lookTo = 0f
                 val f = s.friend
-                val top = if (s.lamb) 2.05f else 1.70f
+                val top = (if (s.lamb) 2.05f else 1.70f) * (if (fleeing) 2.30f else 1f)
                 if (f == null) { if (steer(s, dt, top, 0.35f) || s.left < 0f) next(s) } else if (s.lead) {
                     if (steer(s, dt, top, 0.55f)) { if (--s.round <= 0) s.left = -1f else roam(s, 2.4f) }
                     if (s.left < 0f) { f.friend = null; f.mind = MeadowMind.LOOK; f.left = 1f; s.friend = null; s.mind = MeadowMind.HOP; s.hops = 2; s.pause = 0.1f; s.spin = 1.2f }
@@ -3196,37 +3216,25 @@ private val GrassShadeV = LIGHT + "layout(location = 0) in vec4 aPos; void main(
 private const val ShadeF = "#version 300 es\nprecision mediump float; void main() {}"
 
 private const val AirV = "#version 300 es\nlayout(location = 0) in vec2 aPos; out vec2 v; void main() { v = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }"
-/** Warm haze from the sun side, slow cloud shadow, darker corners. Full screen gets tree shade top and bottom. */
+/** Warm haze from the sun side, slow cloud shadow, darker corners. Full screen gets soft dappled leaf shade top and bottom. */
 private const val AirF = """#version 300 es
 precision highp float;
 in vec2 v; uniform float uTime, uFade, uFull, uAspect; out vec4 o;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-float branch(vec2 p, vec2 a, vec2 b, float wa, float wb) {
-  vec2 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
-  float d = length(pa - ba * h) - mix(wa, wb, h);
-  return 1.0 - smoothstep(-0.004, 0.032, d);
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 5.1; a *= 0.5; }
+  return s / 0.875;
 }
-float canopy(vec2 p, float w) {
-  float b = 0.0;
-  // The main limbs sweep across the marked band.
-  b = max(b, branch(p, vec2(-w * 1.15, 0.86), vec2(-w * 0.42, 0.68), 0.012, 0.021));
-  b = max(b, branch(p, vec2(-w * 0.42, 0.68), vec2(w * 0.28, 0.76), 0.021, 0.026));
-  b = max(b, branch(p, vec2(w * 0.28, 0.76), vec2(w * 1.15, 0.61), 0.026, 0.010));
-  b = max(b, branch(p, vec2(w * 1.15, 0.98), vec2(w * 0.34, 0.84), 0.011, 0.020));
-  b = max(b, branch(p, vec2(w * 0.34, 0.84), vec2(-w * 0.36, 0.94), 0.020, 0.014));
-  b = max(b, branch(p, vec2(-w * 0.36, 0.94), vec2(-w * 1.15, 0.72), 0.014, 0.009));
-  // Twigs reaching into the band.
-  b = max(b, branch(p, vec2(-w * 0.42, 0.68), vec2(-w * 0.20, 0.54), 0.012, 0.004));
-  b = max(b, branch(p, vec2(w * 0.34, 0.84), vec2(w * 0.12, 0.96), 0.013, 0.004));
-  b = max(b, branch(p, vec2(w * 0.28, 0.76), vec2(w * 0.55, 0.92), 0.013, 0.004));
-  b = max(b, branch(p, vec2(-w * 0.36, 0.94), vec2(-w * 0.58, 0.84), 0.012, 0.004));
-  float leaves = vnoise(p * vec2(18.0, 14.0)) * 0.55 + vnoise(p * vec2(37.0, 31.0) + 2.0) * 0.45;
-  float edge = smoothstep(0.62, 0.98, p.y);
-  float leafy = smoothstep(0.35, 0.75, leaves + b * 0.65) * edge;
-  return max(b * smoothstep(0.30, 0.55, p.y), leafy * 0.85);
+float dapple(vec2 p) {
+  // Large out-of-focus canopy shapes with soft edges, like sunlight through leaves.
+  vec2 q = p * vec2(1.75, 1.50);
+  vec2 w = vec2(fbm(q * 0.55 + vec2(0.0, 1.7)), fbm(q * 0.55 + vec2(4.2, 0.6))) - 0.5;
+  float broad = fbm(q + 1.45 * w + vec2(1.2, 0.4));
+  float fine = vnoise(p * vec2(5.4, 4.8) + 1.4 * w + vec2(2.1, 3.4));
+  return smoothstep(0.30, 0.72, broad * 0.84 + fine * 0.16);
 }
 void main() {
   float sun = exp(-length((v - vec2(1.05, 1.15)) * vec2(0.62, 0.50)) * 1.55);
@@ -3237,13 +3245,16 @@ void main() {
   vec3 col = mix(vec3(0.0, 0.03, 0.01), vec3(1.0, 0.88, 0.58), warm / max(a, 1e-3));
   if (uFull > 0.0) {
     vec2 p = vec2(v.x * uAspect, v.y);
-    float trees = max(canopy(p, uAspect), canopy(vec2(p.x, -p.y), uAspect));
-    float top = smoothstep(0.34, 1.02, v.y), bottom = smoothstep(0.34, 1.02, -v.y);
+    float top = smoothstep(0.24, 1.04, v.y), bottom = smoothstep(0.24, 1.04, -v.y);
     float band = max(top, bottom);
-    float shadow = clamp(band * 0.42 + trees * (0.45 + 0.55 * band) * 0.52, 0.0, 0.72) * uFull;
-    float shadeA = a * (1.0 - shadow) + shadow;
-    col = (col * a * (1.0 - shadow) + vec3(0.010, 0.022, 0.009) * shadow) / max(shadeA, 1e-4);
-    a = shadeA;
+    if (band > 0.001) {
+      float edge = max(smoothstep(0.52, 1.05, v.y), smoothstep(0.52, 1.05, -v.y));
+      float leaves = v.y >= 0.0 ? dapple(p + vec2(1.2, 0.4)) : dapple(vec2(p.x, -p.y) + vec2(4.1, 1.7));
+      float shadow = clamp(band * (0.16 + 0.38 * leaves) + edge * 0.16 * (0.50 + 0.50 * leaves), 0.0, 0.68) * uFull;
+      float shadeA = a * (1.0 - shadow) + shadow;
+      col = (col * a * (1.0 - shadow) + vec3(0.012, 0.028, 0.010) * shadow) / max(shadeA, 1e-4);
+      a = shadeA;
+    }
   }
   o = vec4(col, a);
 }
@@ -3322,8 +3333,8 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     @Volatile var onTouch: ((Boolean) -> Unit)? = null
     /** Full screen starts exactly where the cover is: the cover's height as a part of the screen. */
     @Volatile var coverPart = 0.6f
-    /** 0 = playing, 1 = eased back to the cover framing while the session closes. */
-    @Volatile var retreat = 0f
+    /** Set while the session closes: the flock runs off screen. */
+    @Volatile var flee = false
     var target = 0                                        // framebuffer to draw into
 
     private var w = 1; private var h = 1; private var time = 0f; private var arrive = 0f
@@ -3417,7 +3428,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private fun aim() {
         if (!full) { camera.set(-0.10f, 0.42f, 3.25f, w, h, 0f); return }
         // from the cover's view up and back, until the whole flock fits; then still
-        val e = mStep(0f, 1f, mStep(0.15f, 3.4f, arrive)) * (1f - retreat.coerceIn(0f, 1f))
+        val e = mStep(0f, 1f, mStep(0.15f, 3.4f, arrive))
         camera.set(
             mMix(-0.10f, 0f, e), mMix(0.42f, 0.10f, e),
             mMix(3.25f, 4.65f, e), w, h, mMix(1f - coverPart, 0f, e),
@@ -3433,6 +3444,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
 
     fun frame(dt: Float) {
         time += dt; if (full) arrive += dt
+        if (flee) flock.flee()
         aim()
         while (true) {
             val t = touches.poll() ?: break
@@ -3519,7 +3531,7 @@ private class MeadowView(
     @Volatile private var windowShown = true
     @Volatile private var viewShown = true
     @Volatile var coverPart = COVER_HEIGHT_FRACTION
-    @Volatile var retreat = 0f
+    @Volatile var flee = false
     private val touches = ConcurrentLinkedQueue<FloatArray>()
 
     init { surfaceTextureListener = this; isOpaque = true }
@@ -3601,7 +3613,7 @@ private class MeadowView(
                 if (!awake || !windowShown || !viewShown) { sleep(120); last = System.nanoTime(); continue }
                 if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
-                renderer.size(real[0], real[1]); renderer.coverPart = coverPart; renderer.retreat = retreat
+                renderer.size(real[0], real[1]); renderer.coverPart = coverPart; renderer.flee = flee
                 while (true) renderer.touches.add(touches.poll() ?: break)
                 val now = System.nanoTime(); val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 renderer.frame(dt)
@@ -3686,12 +3698,32 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
             leaving = true
         }
         val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
-        // The exit reverses the camera glide, then dissolves onto the cover: like the Focus clock closing.
-        val retreat by animateFloatAsState(if (leaving) 1f else 0f, tween(1150, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "retreat")
-        val exitFade = 1f - smoothstep(0.68f, 1f, retreat)
-        LaunchedEffect(leaving) { if (leaving) { delay(if (ready) 1200 else 80); onClosed() } }
-        val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 160 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
+        // Closing: the flock bolts off screen, a slow black cover fades in, then the window dissolves onto the normal page.
+        var reveal by remember { mutableStateOf(false) }
+        val blackFade by animateFloatAsState(
+            if (leaving) 1f else 0f,
+            tween(560, delayMillis = 110, easing = CubicBezierEasing(0.40f, 0f, 0.20f, 1f)),
+            label = "exitBlack",
+        )
+        val windowFade by animateFloatAsState(
+            if (reveal) 0f else 1f,
+            tween(380, easing = CubicBezierEasing(0.35f, 0f, 0.20f, 1f)),
+            label = "exitWindow",
+        )
+        val dialogWindow = (here.parent as? DialogWindowProvider)?.window
+        LaunchedEffect(windowFade) {
+            dialogWindow?.let { w -> w.attributes = w.attributes.apply { alpha = windowFade } }
+        }
+        LaunchedEffect(leaving) {
+            if (leaving) {
+                if (ready) { delay(680); reveal = true; delay(410) }
+                else delay(80)
+                onClosed()
+            }
+        }
+        val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 140 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
 
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         BoxWithConstraints(
             Modifier
@@ -3706,8 +3738,27 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                         view = it
                     }
                 },
-                update = { it.retreat = retreat },
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown * exitFade },
+                update = { it.flee = leaving },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
+            )
+            Text(
+                text = "Relaxing",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusTop + u * 24f)
+                    .graphicsLayer { alpha = words },
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { (u * 30f).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.38f),
+                        offset = Offset(0f, 1.5.dp.toPx()),
+                        blurRadius = 4.dp.toPx(),
+                    ),
+                ),
+                maxLines = 1,
             )
             Row(
                 Modifier
@@ -3727,6 +3778,11 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                 Box(Modifier.size(1.dp, u * 16).background(Color.White.copy(alpha = 0.28f)))
                 Label("End", u * 15, color = KomaColors.Cream.copy(alpha = 0.85f))
             }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = blackFade)),
+            )
         }
     }
 }

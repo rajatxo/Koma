@@ -11,6 +11,7 @@ import com.rajatxo.koma.service.KomaGuardService
 import com.rajatxo.koma.ui.screens.warmChains
 import com.rajatxo.koma.ui.screens.warmDetoxCardLight
 import com.rajatxo.koma.ui.screens.warmDetoxGlass
+import com.rajatxo.koma.ui.screens.warmDetoxMeadow
 import com.rajatxo.koma.ui.screens.warmTimerBackground
 import com.rajatxo.koma.ui.screens.watchRadius
 import com.rajatxo.koma.ui.theme.KomaTheme
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
         // Everything else the tabs need, built while the splash is on screen.
         CoroutineScope(Dispatchers.Default).launch {
             warmTimerBackground()
+            warmDetoxMeadow()
             warmDetoxCardLight()
             warmDetoxGlass()
         }
