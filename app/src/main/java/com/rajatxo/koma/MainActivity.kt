@@ -10,7 +10,6 @@ import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.service.KomaGuardService
 import com.rajatxo.koma.ui.screens.warmChains
 import com.rajatxo.koma.ui.screens.warmDetoxCardLight
-import com.rajatxo.koma.ui.screens.warmDetoxCovers
 import com.rajatxo.koma.ui.screens.warmDetoxGlass
 import com.rajatxo.koma.ui.screens.warmTimerBackground
 import com.rajatxo.koma.ui.screens.watchRadius
@@ -36,12 +35,10 @@ class MainActivity : ComponentActivity() {
         KomaGuardService.sync(this)
 
         // Everything else the tabs need, built while the splash is on screen.
-        val appContext = applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             warmTimerBackground()
             warmDetoxCardLight()
             warmDetoxGlass()
-            warmDetoxCovers(appContext)
         }
 
         // A run that was still going when the app died keeps its countdown in the shade.

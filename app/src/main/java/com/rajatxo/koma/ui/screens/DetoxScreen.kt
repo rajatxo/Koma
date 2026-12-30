@@ -388,20 +388,8 @@ private val DetoxActivities = listOf(
 // Decoded cover art, warmed during the splash so the carousel opens instantly.
 private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
 
-internal fun warmDetoxCovers(context: Context) {
-    val res = context.applicationContext.resources
-    Thread { runCatching { meadowParts } }.start()
-    DetoxActivities.forEach { activity ->
-        val cover = activity.cover
-        if (!DetoxCoverCache.containsKey(cover)) {
-            runCatching {
-                BitmapFactory.decodeResource(res, cover)?.let {
-                    DetoxCoverCache[cover] = it.asImageBitmap()
-                }
-            }
-        }
-    }
-}
+/** Builds the meadow geometry off the main thread when the Detox tab opens. */
+internal fun warmDetoxMeadow() { meadowParts }
 
 @Composable
 private fun rememberDetoxCover(id: Int): ImageBitmap? {
@@ -457,6 +445,7 @@ fun BlockerScreen(
             .onGloballyPositioned { rootOrigin = it.positionInRoot() },
     ) {
         val context = LocalContext.current
+        LaunchedEffect(Unit) { withContext(Dispatchers.Default) { warmDetoxMeadow() } }
         val screenH = maxHeight
         val density = LocalDensity.current
         val uiW = komaDesignWidth(maxWidth, maxHeight)
@@ -878,7 +867,8 @@ private fun DetoxCoverPage(
     onStart: () -> Unit,
 ) {
     val activity = DetoxActivities[page % DetoxActivities.size]
-    val cover = rememberDetoxCover(activity.cover)
+    val cover = if (activity.meadow) null else rememberDetoxCover(activity.cover)
+    var meadowFailed by remember { mutableStateOf(false) }
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
@@ -916,26 +906,34 @@ private fun DetoxCoverPage(
                     scaleY = scale
                     translationX = d * size.width * SWIPE_MEDIA_TRAVEL
                 }
-            if (cover != null) {
-                Image(
-                    bitmap = cover,
-                    contentDescription = activity.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = coverModifier,
-                )
-            } else {
-                Image(
+            when {
+                activity.meadow && !meadowFailed -> {
+                    // Living meadow only; no static image underneath.
+                    Box(coverModifier.background(Color(0xFF0B1F07)))
+                    MeadowCover(
+                        modifier = coverModifier,
+                        // Rests while it is swiped away, scrolled out of sight or covered by the full screen.
+                        active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
+                        onFailed = { meadowFailed = true },
+                    )
+                }
+                activity.meadow -> Image(
                     painter = painterResource(activity.cover),
                     contentDescription = activity.title,
                     contentScale = ContentScale.Crop,
                     modifier = coverModifier,
                 )
-            }
-            if (activity.meadow) {
-                MeadowCover(
+                cover != null -> Image(
+                    bitmap = cover,
+                    contentDescription = activity.title,
+                    contentScale = ContentScale.Crop,
                     modifier = coverModifier,
-                    // Rests while it is swiped away, scrolled out of sight or covered by the full screen.
-                    active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
+                )
+                else -> Image(
+                    painter = painterResource(activity.cover),
+                    contentDescription = activity.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = coverModifier,
                 )
             }
             // Lutea's cover -> background blend: bottom of the art dissolves into pure black.
@@ -3297,7 +3295,7 @@ private class MeadowCamera {
 
 // ---------------------------------------------------------------- drawing it
 
-private const val SHELLS = 6
+private const val SHELLS = 4
 
 /** Draws the meadow. All calls come from one GL thread. [full] = the full-screen version, where they play. */
 private class MeadowRenderer(private val parts: MeadowParts, private val full: Boolean) {
@@ -3309,15 +3307,12 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     @Volatile var coverPart = 0.6f
     var target = 0                                        // framebuffer to draw into
 
-    /** 0 = everything; higher = lighter work for slower phones. */
-    @Volatile var saving = 0
-
     private var w = 1; private var h = 1; private var time = 0f; private var arrive = 0f
     private lateinit var grass: MeadowProgram; private lateinit var ground: MeadowProgram; private lateinit var sheep: MeadowProgram; private lateinit var air: MeadowProgram
     private lateinit var sheepShade: MeadowProgram; private lateinit var grassShade: MeadowProgram
     private var quad = 0; private var sheepVao = 0; private val lawnVao = IntArray(FIELD_X * FIELD_Z)
     private var wool = 0; private var flockMap = 0; private var flockFbo = 0; private var grassMap = 0; private var grassFbo = 0
-    private val map = if (full) 2048 else 1536
+    private val map = if (full) 1536 else 1024
     private val sunVP = FloatArray(16); private val sun = FloatArray(3)
     private val body = FloatArray(16 * 4); private val spot = FloatArray(2)
 
@@ -3453,7 +3448,8 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             for (e in intArrayOf(-1, 1)) { val o = 0.22f * e * s.size; body[n * 4] = s.x + cos(s.heading) * o; body[n * 4 + 1] = s.z + sin(s.heading) * o; body[n * 4 + 2] = 0.30f * s.size; body[n * 4 + 3] = k; n++ }
         }
         GL.glUniform4fv(grass["uBody"], 16, body, 0); GL.glUniform1i(grass["uBodies"], n)
-        val blades = parts.lawn.indexCount / 15 * (20 - 4 * min(saving, 3)) / 20 * 15
+        // Fixed detail: no visible quality steps while the page is open.
+        val blades = parts.lawn.indexCount / 15 * 16 / 20 * 15
         for (c in lawnVao.indices) {
             val x = FIELD_LEFT + (c % FIELD_X) * CHUNK; val z = FIELD_TOP + (c / FIELD_X) * CHUNK
             if (!camera.sees(x - 0.3f, x + CHUNK + 0.3f, z - 0.3f, z + CHUNK + 0.3f)) continue
@@ -3464,7 +3460,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
         // wool: the same skin again and again, a little further out each time
         GL.glColorMask(true, true, true, false); GL.glEnable(GL.GL_CULL_FACE); GL.glEnable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
         light(sheep); GL.glBindVertexArray(sheepVao)
-        val shells = SHELLS - min(saving, 3)
+        val shells = SHELLS
         for (i in 0 until flock.seen) {
             fleece(i)
             for (l in 1..shells) { GL.glUniform1f(sheep["uShell"], l / shells.toFloat()); GL.glDrawElements(GL.GL_TRIANGLES, parts.sheep.count, GL.GL_UNSIGNED_SHORT, 0) }
@@ -3482,13 +3478,18 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
 
 // ---------------------------------------------------------------- the meadow on screen
 
-/** A picture that draws itself on its own thread. If the phone cannot do it, it stays invisible and the cover image remains. */
-private class MeadowView(context: Context, private val full: Boolean, private val onReady: () -> Unit) :
-    TextureView(context), TextureView.SurfaceTextureListener {
+/** A picture that draws itself on its own thread. If the phone cannot do it, [onFail] lets the page fall back. */
+private class MeadowView(
+    context: Context,
+    private val full: Boolean,
+    private val onReady: () -> Unit,
+    private val onFail: () -> Unit = {},
+) : TextureView(context), TextureView.SurfaceTextureListener {
 
     private var painter: Painter? = null
     @Volatile private var awake = true
-    @Volatile private var shown = true
+    @Volatile private var windowShown = true
+    @Volatile private var viewShown = true
     @Volatile var coverPart = COVER_HEIGHT_FRACTION
     private val touches = ConcurrentLinkedQueue<FloatArray>()
 
@@ -3499,7 +3500,11 @@ private class MeadowView(context: Context, private val full: Boolean, private va
     /** A finger at (x, y), both 0..1 from the top left. */
     fun touch(x: Float, y: Float) { touches.add(floatArrayOf(x * 2f - 1f, 1f - y * 2f)) }
 
-    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); shown = visibility == VISIBLE }
+    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); windowShown = visibility == VISIBLE }
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this) viewShown = visibility == VISIBLE
+    }
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) { painter = Painter(surface, width, height).also { it.start() } }
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) { painter?.resize(width, height) }
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
@@ -3518,7 +3523,12 @@ private class MeadowView(context: Context, private val full: Boolean, private va
         fun resize(w: Int, h: Int) { size = w.toLong() shl 32 or h.toLong() }
 
         override fun run() {
-            try { if (open()) loop() } catch (t: Throwable) { android.util.Log.w("KomaMeadow", "The meadow cannot be drawn here", t) } finally { close(); surface.release() }
+            try {
+                if (open()) loop() else post { if (!quit) onFail() }
+            } catch (t: Throwable) {
+                android.util.Log.w("KomaMeadow", "The meadow cannot be drawn here", t)
+                post { if (!quit) onFail() }
+            } finally { close(); surface.release() }
         }
 
         private fun open(): Boolean {
@@ -3526,7 +3536,7 @@ private class MeadowView(context: Context, private val full: Boolean, private va
             val v = IntArray(2)
             if (!EGL14.eglInitialize(display, v, 0, v, 1)) return false
             val found = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
-            for (samples in intArrayOf(4, 2, 0)) for (depth in intArrayOf(24, 16)) {
+            for (samples in intArrayOf(2, 0)) for (depth in intArrayOf(24, 16)) {
                 if (found[0] != null) break
                 val want = intArrayOf(
                     EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
@@ -3538,15 +3548,16 @@ private class MeadowView(context: Context, private val full: Boolean, private va
             val config = found[0] ?: return false
             context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
             if (context == EGL14.EGL_NO_CONTEXT) return false
-            scaleTo(1f)
+            scaleSurface()
             window = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
             return window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)
         }
 
-        /** Never more than 1080 pixels across: beyond that it only costs battery. */
-        private fun scaleTo(quality: Float) {
+        /** Fixed internal size per mode: no reallocation steps, and the cover costs less than the full screen. */
+        private fun scaleSurface() {
             val s = size; val w = (s shr 32).toInt(); val h = s.toInt()
-            val k = min(1f, 1080f / w) * quality
+            val maxWidth = if (full) 1080f else 864f
+            val k = min(1f, maxWidth / w)
             surface.setDefaultBufferSize((w * k).roundToInt().coerceAtLeast(2), (h * k).roundToInt().coerceAtLeast(2))
         }
 
@@ -3556,27 +3567,19 @@ private class MeadowView(context: Context, private val full: Boolean, private va
             renderer.create()
             renderer.onTouch = { sheep -> post { performHapticFeedback(if (sheep) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) } }
             val real = IntArray(2)
-            var seen = size; var last = System.nanoTime(); var frames = 0; var slow = 0f; var quality = 1f
+            var seen = size; var last = System.nanoTime(); var frames = 0
             while (!quit) {
-                if (frames > 1 && (!awake || !shown)) { sleep(60); last = System.nanoTime(); continue }
-                if (seen != size) { seen = size; scaleTo(quality) }
+                if (!awake || !windowShown || !viewShown) { sleep(120); last = System.nanoTime(); continue }
+                if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
                 renderer.size(real[0], real[1]); renderer.coverPart = coverPart
                 while (true) renderer.touches.add(touches.poll() ?: break)
                 val now = System.nanoTime(); val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 renderer.frame(dt)
                 if (!EGL14.eglSwapBuffers(display, window)) return
-                if (++frames == 2) post { onReady() }
+                if (++frames == 1) post { onReady() }
                 val took = (System.nanoTime() - now) / 1e6f
-                // a slower phone gets a little less grass, then fewer pixels, instead of a stutter
-                if (frames > 20) {
-                    slow = slow * 0.95f + took * 0.05f
-                    if (frames > 80 && slow > 21f) {
-                        if (renderer.saving < 3) renderer.saving++ else if (quality > 0.6f) { quality -= 0.15f; scaleTo(quality) }
-                        slow = 0f; frames = 21
-                    }
-                }
-                if (!full && took < 30f) sleep((31f - took).toLong())            // the quiet cover needs no more than 30 pictures a second
+                if (took < 33f) sleep((33f - took).toLong().coerceAtLeast(1L))     // a calm meadow needs no more than 30 pictures a second
             }
         }
 
@@ -3590,16 +3593,17 @@ private class MeadowView(context: Context, private val full: Boolean, private va
     }
 }
 
-/** The quiet meadow on the Detox page. It fades in over the cover image once it is ready. */
+/** The quiet meadow on the Detox page. It fades in on the dark cover once its first frame is ready. */
 @Composable
-private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean) {
+private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean, onFailed: () -> Unit = {}) {
     var ready by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
-    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(700), label = "meadow")
+    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(280), label = "meadow")
     val run by rememberUpdatedState(active)
+    val fail by rememberUpdatedState(onFailed)
     LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
     AndroidView(
-        factory = { c -> MeadowView(c, false) { ready = true }.also { view = it } },
+        factory = { c -> MeadowView(c, false, onReady = { ready = true }, onFail = { fail() }).also { view = it } },
         modifier = modifier.graphicsLayer { alpha = shown },
     )
 }
@@ -3611,8 +3615,8 @@ private fun minutesOf(duration: String): Int = duration.filter { it.isDigit() }.
 private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Unit) {
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    var still by remember { mutableStateOf(false) }           // this phone cannot draw it: show the image instead
-    LaunchedEffect(Unit) { delay(6000); if (!ready) still = true }
+    // A renderer that never starts should not leave the dialog hanging.
+    LaunchedEffect(Unit) { delay(5000); if (!ready) leaving = true }
     val end = rememberSaveable { android.os.SystemClock.elapsedRealtime() + minutesOf(duration) * 60_000L }
     var left by remember { mutableStateOf((end - android.os.SystemClock.elapsedRealtime()) / 1000) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
@@ -3628,6 +3632,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 w.setWindowAnimations(0)
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                 if (Build.VERSION.SDK_INT >= 28) w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
                 WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -3641,9 +3646,9 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
             here.hapticDone()
             leaving = true
         }
-        val shown by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 420 else 520), label = "session") { if (leaving) onClosed() }
-        LaunchedEffect(leaving) { if (leaving) { delay(600); onClosed() } }
-        val words by animateFloatAsState(if ((ready || still) && !leaving) 1f else 0f, tween(900, delayMillis = if (leaving) 0 else 2600), label = "words")
+        val shown by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 220 else 260), label = "session")
+        LaunchedEffect(leaving) { if (leaving) { delay(260); onClosed() } }
+        val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 160 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
 
         BoxWithConstraints(
             Modifier
@@ -3651,11 +3656,13 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                 .pointerInput(Unit) { detectTapGestures { p -> view?.touch(p.x / size.width, p.y / size.height) } },
         ) {
             val u = maxWidth / 390f
-            if (still && !ready) {
-                Image(painterResource(R.drawable.detox_cover_nature), null, Modifier.fillMaxSize().graphicsLayer { alpha = words }, contentScale = ContentScale.Crop)
-            }
             AndroidView(
-                factory = { c -> MeadowView(c, true) { ready = true }.also { it.coverPart = coverPart; view = it } },
+                factory = { c ->
+                    MeadowView(c, true, onReady = { ready = true }, onFail = { leaving = true }).also {
+                        it.coverPart = coverPart
+                        view = it
+                    }
+                },
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
             )
             Row(
