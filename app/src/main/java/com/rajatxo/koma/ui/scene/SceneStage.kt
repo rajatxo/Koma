@@ -84,10 +84,11 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private var config: EGLConfig? = null
     private var pbuffer: EGLSurface = EGL14.EGL_NO_SURFACE
     private var program = 0
-    private var video: SurfaceTexture? = null
+    @Volatile private var video: SurfaceTexture? = null
     private var videoSurface: Surface? = null
     private val matrix = FloatArray(16)
     private var haveFrame = false
+    private val videoTex = IntArray(1)
     private val old = IntArray(2)
     private val oldFrame = IntArray(2)
     private var newest = 0
@@ -133,12 +134,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         line.clear(); line.addAll(clips.drop(1)); clip = clips[0]; after = onLast
         seams.clear()
         // What the decoder has prepared of the old clip is thrown away, otherwise it would be shown first.
+        held = false
         val c = codec
         if (c != null) {
             ready = -1
-            c.flush(); c.start()
-            val drained = arrived.drainPermits()
-            SceneLog.add("play flush+start ${c.name} drained=$drained")
+            // No start() here: in synchronous mode it throws after flush() and broke the decoder.
+            c.flush()
             clock = Long.MIN_VALUE; waiting = System.nanoTime()
         }
         if (extractor != null) jump()
@@ -228,10 +229,10 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         feed(c)
         note()
         val checkNow = System.nanoTime()
-        if (checkNow - waiting >= 3_000_000_000L) {
+        if (checkNow - waiting >= 2_000_000_000L) {
             SceneLog.add("stall check failed codec=${c.name} waitingMs=${(checkNow - waiting) / 1_000_000} frames=$frames ready=$ready haveFrame=$haveFrame clockMin=${clock == Long.MIN_VALUE} seams=${seams.size} line=${line.size} clip=${clip.startMs}-${clip.endMs} held=$held wanted=$wanted panes=${panes.size}")
         }
-        check(checkNow - waiting < 3_000_000_000L) { "no picture from ${c.name}" }
+        check(checkNow - waiting < 2_000_000_000L) { "no picture from ${c.name}" }
         val moving = melt.moving() || wave.moving() || panes.any { it.drawn >= 0f && it.drawn != it.alpha() && (it.full || both || panes.size == 1) }
         if (ready < 0) {
             val i = c.dequeueOutputBuffer(info, if (moving) 0 else 8_000)
@@ -257,9 +258,11 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             } else if (!moving) Thread.sleep(minOf(wait / 1_000_000, 4L))
         }
         if (fresh || arrived.tryAcquire()) {
-            arrived.drainPermits()
+            // Take every waiting picture. One left behind fills the queue and the video stops for good.
+            val pending = 1 + arrived.drainPermits()
             val v = video ?: return
-            v.updateTexImage(); v.getTransformMatrix(matrix)
+            repeat(pending) { v.updateTexImage() }
+            v.getTransformMatrix(matrix)
             haveFrame = true; failures = 0; frames++; sinceJump++; waiting = System.nanoTime()
             if (sinceJump <= 2 || sinceJump % 30 == 0) {
                 SceneLog.add("frame #$frames sinceJump=$sinceJump pts=${info.presentationTimeUs} waitMs=${waitLog / 1000} clip=${clip.startMs}-${clip.endMs} panes=${panes.map { (if (it.full) "full" else "cover") + ":" + it.seen }} melt=${melt.moving()} clock=${if (clock == Long.MIN_VALUE) "min" else "ok"}")
@@ -293,6 +296,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         firstSample = ex.sampleTime
         frameUs = runCatching { 1_000_000L / format.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrDefault(33_333L)
         extractor = ex
+        if (video == null) openVideo()
         waiting = System.nanoTime()
         // The last try is done without the video chip.
         val soft = if (failures < 2) null else MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { i ->
@@ -314,6 +318,32 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         ready = -1
         codec?.let { runCatching { it.stop() }; it.release() }; codec = null
         extractor?.release(); extractor = null
+        closeVideo()
+    }
+
+    /** A new surface for every decoder, so a stuck picture queue can never carry over. */
+    private fun openVideo() {
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glGenTextures(1, videoTex, 0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTex[0])
+        for ((k, v) in listOf(
+            GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR,
+            GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE,
+        )) GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, k, v)
+        video = SurfaceTexture(videoTex[0]).also {
+            it.setOnFrameAvailableListener({ st -> if (st === video) arrived.release() }, Handler(signals.looper))
+            videoSurface = Surface(it)
+        }
+    }
+
+    private fun closeVideo() {
+        val v = video ?: return
+        video = null
+        videoSurface?.release(); videoSurface = null
+        v.release()
+        GLES20.glDeleteTextures(1, videoTex, 0)
+        haveFrame = false
+        arrived.drainPermits()
     }
 
     /** Continues with the first frame of the clip. It is a key frame, so the decoder just keeps running. It melts, loops too, unless the film just goes on. */
@@ -404,17 +434,6 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glEnableVertexAttribArray(0)
         corners = quad
-
-        val id = IntArray(1); GLES20.glGenTextures(1, id, 0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, id[0])
-        for ((k, v) in listOf(
-            GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR,
-            GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE,
-        )) GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, k, v)
-        video = SurfaceTexture(id[0]).also {
-            it.setOnFrameAvailableListener({ arrived.release() }, Handler(signals.looper))
-            videoSurface = Surface(it)
-        }
     }
 
     private var corners: java.nio.FloatBuffer? = null

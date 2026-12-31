@@ -2532,12 +2532,12 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     val shown by animateFloatAsState(
         if (ready && !gone && !leaving) 1f else 0f,
         // Leaving: the page comes back slowly while the sheep are still on their way home.
-        if (gone) tween(260) else if (leaving) tween(1500, delayMillis = 150, easing = CubicBezierEasing(0.4f, 0f, 0.4f, 1f)) else tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
+        if (gone) tween(260) else if (leaving) tween(1700, delayMillis = 200, easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)) else tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
         label = "session",
     )
     val words by animateFloatAsState(if (ready && !leaving && !asking) 1f else 0f, tween(if (leaving || asking) 200 else 460, delayMillis = if (leaving || asking) 0 else 220), label = "words")
-    val panel by animateFloatAsState(if (asking) 1f else 0f, tween(320), label = "panel")
-    val sound by animateFloatAsState(if (leaving) 0f else 1f, tween(if (leaving) 1500 else 0), label = "sound")
+    val panel by animateFloatAsState(if (asking) 1f else 0f, tween(420, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)), label = "panel")
+    val sound by animateFloatAsState(if (leaving) 0f else 1f, tween(if (leaving) 1800 else 0), label = "sound")
     // Without a video the still picture has to do.
     LaunchedEffect(Unit) { delay(700); if (!ready) SceneLog.add("session ready fallback timer"); ready = true }
     DisposableEffect(stage) {
@@ -2615,7 +2615,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
         }
         // Closing: the film goes on in the cover, so the page can already come back while they walk.
         LaunchedEffect(leaving) {
-            if (leaving) { SceneLog.add("leave effect: mirror+play Leave"); stage.mirror(true); home = true; stage.play(Sheep.Leave, Sheep.Calm); delay(1700); SceneLog.add("leave delay done -> closed()"); closed() }
+            if (leaving) { SceneLog.add("leave effect: mirror+play Leave"); stage.mirror(true); home = true; stage.play(Sheep.Leave, Sheep.Calm); delay(2000); SceneLog.add("leave delay done -> closed()"); closed() }
         }
         LaunchedEffect(gone) { if (gone) { SceneLog.add("gone -> closed()"); delay(280); closed() } }
         // Under the notification panel the film stands still.
@@ -2656,8 +2656,9 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
             // The still is always behind the video, so the page below never shines through.
             MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) 0f else shown }.background(Color(0xFF0B1F07)), true)
             AndroidView(
-                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }, { shown }) { SceneLog.add("full ready callback"); ready = true } } },
-                modifier = Modifier.fillMaxSize(),
+                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }, { 1f }) { SceneLog.add("full ready callback"); ready = true } } },
+                // Faded by Compose, in step with the screen refresh. Never quite 0, so the surface gets created.
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = max(shown, 0.004f) },
             )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = words }) {
                 Box(
