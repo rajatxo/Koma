@@ -90,11 +90,21 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private var base = 0L
     private var source = 0L
     private var speed = 1f
+    private var hevc = false
     private var warm = false
     private var lastQueued = -1L
-    private class Seam(val at: Long, val tell: (() -> Unit)?)
+    private class Seam(val at: Long, val tell: (() -> Unit)?, val melts: Boolean)
     private val seams = ArrayDeque<Seam>()
-    private var clock = Long.MIN_VALUE
+    // Where the film is now, and how fast it runs. It runs faster only to get to the end of a clip.
+    private var place = 0.0
+    private var rate = 1f
+    private var settled = false
+    private var tick = 0L
+    private var hurry = 1f
+    private var hurryTo = Long.MAX_VALUE
+    private var shownPts = 0L
+    private var skipped = 0
+    private fun endPts() = base + ((firstSample + clip.endMs * 1000 - source) / speed).toLong()
 
     private val melt = Glide(1f)
     private val wave = Glide(1f)
@@ -111,13 +121,19 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
 
     fun open(rawRes: Int, first: SceneClip) = post { closeCodec(); resId = rawRes; clip = first; line.clear() }
 
-    /** Melts into the first of [clips] at once, then plays the others in turn. [onLast] is called when the last one is on screen. */
+    /**
+     * Goes to the first of [clips], then plays the others in turn. [onLast] is called when the last one is on screen.
+     * When the film simply goes on there, the rest of the short clip on screen runs by quickly, without a visible change. Otherwise it melts at once.
+     */
     fun play(vararg clips: SceneClip, onLast: (() -> Unit)? = null) = post {
-        line.clear(); line.addAll(clips.drop(1)); clip = clips[0]; after = onLast
+        val left = if (codec != null && warm && line.isEmpty() && seams.isEmpty() && clip.endMs == clips[0].startMs && clip.endMs - clip.startMs <= 12_000) endPts() - shownPts else -1L
+        line.clear(); after = onLast
+        if (left >= 0) { line.addAll(clips); hurry = (left / 1_200_000f).coerceIn(1.5f, 9f); hurryTo = Long.MAX_VALUE; return@post }
+        line.addAll(clips.drop(1)); clip = clips[0]; hurry = 1f
         seams.clear()
         // What the decoder has prepared of the old clip is thrown away, otherwise it would be shown first.
         val c = codec
-        if (c != null && warm) { ready = -1; c.flush(); clock = Long.MIN_VALUE; waiting = System.nanoTime() }
+        if (c != null && warm) { ready = -1; c.flush(); settled = false; waiting = System.nanoTime() }
         if (extractor != null) jump()
     }
 
@@ -182,15 +198,22 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         }
         var fresh = false
         if (ready >= 0) {
-            val now = System.nanoTime()
-            if (clock == Long.MIN_VALUE) clock = now - info.presentationTimeUs * 1000
-            val wait = clock + info.presentationTimeUs * 1000 - now
+            val now = System.nanoTime(); val pts = info.presentationTimeUs
+            if (pts >= hurryTo) { hurry = 1f; hurryTo = Long.MAX_VALUE }
+            if (!settled) { settled = true; place = pts.toDouble(); rate = 1f; tick = now }
+            val dt = (now - tick) / 1e9; tick = now
+            rate += (hurry - rate) * (1f - kotlin.math.exp(-dt / 0.14).toFloat())
+            place += dt * 1e6 * rate
+            val wait = ((pts - place) / rate * 1000).toLong()
+            // In a hurry not every picture has to be shown.
+            if (hurry > 1f && wait < -4_000_000 && skipped < 3 && seams.isEmpty()) { skipped++; c.releaseOutputBuffer(ready, false); ready = -1; return }
             if (wait <= 2_000_000) {
-                if (wait < -100_000_000) clock = now - info.presentationTimeUs * 1000
+                if (wait < -100_000_000 || hurry > 1f && wait < -30_000_000) place = pts.toDouble()
+                skipped = 0; shownPts = pts
                 var tell: (() -> Unit)? = null
                 while (seams.isNotEmpty() && info.presentationTimeUs >= seams.first().at) {
                     val s = seams.removeFirst(); tell = s.tell ?: tell
-                    if (haveFrame) keepOld()
+                    if (haveFrame) keepOld(if (s.melts) 700 else 160)       // the short one only hides the sharper key frame
                 }
                 c.releaseOutputBuffer(ready, true); ready = -1
                 fresh = arrived.tryAcquire(20, TimeUnit.MILLISECONDS)
@@ -222,7 +245,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         ex.selectTrack(track)
         firstSample = ex.sampleTime
         frameUs = runCatching { 1_000_000L / format.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrDefault(33_333L)
-        extractor = ex
+        extractor = ex; hevc = format.getString(MediaFormat.KEY_MIME) == "video/hevc"
         waiting = System.nanoTime()
         // The last try is done without the video chip.
         val soft = if (failures < 2) null else MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { i ->
@@ -232,7 +255,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         codec = c
         c.configure(format, videoSurface, null, 0)
         c.start()
-        lastQueued = -1; warm = false; clock = Long.MIN_VALUE
+        lastQueued = -1; warm = false; settled = false; hurry = 1f
         after = seams.firstNotNullOfOrNull { it.tell } ?: after; seams.clear()
         arrived.drainPermits()
         jump()
@@ -244,14 +267,15 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         extractor?.release(); extractor = null
     }
 
-    /** Continues with the first frame of the clip. It is a key frame, so the decoder just keeps running. Every change melts, loops too. */
-    private fun jump() {
+    /** Continues with the first frame of the clip. It is a key frame, so the decoder just keeps running. It melts, loops too, unless the film just goes on. */
+    private fun jump(melts: Boolean = true) {
         val ex = extractor ?: return
         ex.seekTo(firstSample + clip.startMs * 1000 + frameUs / 2, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val start = if (lastQueued < 0) 0 else lastQueued + frameUs
         base = start; source = ex.sampleTime; speed = clip.speed
         val tell = if (line.isEmpty()) after.also { after = null } else null
-        seams.addLast(Seam(start, tell))
+        seams.addLast(Seam(start, tell, melts))
+        if (hurry > 1f && !melts) hurryTo = start
     }
 
     private fun feed(c: MediaCodec) {
@@ -260,13 +284,30 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             val i = c.dequeueInputBuffer(0)
             if (i < 0) return
             val end = if (clip.endMs == Long.MAX_VALUE) Long.MAX_VALUE else firstSample + clip.endMs * 1000 - frameUs / 2
-            if (ex.sampleTime < 0 || ex.sampleTime >= end) { line.removeFirstOrNull()?.let { clip = it }; jump() }
-            val size = ex.readSampleData(c.getInputBuffer(i)!!, 0)
+            if (ex.sampleTime < 0 || ex.sampleTime >= end) { val next = line.removeFirstOrNull(); val on = next != null && next.startMs == clip.endMs; if (next != null) clip = next; jump(!on) }
+            val b = c.getInputBuffer(i)!!
+            var size = ex.readSampleData(b, 0)
+            // In a hurry the pictures no other picture needs are not even decoded.
+            while (hurry > 2f && hurryTo == Long.MAX_VALUE && spare(b, size)) {
+                val from = ex.sampleTime
+                ex.advance()
+                if (ex.sampleTime < 0 || ex.sampleTime >= end) { ex.seekTo(from, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); while (ex.sampleTime != from && ex.sampleTime >= 0) ex.advance(); b.clear(); size = ex.readSampleData(b, 0); break }
+                b.clear(); size = ex.readSampleData(b, 0)
+            }
             val time = base + ((ex.sampleTime - source) / speed).toLong()
             c.queueInputBuffer(i, 0, max(size, 0), time, 0)
             lastQueued = max(lastQueued, time)
             ex.advance()
         }
+    }
+
+    /** True for an H.265 picture that nothing else is built on. */
+    private fun spare(b: ByteBuffer, size: Int): Boolean {
+        for (i in 0 until minOf(size - 4, 400)) if (b.get(i).toInt() == 0 && b.get(i + 1).toInt() == 0 && b.get(i + 2).toInt() == 1) {
+            val type = (b.get(i + 3).toInt() shr 1) and 63
+            if (type < 32) return hevc && type < 16 && type % 2 == 0
+        }
+        return false
     }
 
     // OpenGL.
@@ -338,7 +379,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private val fullW = if (hasMask) FULL_W else PICTURE_W
 
     /** Keeps the picture that is on screen now, so that the next clip can melt into it. */
-    private fun keepOld() {
+    private fun keepOld(ms: Int) {
         val into = 1 - newest
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
         if (old[into] == 0) {
@@ -364,7 +405,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, old[into])
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         newest = into
-        melt.set(0f); melt.go(1f, 700)
+        melt.set(0f); melt.go(1f, ms)
     }
 
     private fun at(name: String) = GLES20.glGetUniformLocation(program, name)
