@@ -2463,7 +2463,7 @@ private object Sheep {
     val Play = SceneClip(18_000, 42_000)
     val Call = SceneClip(42_000, 46_000)
     val Plead = SceneClip(46_000, 52_000)
-    val Leave = SceneClip(52_000, 57_000)
+    val Leave = SceneClip(52_000, 57_000, 1.5f)
 
     @Volatile private var made: SceneStage? = null
 
@@ -2506,8 +2506,8 @@ private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean) {
     LaunchedEffect(Unit) { snapshotFlow { inFront && run() }.collect { stage.want(who, it) } }
     MeadowStill(modifier, false)
     AndroidView(
-        factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(false, { v.rootView.height }) { ready = true } } },
-        modifier = modifier.graphicsLayer { alpha = shown },
+        factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(false, { v.rootView.height }, { shown }) { ready = true } } },
+        modifier = modifier,
     )
 }
 
@@ -2521,9 +2521,16 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     var asking by remember { mutableStateOf(false) }     // the pause screen
     var home by remember { mutableStateOf(false) }       // the sheep are back at their pegs
     var gone by remember { mutableStateOf(false) }
-    var playing by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf("") }        // only when the video does not show up
-    LaunchedEffect(playing) { if (!playing) { delay(5000); while (true) { report = stage.status; delay(1000) } } else report = "" }
+    LaunchedEffect(Unit) {
+        var before = -1
+        while (true) {
+            delay(4000)
+            val seen = stage.seenFull
+            report = if (seen == before || seen == 0) stage.status else ""
+            before = seen
+        }
+    }
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var soundOn by remember { mutableStateOf(true) }
@@ -2612,7 +2619,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
             if (leaving && !gone) {
                 stage.mirror(true)
                 stage.play(Sheep.Leave, Sheep.Calm) { home = true; gone = true }
-                delay(if (stage.failed) 300 else 7500); gone = true
+                delay(if (stage.failed) 300 else 4800); gone = true
             }
         }
         LaunchedEffect(gone) {
@@ -2638,8 +2645,8 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
             // The still is always behind the video, so the page below never shines through.
             MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = shown }.background(Color(0xFF0B1F07)), true)
             AndroidView(
-                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }) { ready = true; playing = true } } },
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
+                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }, { shown }) { ready = true } } },
+                modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = words }) {
                 Box(

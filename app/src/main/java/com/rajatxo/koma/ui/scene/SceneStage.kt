@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
 /** A part of the scene video, in milliseconds. It must start on a key frame. The last clip in line loops. */
-class SceneClip(val startMs: Long, val endMs: Long)
+class SceneClip(val startMs: Long, val endMs: Long, val speed: Float = 1f)
 
 /** Leaf colour as dark, middle and bright. Null keeps the golden leaves of the video. */
 class LeafTone(val dark: Int, val mid: Int, val bright: Int)
@@ -48,10 +48,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     /** What the player is doing, for a test on a phone. */
     @Volatile var status = "not started"
         private set
+    /** Pictures that really arrived in the full screen view. */
+    val seenFull get() = shownPanes.firstOrNull { it.full }?.seen ?: 0
     private var frames = 0
     private var trouble = "none"
     private var waiting = 0L
-    private fun note() { status = "views " + panes.joinToString("+") { (if (it.full) "full" else "cover") + (if (it.told) " ok" else " empty") } + ", pictures $frames, decoder ${codec?.name ?: "off"}, wanted $wanted, trouble $trouble" }
+    private fun note() { status = "views " + panes.joinToString("+") { (if (it.full) "full" else "cover") + (if (it.told) " ok" else " empty") + " seen ${it.seen}" } + ", pictures $frames, decoder ${codec?.name ?: "off"}, wanted $wanted, trouble $trouble" }
 
     // Everything below belongs to the render thread.
     private var resId = 0
@@ -61,8 +63,9 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private val wishes = HashSet<String>()
     private val wanted get() = wishes.isNotEmpty()
 
-    private class Pane(val texture: SurfaceTexture, val window: EGLSurface, val full: Boolean, var width: Int, var height: Int, val screen: () -> Int, val shown: () -> Unit) { var told = false }
+    private class Pane(val texture: SurfaceTexture, val window: EGLSurface, val full: Boolean, var width: Int, var height: Int, val screen: () -> Int, val alpha: () -> Float, val shown: () -> Unit) { var told = false; var drawn = -1f; @Volatile var seen = 0 }
     private val panes = ArrayList<Pane>()
+    @Volatile private var shownPanes: List<Pane> = emptyList()
     private var both = false
 
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -84,7 +87,10 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private var ready = -1
     private var firstSample = 0L
     private var frameUs = 33_333L
-    private var offset = 0L
+    private var base = 0L
+    private var source = 0L
+    private var speed = 1f
+    private var warm = false
     private var lastQueued = -1L
     private class Seam(val at: Long, val tell: (() -> Unit)?)
     private val seams = ArrayDeque<Seam>()
@@ -108,6 +114,10 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     /** Melts into the first of [clips] at once, then plays the others in turn. [onLast] is called when the last one is on screen. */
     fun play(vararg clips: SceneClip, onLast: (() -> Unit)? = null) = post {
         line.clear(); line.addAll(clips.drop(1)); clip = clips[0]; after = onLast
+        seams.clear()
+        // What the decoder has prepared of the old clip is thrown away, otherwise it would be shown first.
+        val c = codec
+        if (c != null && warm) { ready = -1; c.flush(); clock = Long.MIN_VALUE; waiting = System.nanoTime() }
         if (extractor != null) jump()
     }
 
@@ -122,10 +132,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     fun mirror(on: Boolean) = post { both = on }
 
     /** [screen]: height of the whole screen in pixels, so that the cover shows exactly the top of the full picture. */
-    fun listener(full: Boolean, screen: () -> Int, onShown: () -> Unit) = object : TextureView.SurfaceTextureListener {
-        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = post { attach(st, w, h, full, screen, onShown) }
+    fun listener(full: Boolean, screen: () -> Int, alpha: () -> Float, onShown: () -> Unit) = object : TextureView.SurfaceTextureListener {
+        private var seen = 0
+        private val pane get() = shownPanes.firstOrNull { it.full == full }
+        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = post { attach(st, w, h, full, screen, alpha, onShown) }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = post { panes.find { it.texture === st }?.let { it.width = w; it.height = h }; if (haveFrame) draw() }
-        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+        override fun onSurfaceTextureUpdated(st: SurfaceTexture) { seen++; pane?.seen = seen }
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
             post { detach(st); st.release() }
             return false
@@ -163,7 +175,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         feed(c)
         note()
         check(System.nanoTime() - waiting < 3_000_000_000L) { "no picture from ${c.name}" }
-        val moving = melt.moving() || wave.moving()
+        val moving = melt.moving() || wave.moving() || panes.any { it.drawn >= 0f && it.drawn != it.alpha() && (it.full || both || panes.size == 1) }
         if (ready < 0) {
             val i = c.dequeueOutputBuffer(info, if (moving) 0 else 8_000)
             if (i >= 0) ready = i
@@ -189,7 +201,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             arrived.drainPermits()
             val v = video ?: return
             v.updateTexImage(); v.getTransformMatrix(matrix)
-            haveFrame = true; failures = 0; frames++; waiting = System.nanoTime()
+            haveFrame = true; warm = true; failures = 0; frames++; waiting = System.nanoTime()
             draw()
         } else if (moving && haveFrame) draw()
         if (toneWaiting && !wave.moving()) { toneWaiting = false; startTint(nextTone, 1500) }
@@ -220,7 +232,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         codec = c
         c.configure(format, videoSurface, null, 0)
         c.start()
-        lastQueued = -1; offset = 0; clock = Long.MIN_VALUE
+        lastQueued = -1; warm = false; clock = Long.MIN_VALUE
         after = seams.firstNotNullOfOrNull { it.tell } ?: after; seams.clear()
         arrived.drainPermits()
         jump()
@@ -237,7 +249,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         val ex = extractor ?: return
         ex.seekTo(firstSample + clip.startMs * 1000 + frameUs / 2, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val start = if (lastQueued < 0) 0 else lastQueued + frameUs
-        offset = start - ex.sampleTime
+        base = start; source = ex.sampleTime; speed = clip.speed
         val tell = if (line.isEmpty()) after.also { after = null } else null
         seams.addLast(Seam(start, tell))
     }
@@ -250,7 +262,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             val end = if (clip.endMs == Long.MAX_VALUE) Long.MAX_VALUE else firstSample + clip.endMs * 1000 - frameUs / 2
             if (ex.sampleTime < 0 || ex.sampleTime >= end) { line.removeFirstOrNull()?.let { clip = it }; jump() }
             val size = ex.readSampleData(c.getInputBuffer(i)!!, 0)
-            val time = ex.sampleTime + offset
+            val time = base + ((ex.sampleTime - source) / speed).toLong()
             c.queueInputBuffer(i, 0, max(size, 0), time, 0)
             lastQueued = max(lastQueued, time)
             ex.advance()
@@ -259,19 +271,19 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
 
     // OpenGL.
 
-    private fun attach(st: SurfaceTexture, w: Int, h: Int, full: Boolean, screen: () -> Int, shown: () -> Unit) {
+    private fun attach(st: SurfaceTexture, w: Int, h: Int, full: Boolean, screen: () -> Int, alpha: () -> Float, shown: () -> Unit) {
         if (display == EGL14.EGL_NO_DISPLAY) openGl()
         val window = EGL14.eglCreateWindowSurface(display, config, st, intArrayOf(EGL14.EGL_NONE), 0)
         if (window == null || window == EGL14.EGL_NO_SURFACE) { trouble = "no window, EGL ${EGL14.eglGetError()}"; note(); return }
         // Never wait for a view that is not being drawn at the moment.
         if (EGL14.eglMakeCurrent(display, window, window, context)) EGL14.eglSwapInterval(display, 0)
-        panes.add(Pane(st, window, full, w, h, screen, shown)); panes.sortBy { it.full }
+        panes.add(Pane(st, window, full, w, h, screen, alpha, shown)); panes.sortBy { it.full }; shownPanes = panes.reversed()
         if (haveFrame) draw()
     }
 
     private fun detach(st: SurfaceTexture) {
         val p = panes.find { it.texture === st } ?: return
-        panes.remove(p)
+        panes.remove(p); shownPanes = panes.reversed()
         EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
         EGL14.eglDestroySurface(display, p.window)
         if (haveFrame) draw()
@@ -343,6 +355,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, old[into], 0)
         GLES20.glViewport(0, 0, fullW.toInt(), PICTURE_H.toInt())
         GLES20.glUniform4f(at("uPart"), 0f, 0f, 1f, 1f)
+        GLES20.glUniform1f(at("uAlpha"), 1f)
         GLES20.glUniform1f(at("uUsed"), 1f); GLES20.glUniform1f(at("uTinted"), 0f)
         GLES20.glUniform1f(at("uMelt"), if (melt.moving()) melt.now() else 1f)
         GLES20.glUniformMatrix4fv(at("uTex"), 1, false, matrix, 0)
@@ -378,6 +391,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         val x = minOf(1f, view / picture)
         GLES20.glUniform4f(at("uPart"), (1f - x) / 2f, 0f, x, minOf(1f, picture / view) * p.height / whole)
         GLES20.glUniform1f(at("uAspect"), picture)
+        p.drawn = p.alpha(); GLES20.glUniform1f(at("uAlpha"), p.drawn)
         GLES20.glUniform1f(at("uUsed"), PICTURE_W / fullW)
         GLES20.glUniform1f(at("uMelt"), melt.now())
         GLES20.glUniformMatrix4fv(at("uTex"), 1, false, matrix, 0)
@@ -426,7 +440,7 @@ uniform samplerExternalOES uVideo;
 uniform mat4 uTex;
 uniform vec3 uFrom[3];
 uniform vec3 uTo[3];
-uniform float uFromOn, uToOn, uTinted, uWave, uAspect, uUsed, uMelt;
+uniform float uFromOn, uToOn, uTinted, uWave, uAspect, uUsed, uMelt, uAlpha;
 uniform sampler2D uOld;
 
 vec3 at(vec2 p) {
@@ -450,7 +464,7 @@ void main() {
         vec3 t = mix(tone(c, y, uFrom[0], uFrom[1], uFrom[2], uFromOn), tone(c, y, uTo[0], uTo[1], uTo[2], uToOn), k);
         c = mix(c, t, leaf);
     }
-    gl_FragColor = vec4(c, 1.0);
+    gl_FragColor = vec4(c * uAlpha, uAlpha);
 }"""
     }
 }
