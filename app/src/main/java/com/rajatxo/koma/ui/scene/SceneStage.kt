@@ -24,6 +24,20 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
+/** Temporary diagnostic trace: logcat tag MeadowScene plus an in-app buffer for phones without adb. */
+object SceneLog {
+    private val ring = ArrayDeque<String>()
+
+    @Synchronized fun add(msg: String) {
+        val line = "${android.os.SystemClock.elapsedRealtime()} $msg"
+        android.util.Log.i("MeadowScene", line)
+        ring.addLast(line)
+        while (ring.size > 300) ring.removeFirst()
+    }
+
+    @Synchronized fun text(): String = ring.joinToString("\n")
+}
+
 /** A part of the scene video, in milliseconds. It must start on a key frame. The last clip in line loops. */
 class SceneClip(val startMs: Long, val endMs: Long, val speed: Float = 1f)
 
@@ -91,6 +105,9 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private class Seam(val at: Long, val tell: (() -> Unit)?, val melts: Boolean)
     private val seams = ArrayDeque<Seam>()
     private var clock = Long.MIN_VALUE
+    private var lastBeat = 0L
+    private var lastMode = ""
+    private var sinceJump = 0
 
     private val melt = Glide(1f)
     private val wave = Glide(1f)
@@ -105,10 +122,14 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
 
     // Calls from the app, any thread.
 
-    fun open(rawRes: Int, first: SceneClip) = post { closeCodec(); resId = rawRes; clip = first; line.clear() }
+    fun open(rawRes: Int, first: SceneClip) = post {
+        SceneLog.add("open res=$rawRes first=${first.startMs}-${first.endMs}@${first.speed} oldCodec=${codec?.name}")
+        closeCodec(); resId = rawRes; clip = first; line.clear()
+    }
 
     /** Goes to the first of [clips] at once, then plays the others in turn. [onLast] is called when the last one is on screen. */
     fun play(vararg clips: SceneClip, onLast: (() -> Unit)? = null) = post {
+        SceneLog.add("play ${clips.joinToString { "${it.startMs}-${it.endMs}@${it.speed}" }} works=$wanted held=$held codec=${codec?.name ?: "off"} extractor=${extractor != null} oldClip=${clip.startMs}-${clip.endMs} oldLine=${line.size} wishes=$wishes panes=${panes.map { (it.full to it.width) }} ready=$ready")
         line.clear(); line.addAll(clips.drop(1)); clip = clips[0]; after = onLast
         seams.clear()
         // What the decoder has prepared of the old clip is thrown away, otherwise it would be shown first.
@@ -116,10 +137,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         if (c != null) {
             ready = -1
             c.flush(); c.start()
+            val drained = arrived.drainPermits()
+            SceneLog.add("play flush+start ${c.name} drained=$drained")
             clock = Long.MIN_VALUE; waiting = System.nanoTime()
-            arrived.drainPermits()
         }
         if (extractor != null) jump()
+        else SceneLog.add("play no extractor yet (will open codec on next step)")
     }
 
     fun tint(tone: LeafTone?, ms: Int = 1500) = post {
@@ -127,13 +150,19 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     }
 
     /** The video runs while anybody wants it. Without a wish the decoder goes back to the phone, the last picture stays. */
-    fun want(who: String, on: Boolean) = post { if (on) wishes.add(who) else wishes.remove(who) }
+    fun want(who: String, on: Boolean) = post {
+        if (on) wishes.add(who) else wishes.remove(who)
+        SceneLog.add("want $who=$on -> wishes=$wishes codec=${codec?.name ?: "off"} held=$held panes=${panes.size}")
+    }
 
     /** Stands still, but stays ready to go on at once. */
-    fun hold(on: Boolean) = post { if (held && !on) { clock = Long.MIN_VALUE; waiting = System.nanoTime() }; held = on }
+    fun hold(on: Boolean) = post {
+        SceneLog.add("hold on=$on wasHeld=$held codec=${codec?.name ?: "off"} panes=${panes.size}")
+        if (held && !on) { clock = Long.MIN_VALUE; waiting = System.nanoTime() }; held = on
+    }
 
     /** Also moves the cover while the full screen is open. */
-    fun mirror(on: Boolean) = post { both = on }
+    fun mirror(on: Boolean) = post { both = on; SceneLog.add("mirror=$on panes=${panes.size}") }
 
     /** [screen]: height of the whole screen in pixels, so that the cover shows exactly the top of the full picture. */
     fun listener(full: Boolean, screen: () -> Int, alpha: () -> Float, onShown: () -> Unit) = object : TextureView.SurfaceTextureListener {
@@ -152,21 +181,39 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
 
     // Render thread.
 
+    private fun mode(m: String) {
+        if (m == lastMode) return
+        lastMode = m
+        SceneLog.add("loop -> $m wanted=$wanted held=$held res=$resId codec=${codec?.name ?: "off"} ext=${extractor != null} panes=${panes.map { (if (it.full) "full" else "cover") + (if (it.told) " ok" else " new") }} wishes=$wishes ready=$ready haveFrame=$haveFrame frames=$frames trouble=$trouble")
+    }
+
     private fun loop() {
         while (true) {
             try {
                 if (!wanted || resId == 0 || panes.isEmpty()) {
+                    mode("idle")
                     // A short break is only a change from one view to the other.
+                    val hadCodec = codec != null
                     val job = if (codec == null) jobs.take() else jobs.poll(500, TimeUnit.MILLISECONDS)
-                    if (job != null) job() else closeCodec()
+                    if (job != null) job() else {
+                        if (hadCodec) SceneLog.add("idle 500ms timeout -> closeCodec wanted=$wanted panes=${panes.size} held=$held")
+                        closeCodec()
+                    }
                     continue
                 }
-                if (held && codec != null) { jobs.take().invoke(); continue }
+                if (held && codec != null) {
+                    mode("held")
+                    val job = jobs.take()
+                    job()
+                    continue
+                }
+                mode("run")
                 while (true) (jobs.poll() ?: break).invoke()
                 if (wanted && panes.isNotEmpty()) step()
             } catch (e: Exception) {
                 android.util.Log.w("SceneStage", "The scene cannot be played", e)
                 trouble = "${e.javaClass.simpleName} ${e.message}"
+                SceneLog.add("loop caught ${e.javaClass.simpleName}: ${e.message} failures=${failures + 1} mode=$lastMode wanted=$wanted held=$held panes=${panes.size}")
                 runCatching { closeCodec() }
                 failures++
                 Thread.sleep(minOf(150L * failures, 1_000L))
@@ -180,17 +227,23 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         val c = codec ?: return
         feed(c)
         note()
-        check(System.nanoTime() - waiting < 3_000_000_000L) { "no picture from ${c.name}" }
+        val checkNow = System.nanoTime()
+        if (checkNow - waiting >= 3_000_000_000L) {
+            SceneLog.add("stall check failed codec=${c.name} waitingMs=${(checkNow - waiting) / 1_000_000} frames=$frames ready=$ready haveFrame=$haveFrame clockMin=${clock == Long.MIN_VALUE} seams=${seams.size} line=${line.size} clip=${clip.startMs}-${clip.endMs} held=$held wanted=$wanted panes=${panes.size}")
+        }
+        check(checkNow - waiting < 3_000_000_000L) { "no picture from ${c.name}" }
         val moving = melt.moving() || wave.moving() || panes.any { it.drawn >= 0f && it.drawn != it.alpha() && (it.full || both || panes.size == 1) }
         if (ready < 0) {
             val i = c.dequeueOutputBuffer(info, if (moving) 0 else 8_000)
             if (i >= 0) ready = i
         }
         var fresh = false
+        var waitLog = Long.MIN_VALUE
         if (ready >= 0) {
             val now = System.nanoTime()
             if (clock == Long.MIN_VALUE) clock = now - info.presentationTimeUs * 1000
             val wait = clock + info.presentationTimeUs * 1000 - now
+            waitLog = wait
             if (wait <= 2_000_000) {
                 if (wait < -100_000_000) clock = now - info.presentationTimeUs * 1000
                 var tell: (() -> Unit)? = null
@@ -207,9 +260,20 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             arrived.drainPermits()
             val v = video ?: return
             v.updateTexImage(); v.getTransformMatrix(matrix)
-            haveFrame = true; failures = 0; frames++; waiting = System.nanoTime()
+            haveFrame = true; failures = 0; frames++; sinceJump++; waiting = System.nanoTime()
+            if (sinceJump <= 2 || sinceJump % 30 == 0) {
+                SceneLog.add("frame #$frames sinceJump=$sinceJump pts=${info.presentationTimeUs} waitMs=${waitLog / 1000} clip=${clip.startMs}-${clip.endMs} panes=${panes.map { (if (it.full) "full" else "cover") + ":" + it.seen }} melt=${melt.moving()} clock=${if (clock == Long.MIN_VALUE) "min" else "ok"}")
+            }
             draw()
-        } else if (moving && haveFrame) draw()
+            lastBeat = System.nanoTime()
+        } else {
+            if (moving && haveFrame) draw()
+            val beatNow = System.nanoTime()
+            if (beatNow - lastBeat > 600_000_000L) {
+                lastBeat = beatNow
+                SceneLog.add("no fresh frame for ${(beatNow - waiting) / 1_000_000}ms frames=$frames ready=$ready haveFrame=$haveFrame waitMs=${if (waitLog == Long.MIN_VALUE) "none" else waitLog / 1000} clock=${if (clock == Long.MIN_VALUE) "min" else "ok"} clip=${clip.startMs}-${clip.endMs} line=${line.size} held=$held panes=${panes.size}")
+            }
+        }
         if (toneWaiting && !wave.moving()) { toneWaiting = false; startTint(nextTone, 1500) }
     }
 
@@ -235,16 +299,18 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             !i.isEncoder && (i.name.startsWith("c2.android.") || i.name.startsWith("OMX.google.")) && i.supportedTypes.any { it.equals(format.getString(MediaFormat.KEY_MIME), true) }
         }
         val c = if (soft != null) MediaCodec.createByCodecName(soft.name) else MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        SceneLog.add("openCodec name=${c.name} soft=${soft != null} failures=$failures firstSample=$firstSample frameUs=$frameUs surfaceNull=${videoSurface == null} clip=${clip.startMs}-${clip.endMs} line=${line.size} panes=${panes.size}")
         codec = c
         c.configure(format, videoSurface, null, 0)
         c.start()
-        lastQueued = -1; clock = Long.MIN_VALUE
+        lastQueued = -1; clock = Long.MIN_VALUE; sinceJump = 0
         after = seams.firstNotNullOfOrNull { it.tell } ?: after; seams.clear()
         arrived.drainPermits()
         jump()
     }
 
     private fun closeCodec() {
+        if (codec != null || extractor != null) SceneLog.add("closeCodec ${codec?.name ?: "no-codec"} frames=$frames wanted=$wanted held=$held panes=${panes.size}")
         ready = -1
         codec?.let { runCatching { it.stop() }; it.release() }; codec = null
         extractor?.release(); extractor = null
@@ -253,11 +319,14 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     /** Continues with the first frame of the clip. It is a key frame, so the decoder just keeps running. It melts, loops too, unless the film just goes on. */
     private fun jump(melts: Boolean = true) {
         val ex = extractor ?: return
-        ex.seekTo(firstSample + clip.startMs * 1000 + frameUs / 2, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        val target = firstSample + clip.startMs * 1000 + frameUs / 2
+        ex.seekTo(target, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val start = if (lastQueued < 0) 0 else lastQueued + frameUs
         base = start; source = ex.sampleTime; speed = clip.speed
         val tell = if (line.isEmpty()) after.also { after = null } else null
         seams.addLast(Seam(start, tell, melts))
+        sinceJump = 0
+        SceneLog.add("jump clip=${clip.startMs}-${clip.endMs}@${clip.speed} melts=$melts seekTarget=$target landed=${ex.sampleTime} base=$start lastQueued=$lastQueued line=${line.size} next=${line.firstOrNull()?.let { "${it.startMs}-${it.endMs}" }} seams=${seams.size}")
     }
 
     private fun feed(c: MediaCodec) {
@@ -266,7 +335,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             val i = c.dequeueInputBuffer(0)
             if (i < 0) return
             val end = if (clip.endMs == Long.MAX_VALUE) Long.MAX_VALUE else firstSample + clip.endMs * 1000 - frameUs / 2
-            if (ex.sampleTime < 0 || ex.sampleTime >= end) { val next = line.removeFirstOrNull(); val on = next != null && next.startMs == clip.endMs; if (next != null) clip = next; jump(!on) }
+            if (ex.sampleTime < 0 || ex.sampleTime >= end) {
+                val next = line.removeFirstOrNull(); val on = next != null && next.startMs == clip.endMs
+                SceneLog.add("feed edge sample=${ex.sampleTime} end=$end from=${clip.startMs}-${clip.endMs} next=${next?.let { "${it.startMs}-${it.endMs}" }} continues=$on")
+                if (next != null) clip = next
+                jump(!on)
+            }
             val size = ex.readSampleData(c.getInputBuffer(i)!!, 0)
             val time = base + ((ex.sampleTime - source) / speed).toLong()
             c.queueInputBuffer(i, 0, max(size, 0), time, 0)
@@ -280,18 +354,21 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private fun attach(st: SurfaceTexture, w: Int, h: Int, full: Boolean, screen: () -> Int, alpha: () -> Float, shown: () -> Unit) {
         if (display == EGL14.EGL_NO_DISPLAY) openGl()
         val window = EGL14.eglCreateWindowSurface(display, config, st, intArrayOf(EGL14.EGL_NONE), 0)
-        if (window == null || window == EGL14.EGL_NO_SURFACE) { trouble = "no window, EGL ${EGL14.eglGetError()}"; note(); return }
+        if (window == null || window == EGL14.EGL_NO_SURFACE) { trouble = "no window, EGL ${EGL14.eglGetError()}"; SceneLog.add("attach FAILED ${if (full) "full" else "cover"} ${w}x$h EGL=${EGL14.eglGetError()}"); note(); return }
         // Never wait for a view that is not being drawn at the moment.
-        if (EGL14.eglMakeCurrent(display, window, window, context)) EGL14.eglSwapInterval(display, 0)
+        val current = EGL14.eglMakeCurrent(display, window, window, context)
+        if (current) EGL14.eglSwapInterval(display, 0)
         panes.add(Pane(st, window, full, w, h, screen, alpha, shown)); panes.sortBy { it.full }; shownPanes = panes.reversed()
+        SceneLog.add("attach ${if (full) "full" else "cover"} ${w}x$h st=${System.identityHashCode(st)} current=$current panes=${panes.map { (if (it.full) "full" else "cover") + ":" + System.identityHashCode(it.texture) }} haveFrame=$haveFrame")
         if (haveFrame) draw()
     }
 
     private fun detach(st: SurfaceTexture) {
-        val p = panes.find { it.texture === st } ?: return
+        val p = panes.find { it.texture === st } ?: run { SceneLog.add("detach unknown st=${System.identityHashCode(st)} panes=${panes.size}"); return }
         panes.remove(p); shownPanes = panes.reversed()
-        EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
-        EGL14.eglDestroySurface(display, p.window)
+        val current = EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
+        val destroyed = EGL14.eglDestroySurface(display, p.window)
+        SceneLog.add("detach ${if (p.full) "full" else "cover"} st=${System.identityHashCode(st)} current=$current destroyed=$destroyed left=${panes.map { (if (it.full) "full" else "cover") + ":" + it.width + "x" + it.height }} haveFrame=$haveFrame")
         if (haveFrame) draw()
     }
 
@@ -388,7 +465,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
 
     private fun draw(p: Pane) {
         if (p.width == 0 || p.height == 0) return
-        if (!EGL14.eglMakeCurrent(display, p.window, p.window, context)) { trouble = "view lost, EGL ${EGL14.eglGetError()}"; return }
+        if (!EGL14.eglMakeCurrent(display, p.window, p.window, context)) { trouble = "view lost, EGL ${EGL14.eglGetError()}"; SceneLog.add("draw makeCurrent FAILED ${if (p.full) "full" else "cover"} EGL=${EGL14.eglGetError()} panes=${panes.size}"); return }
         GLES20.glViewport(0, 0, p.width, p.height)
         // The picture covers the whole screen, held at its top. The cover shows the upper part of that.
         val picture = PICTURE_W / PICTURE_H
@@ -405,8 +482,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         GLES20.glUniform1f(at("uTinted"), if (hasMask && (from != null && wave.now() < 1f || to != null)) 1f else 0f)
         GLES20.glUniform1f(at("uWave"), -0.25f + 1.65f * wave.now())
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        if (!EGL14.eglSwapBuffers(display, p.window)) { trouble = "swap, EGL ${EGL14.eglGetError()}"; return }
-        if (!p.told) { p.told = true; p.shown() }
+        if (!EGL14.eglSwapBuffers(display, p.window)) { trouble = "swap, EGL ${EGL14.eglGetError()}"; SceneLog.add("draw swap FAILED ${if (p.full) "full" else "cover"} EGL=${EGL14.eglGetError()}"); return }
+        if (!p.told) {
+            p.told = true
+            SceneLog.add("draw first ${if (p.full) "full" else "cover"} ${p.width}x${p.height} alpha=${p.drawn} st=${System.identityHashCode(p.texture)} frames=$frames haveFrame=$haveFrame panes=${panes.size}")
+            p.shown()
+        }
     }
 
     private class Glide(private var value: Float) {
