@@ -320,7 +320,6 @@ fun TimerScreen() {
         label = "fullScreen",
     )
     val showControls by remember { derivedStateOf { progress.value < 0.999f } }
-    val glassBackdrop = rememberLiveBackdrop()
     // stays composed while the page fades back out, so the exit is the reverse of the entry
     val fullUi by remember { derivedStateOf { full || progress.value > 0.001f } }
     // the cross, name, music icon, quote and capsule: fade in with the page, out fast on the cross
@@ -421,6 +420,7 @@ fun TimerScreen() {
         // The watch, fog and chains appear as one picture. If any part is still loading,
         // hold the fog back rather than showing fog first and the clock arriving later.
         val ready = chains != null && watch != null
+        TimerBackground(animated = !reduceMotion, visible = ready)
         var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
         LaunchedEffect(chains) {
             val scene = chains ?: return@LaunchedEffect
@@ -437,12 +437,6 @@ fun TimerScreen() {
         // should not look like the watch is still settling.
         val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
-        Box(
-            Modifier.fillMaxSize().then(
-                if (showControls) Modifier.liveBackdropSource(glassBackdrop) else Modifier,
-            ),
-        ) {
-        TimerBackground(animated = !reduceMotion, visible = ready)
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
             if (sceneIn.value <= 0.001f) return@Canvas
             val watchBitmap = watch ?: return@Canvas
@@ -493,7 +487,7 @@ fun TimerScreen() {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(screenH * 0.55f)
+                .height(maxHeight * 0.55f)
                 .graphicsLayer { alpha = 1f - progress.value }
                 .background(
                     Brush.verticalGradient(
@@ -511,7 +505,7 @@ fun TimerScreen() {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(screenH * 0.30f)
+                .height(maxHeight * 0.30f)
                 .graphicsLayer { alpha = progress.value }
                 .background(
                     Brush.verticalGradient(
@@ -522,7 +516,6 @@ fun TimerScreen() {
                     ),
                 ),
         )
-        }
 
         // Tag, Timer / Pomodoro (or the presets), the timer and Start — top to bottom, placed from the design.
         // Every size is a fraction of the screen, so it sits in the same spot on any phone.
@@ -597,7 +590,6 @@ fun TimerScreen() {
                     width = contentW,
                     pillH = pillH,
                     openH = openH,
-                    backdrop = glassBackdrop,
                 )
                 Spacer(Modifier.height(gapStart))
                 // One tap, one haptic, straight to full screen.
@@ -1267,9 +1259,7 @@ private fun TimerCapsule(
     width: Dp,
     pillH: Dp,
     openH: Dp,
-    backdrop: LiveBackdrop,
 ) {
-    val press = rememberGlassPress()
     val scope = rememberCoroutineScope()
     val last = TimerStops.lastIndex
     val circle = pillH * 0.81f
@@ -1329,7 +1319,7 @@ private fun TimerCapsule(
                 .align(Alignment.BottomCenter)
                 .width(w)
                 .fillMaxHeight()
-                .glasmioGlass(backdrop, RoundedCornerShape(pillH / 2f), GlasmioGlassTone.Dark, press),
+                .premiumFace(pillH / 2f, pillH),
         ) {
             // closed: the time, as before
             if (open < 0.4f) {

@@ -11,6 +11,7 @@ import com.rajatxo.koma.service.KomaGuardService
 import com.rajatxo.koma.ui.screens.warmChains
 import com.rajatxo.koma.ui.screens.warmDetoxCardLight
 import com.rajatxo.koma.ui.screens.warmDetoxGlass
+import com.rajatxo.koma.ui.screens.preloadPets
 import com.rajatxo.koma.ui.screens.warmDetoxMeadow
 import com.rajatxo.koma.ui.screens.warmTimerBackground
 import com.rajatxo.koma.ui.screens.watchRadius
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
         CoroutineScope(Dispatchers.Default).launch {
             warmTimerBackground()
             warmDetoxMeadow()
+            preloadPets()
             warmDetoxCardLight()
             warmDetoxGlass()
         }

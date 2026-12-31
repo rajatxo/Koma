@@ -105,8 +105,6 @@ fun HomeScreen() {
         var settingsOpen by rememberSaveable { mutableStateOf(false) }
         val homeStage = rememberHomeStage()
         val homeFull = activeTab == KomaTab.Home && homeStage.isFull
-        val detoxBackdrop = rememberLiveBackdrop()
-        val detoxPillPress = rememberGlassPress()
 
         // Build the fog's noise tables and the chains while Home is on screen,
         // so Timer opens with everything ready.
@@ -128,7 +126,7 @@ fun HomeScreen() {
                 KomaTab.Home -> HomePage(homeStage)
                 KomaTab.Tasks -> TasksScreen(width = width)
                 KomaTab.Timer -> TimerScreen()
-                KomaTab.Blocker -> BlockerScreen(backdrop = detoxBackdrop)
+                KomaTab.Blocker -> BlockerScreen()
             }
         }
 
@@ -224,7 +222,7 @@ fun HomeScreen() {
                     modifier = Modifier
                         .width(width * 0.205f)
                         .height(width * 0.095f)
-                        .glasmioGlass(detoxBackdrop, pill, GlasmioGlassTone.Light, detoxPillPress),
+                        .background(Color.White.copy(alpha = 0.18f), pill),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
