@@ -2460,7 +2460,7 @@ private fun View.hapticToggle(on: Boolean) {
 /** The parts of res/raw/sheep.mp4. */
 private object Sheep {
     val Calm = SceneClip(0, 12_000)
-    val Wake = SceneClip(12_000, 18_000)
+    val Wake = SceneClip(12_000, 16_500)
     val Play = SceneClip(18_000, 42_000)
     val Call = SceneClip(42_000, 46_000)
     val Plead = SceneClip(46_000, 52_000)
@@ -2538,12 +2538,13 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     val panel by animateFloatAsState(if (asking) 1f else 0f, tween(320), label = "panel")
     val sound by animateFloatAsState(if (leaving) 0f else 1f, tween(if (leaving) 1500 else 0), label = "sound")
     // Without a video the still picture has to do.
-    LaunchedEffect(Unit) { delay(1500); ready = true }
+    LaunchedEffect(Unit) { delay(700); ready = true }
     DisposableEffect(stage) {
         stage.want("session", true)
         onDispose { stage.hold(false); stage.mirror(false); if (!home) stage.play(Sheep.Calm); stage.want("session", false) }
     }
-    LaunchedEffect(ready) { if (ready) stage.play(Sheep.Wake, Sheep.Play) }
+    // Start the wake-up at once; the first frame of it is ready before the full screen has finished fading in.
+    LaunchedEffect(Unit) { stage.play(Sheep.Wake, Sheep.Play) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { MeadowSound.open(context.applicationContext) } }
         MeadowSound.enable(soundOnNow)
