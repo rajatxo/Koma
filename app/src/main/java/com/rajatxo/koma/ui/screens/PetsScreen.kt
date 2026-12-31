@@ -567,7 +567,7 @@ private fun buildCat(): PawMesh {
 
 // ---------------------------------------------------------------- how a cat holds itself
 
-private const val Y = 0; private const val P = 1; private const val A = 2; private const val R = 3; private const val N = 4; private const val H = 5
+private const val Y = 0; private const val P = 1; private const val A = 2; private const val ROLL = 3; private const val N = 4; private const val H = 5
 private const val FLX = 6; private const val FLY = 7; private const val FRX = 8; private const val FRY = 9; private const val FZ = 10; private const val FA = 11
 private const val HLX = 12; private const val HLY = 13; private const val HRX = 14; private const val HRY = 15; private const val HZ = 16; private const val HA = 17
 private const val TP = 18; private const val TC = 19; private const val TS = 20; private const val BODY = 21; private const val BEND = 22; private const val TILT = 23
@@ -741,7 +741,7 @@ private class PawCats(private val full: Boolean) {
             PawMood.FLANK -> { copy(Flank, c); mirror(c); c.want[HRX] += 0.012f * sin(clock * 0.8f); if (c.left < 0f) set(c, PawMood.SIT, 4f) }
             PawMood.BELLY -> {
                 copy(Belly, c); mirror(c); val q = clock * 5.2f + c.id
-                c.want[R] += c.side * 0.42f * sin(clock * 2.3f + c.id); c.want[BEND] = 0.22f * sin(clock * 2.3f + c.id + 0.8f)
+                c.want[ROLL] += c.side * 0.42f * sin(clock * 2.3f + c.id); c.want[BEND] = 0.22f * sin(clock * 2.3f + c.id + 0.8f)
                 c.want[FLX] += 0.030f * sin(q); c.want[FLY] += 0.030f * cos(q); c.want[FRX] += 0.030f * sin(q + 2.2f); c.want[FRY] += 0.030f * cos(q + 2.2f); c.want[HLX] += 0.022f * sin(q * 0.7f); c.want[HRX] += 0.022f * sin(q * 0.7f + 2f)
                 c.nodTo = 0.1f; if (c.left < 0f) set(c, PawMood.SIT, 3f)
             }
@@ -772,7 +772,7 @@ private class PawCats(private val full: Boolean) {
         if (!turned) { c.turn *= exp(-dt * 7f); c.speed *= exp(-dt * 8f) }
     }
     private fun copy(p: FloatArray, c: PawCat) { val t = c.want[TILT]; p.copyInto(c.want); c.want[TILT] = t; if (p === Sit || p === Loaf || p === Groom) c.want[TS] *= c.side }
-    private fun mirror(c: PawCat) { c.want[R] *= c.side; c.want[BEND] *= c.side; c.want[TS] *= c.side }
+    private fun mirror(c: PawCat) { c.want[ROLL] *= c.side; c.want[BEND] *= c.side; c.want[TS] *= c.side }
 
     private fun move(c: PawCat, dt: Float) {
         c.x += cos(c.heading) * c.speed * dt; c.z += sin(c.heading) * c.speed * dt
@@ -795,7 +795,7 @@ private class PawCats(private val full: Boolean) {
         val pitch = q[P] + 0.10f * sin(p + 0.3f) * g; val arch = q[A] + (0.20f * sin(p + 2.2f)) * g + 0.010f * breath
         val bend = q[BEND] + pawCl(c.turn * 0.10f, -0.34f, 0.34f) + 0.05f * sin(p) * w
         val mx = -0.01f; val my = 0.20f
-        PawRig.turn(torso, mx, my, 0f, 0f, pitch, q[R]); torso[7] += q[Y] - my + bob
+        PawRig.turn(torso, mx, my, 0f, 0f, pitch, q[ROLL]); torso[7] += q[Y] - my + bob
         PawRig.turn(t1, mx, my, 0f, -bend, arch, 0.05f * sin(p) * w); PawRig.mul(torso, 0, t1, 0, m, B_HIP * 12)
         PawRig.turn(t1, mx, my, 0f, bend, -arch, -0.05f * sin(p) * w); PawRig.mul(torso, 0, t1, 0, m, B_CHEST * 12)
         val nk = q[N] + c.nod * 0.35f; val chest = (pitch - arch) * (1f - q[BODY])
