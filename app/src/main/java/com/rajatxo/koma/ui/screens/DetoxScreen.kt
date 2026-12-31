@@ -11,11 +11,6 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.Shader
-import android.graphics.SurfaceTexture
-import android.opengl.EGL14
-import android.opengl.EGLConfig
-import android.opengl.EGLExt
-import android.opengl.GLES30 as GL
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.TextureView
@@ -23,9 +18,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -154,21 +147,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rajatxo.koma.R
 import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.ui.komaDesignWidth
-import com.rajatxo.koma.ui.scene.SceneClip
-import com.rajatxo.koma.ui.scene.SceneStage
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.KomaColors
 import com.rajatxo.koma.ui.theme.PoppinsFamily
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.*
 import kotlin.math.PI
 import kotlin.math.abs
@@ -186,6 +173,9 @@ import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+import com.rajatxo.koma.ui.scene.SceneClip
+import com.rajatxo.koma.ui.scene.SceneStage
 
 // Detox tab — the page in one file: main page, group blocking cards, card styling, and all blocker sections.
 
@@ -925,6 +915,7 @@ private fun DetoxCoverPage(
                     coverModifier,
                     active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
                 )
+                // Rests while it is swiped away, scrolled out of sight or covered by the full screen.
                 activity.meadow -> MeadowCover(
                     coverModifier,
                     active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
@@ -2530,6 +2521,9 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     var asking by remember { mutableStateOf(false) }     // the pause screen
     var home by remember { mutableStateOf(false) }       // the sheep are back at their pegs
     var gone by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf("") }        // only when the video does not show up
+    LaunchedEffect(playing) { if (!playing) { delay(5000); while (true) { report = stage.status; delay(1000) } } else report = "" }
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var soundOn by remember { mutableStateOf(true) }
@@ -2641,9 +2635,10 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                 .pointerInput(Unit) { detectTapGestures { if (leaving) gone = true } },
         ) {
             val u = maxWidth / 390f
-            MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = if (stage.failed) shown else 0f }, true)
+            // The still is always behind the video, so the page below never shines through.
+            MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = shown }.background(Color(0xFF0B1F07)), true)
             AndroidView(
-                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }) { ready = true } } },
+                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }) { ready = true; playing = true } } },
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
             )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = words }) {
@@ -2737,6 +2732,10 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                     Label("End", u * 15, color = KomaColors.Cream.copy(alpha = 0.85f))
                 }
             }
+            if (report.isNotEmpty()) Text(
+                report, color = Color.White, fontFamily = PoppinsFamily, fontSize = with(density) { (u * 12f).toSp() },
+                modifier = Modifier.align(Alignment.Center).padding(u * 24f).background(Color.Black.copy(alpha = 0.7f)).padding(u * 10f),
+            )
             if (panel > 0f) Box(
                 Modifier.fillMaxSize().graphicsLayer { alpha = panel }.background(Color.Black.copy(alpha = 0.30f))
                     .pointerInput(Unit) { detectTapGestures { } },

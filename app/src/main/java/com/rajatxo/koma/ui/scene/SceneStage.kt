@@ -3,6 +3,7 @@ package com.rajatxo.koma.ui.scene
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.opengl.EGL14
@@ -43,6 +44,14 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     /** True when this phone cannot play the video. The still picture has to do then. */
     @Volatile var failed = false
         private set
+
+    /** What the player is doing, for a test on a phone. */
+    @Volatile var status = "not started"
+        private set
+    private var frames = 0
+    private var trouble = "none"
+    private var waiting = 0L
+    private fun note() { status = "views " + panes.joinToString("+") { (if (it.full) "full" else "cover") + (if (it.told) " ok" else " empty") } + ", pictures $frames, decoder ${codec?.name ?: "off"}, wanted $wanted, trouble $trouble" }
 
     // Everything below belongs to the render thread.
     private var resId = 0
@@ -140,6 +149,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
                 if (wanted && panes.isNotEmpty()) step()
             } catch (e: Exception) {
                 android.util.Log.w("SceneStage", "The scene cannot be played", e)
+                trouble = "${e.javaClass.simpleName} ${e.message}"
                 runCatching { closeCodec() }
                 if (++failures >= 3) { failed = true; after?.invoke(); after = null } else Thread.sleep(150)
             }
@@ -151,6 +161,8 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         if (codec == null) openCodec()
         val c = codec ?: return
         feed(c)
+        note()
+        check(System.nanoTime() - waiting < 3_000_000_000L) { "no picture from ${c.name}" }
         val moving = melt.moving() || wave.moving()
         if (ready < 0) {
             val i = c.dequeueOutputBuffer(info, if (moving) 0 else 8_000)
@@ -177,7 +189,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             arrived.drainPermits()
             val v = video ?: return
             v.updateTexImage(); v.getTransformMatrix(matrix)
-            haveFrame = true; failures = 0
+            haveFrame = true; failures = 0; frames++; waiting = System.nanoTime()
             draw()
         } else if (moving && haveFrame) draw()
         if (toneWaiting && !wave.moving()) { toneWaiting = false; startTint(nextTone, 1500) }
@@ -199,7 +211,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         firstSample = ex.sampleTime
         frameUs = runCatching { 1_000_000L / format.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrDefault(33_333L)
         extractor = ex
-        val c = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        waiting = System.nanoTime()
+        // The last try is done without the video chip.
+        val soft = if (failures < 2) null else MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { i ->
+            !i.isEncoder && (i.name.startsWith("c2.android.") || i.name.startsWith("OMX.google.")) && i.supportedTypes.any { it.equals(format.getString(MediaFormat.KEY_MIME), true) }
+        }
+        val c = if (soft != null) MediaCodec.createByCodecName(soft.name) else MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec = c
         c.configure(format, videoSurface, null, 0)
         c.start()
@@ -245,7 +262,9 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private fun attach(st: SurfaceTexture, w: Int, h: Int, full: Boolean, screen: () -> Int, shown: () -> Unit) {
         if (display == EGL14.EGL_NO_DISPLAY) openGl()
         val window = EGL14.eglCreateWindowSurface(display, config, st, intArrayOf(EGL14.EGL_NONE), 0)
-        if (window == null || window == EGL14.EGL_NO_SURFACE) return
+        if (window == null || window == EGL14.EGL_NO_SURFACE) { trouble = "no window, EGL ${EGL14.eglGetError()}"; note(); return }
+        // Never wait for a view that is not being drawn at the moment.
+        if (EGL14.eglMakeCurrent(display, window, window, context)) EGL14.eglSwapInterval(display, 0)
         panes.add(Pane(st, window, full, w, h, screen, shown)); panes.sortBy { it.full }
         if (haveFrame) draw()
     }
@@ -350,7 +369,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
 
     private fun draw(p: Pane) {
         if (p.width == 0 || p.height == 0) return
-        if (!EGL14.eglMakeCurrent(display, p.window, p.window, context)) return
+        if (!EGL14.eglMakeCurrent(display, p.window, p.window, context)) { trouble = "view lost, EGL ${EGL14.eglGetError()}"; return }
         GLES20.glViewport(0, 0, p.width, p.height)
         // The picture covers the whole screen, held at its top. The cover shows the upper part of that.
         val picture = PICTURE_W / PICTURE_H
@@ -366,7 +385,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         GLES20.glUniform1f(at("uTinted"), if (hasMask && (from != null && wave.now() < 1f || to != null)) 1f else 0f)
         GLES20.glUniform1f(at("uWave"), -0.25f + 1.65f * wave.now())
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        EGL14.eglSwapBuffers(display, p.window)
+        if (!EGL14.eglSwapBuffers(display, p.window)) { trouble = "swap, EGL ${EGL14.eglGetError()}"; return }
         if (!p.told) { p.told = true; p.shown() }
     }
 
