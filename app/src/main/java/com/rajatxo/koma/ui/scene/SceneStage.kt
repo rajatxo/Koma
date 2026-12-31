@@ -67,6 +67,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private val panes = ArrayList<Pane>()
     @Volatile private var shownPanes: List<Pane> = emptyList()
     private var both = false
+    private var held = false
 
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -144,6 +145,9 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     /** The video runs while anybody wants it. Without a wish the decoder goes back to the phone, the last picture stays. */
     fun want(who: String, on: Boolean) = post { if (on) wishes.add(who) else wishes.remove(who) }
 
+    /** Stands still, but stays ready to go on at once. */
+    fun hold(on: Boolean) = post { if (held && !on) { settled = false; waiting = System.nanoTime() }; held = on }
+
     /** Also moves the cover while the full screen is open. */
     fun mirror(on: Boolean) = post { both = on }
 
@@ -173,6 +177,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
                     if (job != null) job() else closeCodec()
                     continue
                 }
+                if (held && codec != null) { jobs.take().invoke(); continue }
                 while (true) (jobs.poll() ?: break).invoke()
                 if (wanted && panes.isNotEmpty()) step()
             } catch (e: Exception) {

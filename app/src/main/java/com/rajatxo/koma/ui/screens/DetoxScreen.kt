@@ -128,6 +128,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -2463,7 +2464,7 @@ private object Sheep {
     val Play = SceneClip(18_000, 42_000)
     val Call = SceneClip(42_000, 46_000)
     val Plead = SceneClip(46_000, 52_000)
-    val Leave = SceneClip(52_000, 57_000, 1.5f)
+    val Leave = SceneClip(52_000, 57_000, 2.2f)
 
     @Volatile private var made: SceneStage? = null
 
@@ -2521,31 +2522,26 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     var asking by remember { mutableStateOf(false) }     // the pause screen
     var home by remember { mutableStateOf(false) }       // the sheep are back at their pegs
     var gone by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf("") }        // only when the video does not show up
-    LaunchedEffect(Unit) {
-        var before = -1
-        while (true) {
-            delay(4000)
-            val seen = stage.seenFull
-            report = if (seen == before || seen == 0) stage.status else ""
-            before = seen
-        }
-    }
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var soundOn by remember { mutableStateOf(true) }
     var calmLine by remember { mutableIntStateOf(0) }
     val soundOnNow by rememberUpdatedState(soundOn)
     LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % CalmLines.size } }
-    val shown by animateFloatAsState(if (ready && !gone) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
+    val shown by animateFloatAsState(
+        if (ready && !gone && !leaving) 1f else 0f,
+        // Leaving: the page comes back slowly while the sheep are still on their way home.
+        if (gone) tween(260) else if (leaving) tween(1500, delayMillis = 150, easing = CubicBezierEasing(0.4f, 0f, 0.4f, 1f)) else tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
+        label = "session",
+    )
     val words by animateFloatAsState(if (ready && !leaving && !asking) 1f else 0f, tween(if (leaving || asking) 200 else 460, delayMillis = if (leaving || asking) 0 else 220), label = "words")
     val panel by animateFloatAsState(if (asking) 1f else 0f, tween(320), label = "panel")
-    val sound by animateFloatAsState(if (leaving) 0f else 1f, tween(if (leaving) 3600 else 0), label = "sound")
+    val sound by animateFloatAsState(if (leaving) 0f else 1f, tween(if (leaving) 1500 else 0), label = "sound")
     // Without a video the still picture has to do.
     LaunchedEffect(Unit) { delay(1500); ready = true }
     DisposableEffect(stage) {
         stage.want("session", true)
-        onDispose { stage.mirror(false); if (!home) stage.play(Sheep.Calm); stage.want("session", false) }
+        onDispose { stage.hold(false); stage.mirror(false); if (!home) stage.play(Sheep.Calm); stage.want("session", false) }
     }
     LaunchedEffect(ready) { if (ready) stage.play(Sheep.Wake, Sheep.Play) }
     LaunchedEffect(Unit) {
@@ -2614,17 +2610,15 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
         LaunchedEffect(asking) {
             if (asking) { delay(1500); MeadowSound.play(Sfx.BAA, 0.96f, 0.30f); delay(2700); MeadowSound.play(Sfx.BAA, 1.12f, 0.22f) }
         }
-        // Closing: the others run off, the three go back to their pegs, and the picture is the cover again.
+        // Closing: the film goes on in the cover, so the page can already come back while they walk.
         LaunchedEffect(leaving) {
-            if (leaving && !gone) {
-                stage.mirror(true)
-                stage.play(Sheep.Leave, Sheep.Calm) { home = true; gone = true }
-                delay(if (stage.failed) 300 else 4800); gone = true
-            }
+            if (leaving) { stage.mirror(true); home = true; stage.play(Sheep.Leave, Sheep.Calm); delay(1700); closed() }
         }
-        LaunchedEffect(gone) {
-            if (gone) { stage.mirror(true); if (!home) { stage.play(Sheep.Calm); home = true }; delay(460); closed() }
-        }
+        LaunchedEffect(gone) { if (gone) { delay(280); closed() } }
+        // Under the notification panel the film stands still.
+        val inHand = LocalWindowInfo.current.isWindowFocused
+        var had by remember { mutableStateOf(false) }
+        LaunchedEffect(inHand) { if (inHand) had = true; stage.hold(had && !inHand) }
 
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -2643,7 +2637,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
         ) {
             val u = maxWidth / 390f
             // The still is always behind the video, so the page below never shines through.
-            MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = shown }.background(Color(0xFF0B1F07)), true)
+            MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) 0f else shown }.background(Color(0xFF0B1F07)), true)
             AndroidView(
                 factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }, { shown }) { ready = true } } },
                 modifier = Modifier.fillMaxSize(),
@@ -2739,10 +2733,6 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                     Label("End", u * 15, color = KomaColors.Cream.copy(alpha = 0.85f))
                 }
             }
-            if (report.isNotEmpty()) Text(
-                report, color = Color.White, fontFamily = PoppinsFamily, fontSize = with(density) { (u * 12f).toSp() },
-                modifier = Modifier.align(Alignment.Center).padding(u * 24f).background(Color.Black.copy(alpha = 0.7f)).padding(u * 10f),
-            )
             if (panel > 0f) Box(
                 Modifier.fillMaxSize().graphicsLayer { alpha = panel }.background(Color.Black.copy(alpha = 0.30f))
                     .pointerInput(Unit) { detectTapGestures { } },
