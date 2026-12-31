@@ -2,15 +2,14 @@
 
 package com.rajatxo.koma.ui.screens
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.media.SoundPool
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLExt
@@ -27,6 +26,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,10 +49,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -62,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import com.rajatxo.koma.ui.theme.PoppinsFamily
@@ -76,7 +79,7 @@ import kotlinx.coroutines.delay
 // ---------------------------------------------------------------- the picture on screen
 
 /** Draws itself on its own thread. If a phone cannot do it, it simply stays invisible. */
-private class PawView(context: Context, private val full: Boolean, private val onReady: () -> Unit, private val onSound: (FloatArray) -> Unit, private val onFail: () -> Unit = {}) : TextureView(context), TextureView.SurfaceTextureListener {
+private class PawView(context: Context, private val full: Boolean, private val onReady: () -> Unit, private val onFail: () -> Unit = {}) : TextureView(context), TextureView.SurfaceTextureListener {
     private var painter: Painter? = null
     @Volatile var awake = true
     @Volatile var tone = 0
@@ -88,7 +91,6 @@ private class PawView(context: Context, private val full: Boolean, private val o
 
     /** All in 0..1 from the top left. */
     fun tap(x: Float, y: Float) { touches.add(floatArrayOf(x * 2f - 1f, 1f - y * 2f, 0f, 0f, 0f)) }
-    fun blow(x: Float, y: Float, dx: Float, dy: Float) { touches.add(floatArrayOf(x * 2f - 1f, 1f - y * 2f, 1f, dx, dy)) }
 
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); windowShown = visibility == VISIBLE }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); focused = hasWindowFocus }
@@ -110,7 +112,7 @@ private class PawView(context: Context, private val full: Boolean, private val o
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY); val v = IntArray(2)
             if (!EGL14.eglInitialize(display, v, 0, v, 1)) return false
             val found = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
-            for (samples in intArrayOf(2, 0)) {
+            for (samples in intArrayOf(0)) {
                 if (found[0] != null) break
                 val want = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 24, EGL14.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0, EGL14.EGL_SAMPLES, samples, EGL14.EGL_NONE)
                 if (!EGL14.eglChooseConfig(display, want, 0, found, 0, 1, n, 0) || n[0] == 0) found[0] = null
@@ -125,7 +127,7 @@ private class PawView(context: Context, private val full: Boolean, private val o
         /** Fixed internal size per mode, like the meadow: the cover costs less than the full screen. */
         private fun scaleSurface() {
             val s = size; val w = (s shr 32).toInt(); val h = s.toInt()
-            val maxWidth = if (full) 900f else 864f
+            val maxWidth = if (full) 600f else 540f
             val k = min(1f, maxWidth / w)
             surface.setDefaultBufferSize((w * k).roundToInt().coerceAtLeast(2), (h * k).roundToInt().coerceAtLeast(2))
         }
@@ -143,7 +145,6 @@ private class PawView(context: Context, private val full: Boolean, private val o
                 while (true) renderer.touches.add(touches.poll() ?: break)
                 val now = System.nanoTime(); val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 renderer.frame(dt)
-                while (true) { val s = renderer.cats.sounds.poll() ?: break; if (ready) onSound(s) }
                 if (!EGL14.eglSwapBuffers(display, window)) return
                 if (!ready) { ready = true; post { onReady() } }
                 val took = (System.nanoTime() - now) / 1e6f
@@ -161,29 +162,10 @@ private class PawView(context: Context, private val full: Boolean, private val o
     }
 }
 
-// ---------------------------------------------------------------- what you hear
+// ---------------------------------------------------------------- music only
 
-/** Plays the files in res/raw. A file which is not there is simply not heard. */
-private class PawSounds(private val context: Context) {
-    private val pool = SoundPool.Builder().setMaxStreams(7).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
-    @SuppressLint("DiscouragedApi") private fun raw(name: String) = context.resources.getIdentifier(name, "raw", context.packageName)
-    private fun load(vararg names: String) = names.map { raw(it) }.filter { it != 0 }.map { pool.load(context, it, 1) }
-    private val meow = load("cat_meow_1", "cat_meow_2", "cat_meow_3"); private val mew = load("cat_mew_1", "cat_mew_2"); private val purr = load("cat_purr"); private val trill = load("cat_trill")
-    private val leaf = load("leaves_1", "leaves_2", "leaves_3"); private val land = load("cat_land")
-    private var music: MediaPlayer? = null; private val last = LongArray(8)
-
-    /** kind, loudness, left/right, kitten, which cat. */
-    fun play(s: FloatArray) {
-        val kind = s[0].toInt(); val now = SystemClock.uptimeMillis()
-        if (now - last[kind] < (if (kind == S_RUSTLE) 170 else if (kind == S_PURR) 900 else 90)) return
-        last[kind] = now
-        val from = when (kind) { S_MEOW -> meow; S_MEW -> mew; S_PURR -> purr; S_TRILL -> trill; S_RUSTLE -> leaf; else -> land }
-        if (from.isEmpty()) return
-        val v = s[1] * (when (kind) { S_MEOW -> 0.75f; S_MEW -> 0.6f; S_PURR -> 0.8f; S_TRILL -> 0.6f; S_RUSTLE -> 0.35f; else -> 0.4f }); val pan = s[2] * 0.5f
-        // every cat has a voice of its own
-        val rate = (if (kind <= S_TRILL) 0.94f + (s[4].toInt() * 7 % 5) * 0.03f else 0.9f + Random.nextFloat() * 0.25f) * (if (s[3] > 0.5f && kind >= S_PURR && kind <= S_TRILL) 1.28f else 1f)
-        pool.play(from[Random.nextInt(from.size)], v * min(1f, 1f - pan), v * min(1f, 1f + pan), 1, 0, rate)
-    }
+private class PawMusic(private val context: Context) {
+    private var music: MediaPlayer? = null
     fun music(on: Boolean) {
         if (!on) { music?.runCatching { pause() }; return }
         if (music == null) music = runCatching {
@@ -198,8 +180,8 @@ private class PawSounds(private val context: Context) {
         }.getOrNull()
         music?.runCatching { if (!isPlaying) start() }
     }
-    fun quiet() { music?.runCatching { pause() }; pool.autoPause() }
-    fun release() { music?.release(); music = null; pool.release() }
+    fun quiet() { music?.runCatching { pause() } }
+    fun release() { music?.release(); music = null }
 }
 
 // ---------------------------------------------------------------- the pages
@@ -220,13 +202,14 @@ fun PetsCover(modifier: Modifier = Modifier, active: () -> Boolean = { true }) {
     var view by remember { mutableStateOf<PawView?>(null) }; val run by rememberUpdatedState(active)
     LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake = it } }
     var ready by remember { mutableStateOf(false) }
-    val alpha by animateFloatAsState(if (ready) 1f else 0f, tween(600), label = "pets")
-    Box(modifier) {
-        AndroidView(factory = { c -> PawView(c, false, { ready = true }, {}).also { view = it } }, modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha })
+    val alpha by animateFloatAsState(if (ready) 1f else 0f, tween(160), label = "pets")
+    Box(modifier.background(Color(0xFF0B1208))) {
+        Image(painterResource(R.drawable.detox_cover_pets), contentDescription = PETS_TITLE, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        AndroidView(factory = { c -> PawView(c, false, { ready = true }).also { view = it } }, modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha })
     }
 }
 
-/** The whole screen: eleven cats, the leaves and the wind. It opens its own window, so it can be called from anywhere. */
+/** The whole screen: eleven cats on a still ginkgo carpet. It opens its own window, so it can be called from anywhere. */
 @Composable
 fun PetsSession(minutes: Int = 30, onClose: () -> Unit) {
     var back by remember { mutableIntStateOf(0) }
@@ -245,23 +228,24 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     var left by remember { mutableLongStateOf(minutes * 60L) }
     val done by rememberUpdatedState(onClose); var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; done() } }
-    val scene by animateFloatAsState(if ((ready || failed) && !leaving) 1f else 0f, tween(if (leaving) 420 else 750), label = "scene") { if (leaving) close() }
+    val scene by animateFloatAsState(if (!leaving) 1f else 0f, tween(420), label = "scene") { if (leaving) close() }
     val words by animateFloatAsState(if ((ready || failed) && !leaving) 1f else 0f, tween(if (leaving) 180 else 600, if (leaving) 0 else 450), label = "words")
-    val sounds = remember { PawSounds(context.applicationContext) }
+    val song = remember { PawMusic(context.applicationContext) }
     var view by remember { mutableStateOf<PawView?>(null) }
 
     LaunchedEffect(back) { if (back > 0) leaving = true }
     LaunchedEffect(Unit) { delay(8000); if (!ready) failed = true }
     LaunchedEffect(leaving) { if (leaving) { delay(700); close() } }
     LaunchedEffect(Unit) { while (true) { left = max(0L, (end - SystemClock.elapsedRealtime()) / 1000); delay(500) } }
-    LaunchedEffect(ready, music, leaving) { sounds.music(ready && music && !leaving) }
+    LaunchedEffect(ready, music, leaving) { song.music(ready && music && !leaving) }
 
     // both bars stay, with nothing behind them but the scene
     DisposableEffect(Unit) {
-        val w = (here.parent as? DialogWindowProvider)?.window ?: context.page()?.window; here.keepScreenOn = true
+        val provider = here.parent as? DialogWindowProvider
+        val w = provider?.window ?: context.page()?.window; here.keepScreenOn = true
         val watch = object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityPaused(a: Activity) { if (a === context.page()) sounds.quiet() }
-            override fun onActivityResumed(a: Activity) { if (a === context.page() && ready && music) sounds.music(true) }
+            override fun onActivityPaused(a: Activity) { if (a === context.page()) song.quiet() }
+            override fun onActivityResumed(a: Activity) { if (a === context.page() && ready && music) song.music(true) }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
             override fun onActivityStopped(a: Activity) {}
@@ -273,16 +257,18 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         if (w != null) {
             val bars = WindowCompat.getInsetsController(w, here); val s = w.statusBarColor; val n = w.navigationBarColor; val ls = bars.isAppearanceLightStatusBars; val ln = bars.isAppearanceLightNavigationBars
             WindowCompat.setDecorFitsSystemWindows(w, false)
-            if (here.parent is DialogWindowProvider) {
+            if (provider != null) {
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS); w.setWindowAnimations(0); w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(11, 18, 8)))
+                w.setFormat(PixelFormat.OPAQUE)
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0B1208.toInt()))
+                w.decorView.setBackgroundColor(0xFF0B1208.toInt())
                 if (Build.VERSION.SDK_INT >= 28) w.attributes = w.attributes.also { it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
             }
             w.statusBarColor = android.graphics.Color.TRANSPARENT; w.navigationBarColor = android.graphics.Color.TRANSPARENT; bars.isAppearanceLightStatusBars = false; bars.isAppearanceLightNavigationBars = false
             val contrast = if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced else false; if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
             undo = { w.statusBarColor = s; w.navigationBarColor = n; bars.isAppearanceLightStatusBars = ls; bars.isAppearanceLightNavigationBars = ln; if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = contrast }
         }
-        onDispose { undo(); here.keepScreenOn = false; app?.unregisterActivityLifecycleCallbacks(watch); sounds.release() }
+        onDispose { undo(); here.keepScreenOn = false; app?.unregisterActivityLifecycleCallbacks(watch); song.release() }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(PawBackdrop).pointerInput(Unit) {
@@ -291,17 +277,23 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
             while (true) {
                 val e = awaitPointerEvent(); val p = e.changes.firstOrNull { it.id == down.id } ?: break
                 val d = p.position - at; at = p.position; moved += d.getDistance()
-                if (moved > viewConfiguration.touchSlop) view?.blow(at.x / size.width, at.y / size.height, d.x / size.width * 7f, d.y / size.width * 8f)
                 p.consume()
                 if (!p.pressed) { if (moved <= viewConfiguration.touchSlop) view?.tap(at.x / size.width, at.y / size.height); break }
             }
         }
     }) {
         val u = maxWidth / 392f
-        AndroidView(
-            factory = { c -> PawView(c, true, { ready = true; failed = false }, { s -> sounds.play(s) }, { failed = true }).also { it.tone = tone; view = it } }, update = { it.tone = tone },
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = scene },
-        )
+        val live by animateFloatAsState(if (ready) 1f else 0f, tween(200), label = "live")
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene }) {
+            AndroidView(
+                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; view = it } }, update = { it.tone = tone },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Image(
+                painterResource(R.drawable.detox_cover_pets), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - live },
+            )
+        }
         Box(Modifier.fillMaxWidth().height(u * 190).graphicsLayer { alpha = words }.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.55f to Color.Black.copy(alpha = 0.30f), 1f to Color.Transparent)))
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = u * 18, vertical = u * 10).graphicsLayer { alpha = words }, verticalAlignment = Alignment.CenterVertically) {
             PawButton(u, "Close", { leaving = true }) {
@@ -312,7 +304,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
                 val big = with(LocalDensity.current) { (u * 23).toSp() }; val small = with(LocalDensity.current) { (u * 12.5f).toSp() }
                 Text(PETS_TITLE, color = PawCream, fontFamily = CalSansFamily, fontSize = big, maxLines = 1, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(u * 3))
-                Text(if (left > 0) "%d:%02d  ·  swipe to call the wind".format(left / 60, left % 60) else "Time is up, stay as long as you like", color = PawCream.copy(alpha = 0.82f), fontFamily = PoppinsFamily, fontSize = small, maxLines = 1, textAlign = TextAlign.Center)
+                Text(if (left > 0) "%d:%02d  ·  tap a cat to say hello".format(left / 60, left % 60) else "Time is up, stay as long as you like", color = PawCream.copy(alpha = 0.82f), fontFamily = PoppinsFamily, fontSize = small, maxLines = 1, textAlign = TextAlign.Center)
             }
             PawButton(u, if (music) "Turn music off" else "Turn music on", { music = !music; prefs.edit().putBoolean("pets_music", music).apply() }) {
                 val s = size.width; val w = s * 0.042f; val c = PawCream.copy(alpha = if (music) 1f else 0.55f)
@@ -566,8 +558,8 @@ private fun buildCat(): PawMesh {
         }
         total += pos.size
     }
-    surface(BodyParts, false, 0.0095f, -0.475f, 0.27f, -0.02f, 0.34f, 0.12f)
-    surface(HeadParts, true, 0.0046f, 0.13f, 0.30f, 0.20f, 0.395f, 0.075f)
+    surface(BodyParts, false, 0.0115f, -0.475f, 0.27f, -0.02f, 0.34f, 0.12f)
+    surface(HeadParts, true, 0.0060f, 0.13f, 0.30f, 0.20f, 0.395f, 0.075f)
     val vb = pawBytes(out.size()); vb.put(out.toByteArray()); pawRewound(vb)
     val ib = pawBytes(idx.size * 2); idx.forEach { ib.putShort(it.toShort()) }; pawRewound(ib)
     return PawMesh(vb, ib, idx.size, CAT_STRIDE)
@@ -605,13 +597,10 @@ private class PawCat(val id: Int, val coat: Int, val size: Float, val kitten: Bo
     var phase = 0f; var legs = 0f; var run = 0f; var turn = 0f
     var look = 0f; var nod = 0f; var lookTo = 0f; var nodTo = 0f; var lookLeft = 0f; var eyes = 1f; var eyesTo = 1f; var blink = 3f; var mouth = 0f; var meow = 0f
     var mate: PawCat? = null; var purr = 0f; var side = if (id % 2 == 0) 1f else -1f; var twitch = 0f; var ear = 0f; var air = 0f; var hold = 0f; var beat = 0
-    val paw = FloatArray(12); val pawV = FloatArray(12); var fresh = true
 }
 
-private const val S_MEOW = 0; private const val S_MEW = 1; private const val S_PURR = 2; private const val S_TRILL = 3; private const val S_RUSTLE = 4; private const val S_THUMP = 5
-
 /** Six grown cats and five kittens, and what is on their minds. */
-private class PawCats(private val full: Boolean, private val leaves: PawLeaves, private val wind: PawWind) {
+private class PawCats(private val full: Boolean) {
     private val r = Random(3)
     private fun d(a: Float) = a * PI.toFloat() / 180f
     val all = listOf(
@@ -622,21 +611,18 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
         PawCat(8, 1, 0.54f, true, 0.04f, 0.80f, d(20f), PawMood.STALK, 2f), PawCat(9, 5, 0.53f, true, 0.02f, -0.42f, d(80f), PawMood.BAT, 3f),
         PawCat(10, 4, 0.55f, true, 0.30f, -0.92f, d(110f), PawMood.SIT, 5f),
     )
-    val push = FloatArray(all.size * 6 * 8); var pushes = 0
-    val sounds = ConcurrentLinkedQueue<FloatArray>()
     var z0 = -1.7f; var z1 = 1.1f; var wide0 = 0.9f; var wide1 = 0.55f      // where they may go: a strip which gets wider further away
     private var clock = 0f
-    private val t1 = FloatArray(12); private val t2 = FloatArray(12); private val torso = FloatArray(12); private val spot = FloatArray(3)
+    private val t1 = FloatArray(12); private val t2 = FloatArray(12); private val torso = FloatArray(12)
     private val rest = Array(4) { pawJoints(it) }
     private val a = FloatArray(3); private val b = FloatArray(3); private val k = FloatArray(3); private val f = FloatArray(3); private val pr = FloatArray(3); private val pp = FloatArray(3); private val up = floatArrayOf(0f, 0f, 1f); private val upW = FloatArray(3)
 
     private fun wide(z: Float) = pawMix(wide0, wide1, pawCl((z - z0) / (z1 - z0)))
-    private fun say(c: PawCat, kind: Int, loud: Float) { sounds.add(floatArrayOf(kind.toFloat(), loud, pawCl(c.x / 0.8f, -1f, 1f), if (c.kitten) 1f else 0f, c.id.toFloat())) }
-    private fun meow(c: PawCat, loud: Float) { c.meow = if (c.kitten) 0.42f else 0.62f; say(c, if (c.kitten) S_MEW else S_MEOW, loud) }
+    private fun meow(c: PawCat) { c.meow = if (c.kitten) 0.42f else 0.62f }
     private fun set(c: PawCat, m: PawMood, t: Float) { c.mood = m; c.left = t; c.beat = 0; c.goal = 0f }
     private fun go(c: PawCat, x: Float, z: Float, v: Float, then: PawMood) { c.tz = pawCl(z, z0, z1); val w = wide(c.tz); c.tx = pawCl(x, -w, w); c.goal = v * (if (c.kitten) 0.85f else 1f); c.mood = PawMood.WALK; c.left = if (v > 1f) 5f else 14f; c.then = then }
 
-    fun start() { repeat(if (full) 60 else 90) { step(0.033f, true) } }
+    fun start() { repeat(if (full) 36 else 48) { step(0.033f) } }
 
     /** A finger on the ground at (x, z). Returns true when it met a cat. */
     fun touch(x: Float, z: Float): Boolean {
@@ -645,10 +631,10 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
         c.ear = 1f; c.hold = 1.2f
         if (c.mood == PawMood.LEAP) return true
         when (val n = r.nextInt(if (c.kitten) 6 else 5)) {
-            0, 1 -> { if (c.mood == PawMood.WALK || c.mood == PawMood.CHASE || c.mood == PawMood.STALK || c.mood == PawMood.BAT) set(c, PawMood.PET, 4f) else if (c.mood == PawMood.PET) c.left = 4f else set(c, PawMood.PET, 4.5f); c.purr = 4.5f; say(c, S_PURR, 1f); if (n == 1) meow(c, 0.8f) }
-            2 -> { set(c, PawMood.BELLY, 4.5f); say(c, S_TRILL, 0.9f); c.purr = 3f }
-            3 -> { meow(c, 1f); c.lookLeft = 3f; c.lookTo = 0f; c.nodTo = 0.75f; if (c.mood == PawMood.CURL || c.mood == PawMood.FLANK) set(c, PawMood.STRETCH, 2.2f) else if (c.mood != PawMood.LOAF) set(c, PawMood.SIT, 4f) }
-            else -> { say(c, S_TRILL, 1f); hop(c, 1.55f, 0f, 0f); c.then = PawMood.CHASE }
+            0, 1 -> { if (c.mood == PawMood.WALK || c.mood == PawMood.CHASE || c.mood == PawMood.STALK || c.mood == PawMood.BAT) set(c, PawMood.PET, 4f) else if (c.mood == PawMood.PET) c.left = 4f else set(c, PawMood.PET, 4.5f); c.purr = 4.5f; if (n == 1) meow(c) }
+            2 -> { set(c, PawMood.BELLY, 4.5f); c.purr = 3f }
+            3 -> { meow(c); c.lookLeft = 3f; c.lookTo = 0f; c.nodTo = 0.75f; if (c.mood == PawMood.CURL || c.mood == PawMood.FLANK) set(c, PawMood.STRETCH, 2.2f) else if (c.mood != PawMood.LOAF) set(c, PawMood.SIT, 4f) }
+            else -> { hop(c, 1.55f, 0f, 0f); c.then = PawMood.CHASE }
         }
         return true
     }
@@ -656,7 +642,7 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
 
     private fun next(c: PawCat) {
         val u = r.nextFloat(); val t = 4f + 6f * r.nextFloat(); c.mate = null
-        if (r.nextFloat() < 0.10f) meow(c, 0.45f)
+        if (r.nextFloat() < 0.10f) meow(c)
         if (!full) { set(c, if (u < 0.45f) PawMood.SIT else if (u < 0.7f) PawMood.GROOM else if (u < 0.9f) PawMood.LOAF else PawMood.STRETCH, if (u < 0.9f) t else 2.4f); if (c.kitten && u > 0.6f) set(c, if (u > 0.8f) PawMood.BELLY else PawMood.BAT, 4f); return }
         var rx = 0f; var rz = 0f; var best = -1f
         for (k in 0..5) { val qz = pawMix(z0, z1, r.nextFloat()); val qx = (r.nextFloat() * 2f - 1f) * wide(qz); val free = all.minOf { if (it === c) 9f else hypot(it.x - qx, it.z - qz) }; if (free > best) { best = free; rx = qx; rz = qz } }
@@ -683,8 +669,8 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
     }
     private fun cuddle(c: PawCat, who: List<PawCat>) { val m = who.filter { o -> all.none { it.mate === o && it.mood == PawMood.CUDDLE } }.minByOrNull { hypot(it.x - c.x, it.z - c.z) }; if (m == null) { set(c, PawMood.SIT, 4f); return }; c.mate = m; set(c, PawMood.CUDDLE, 16f); m.left = max(m.left, 17f) }
 
-    fun step(dt: Float, quiet: Boolean = false) {
-        clock += dt; pushes = 0
+    fun step(dt: Float) {
+        clock += dt
         for (c in all) { think(c, dt); move(c, dt) }
         for (i in all.indices) for (j in 0 until i) {
             val p = all[i]; val q = all[j]; if (p.y > 0.05f || q.y > 0.05f) continue
@@ -696,8 +682,7 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
                 if (l < near) { dx /= l; dz /= l; val g = (near - l) * min(1f, dt * 9f); p.x += dx * g * wp; p.z += dz * g * wp; q.x -= dx * g * (1 - wp); q.z -= dz * g * (1 - wp) }
             }
         }
-        for (c in all) { limbs(c, dt); touchGround(c, dt) }
-        if (quiet) sounds.clear()
+        for (c in all) limbs(c, dt)
     }
 
     private fun steer(c: PawCat, dt: Float, x: Float, z: Float, stop: Float): Boolean {
@@ -723,9 +708,7 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
         c.lookLeft -= dt
         if (c.lookLeft < 0f) {
             c.lookLeft = 0.8f + 3f * r.nextFloat()
-            val leaf = leaves.near(c.x, c.z, 0.7f, spot)
-            if (leaf && r.nextFloat() < 0.6f) { c.lookTo = pawCl(pawWrap(atan2(spot[2] - c.z, spot[0] - c.x) - c.heading), -1.1f, 1.1f); c.nodTo = 0.45f }
-            else if (r.nextFloat() < 0.45f) { c.lookTo = pawCl(pawWrap(PI.toFloat() / 2 - c.heading), -1.1f, 1.1f); c.nodTo = 0.62f }     // up at you
+            if (r.nextFloat() < 0.45f) { c.lookTo = pawCl(pawWrap(PI.toFloat() / 2 - c.heading), -1.1f, 1.1f); c.nodTo = 0.62f }     // up at you
             else { c.lookTo = (r.nextFloat() - 0.5f) * 1.5f; c.nodTo = 0.35f * r.nextFloat() }
         }
         when (c.mood) {
@@ -748,7 +731,7 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
                         c.speed *= exp(-dt * 6f); val h = pawWrap(m.heading - c.heading); c.heading += h * min(1f, dt * 2.2f); c.x += (gx - c.x) * min(1f, dt * 1.6f); c.z += (gz - c.z) * min(1f, dt * 1.6f); turned = true
                         copy(Loaf, c); c.lookTo = -s * 0.85f; c.eyesTo = 0.08f; c.nodTo = -0.05f + (if (c.left % 6f < 2.6f) 0.14f * sin(clock * 9f) else 0f); c.want[TILT] = -s * 0.25f; c.lookLeft = 0.5f
                         m.lookTo = s * 0.55f; m.lookLeft = 0.6f; m.eyesTo = 0.12f
-                        if (c.purr <= 0f) { c.purr = 6f; say(c, S_PURR, 0.45f) }
+                        if (c.purr <= 0f) c.purr = 6f
                     }
                 }
             }
@@ -769,14 +752,13 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
             }
             PawMood.STRETCH -> { copy(Stretch, c); c.eyesTo = 0.1f; c.lookTo = 0f; c.nodTo = 0.1f; c.mouth = max(c.mouth, 0.7f * pawEase(0.4f, 0.9f, c.left) * (1f - pawEase(1.5f, 2f, c.left))); if (c.left < 0f) next(c) }
             PawMood.STALK -> {
-                if (c.beat == 0) { c.beat = 1; if (leaves.near(c.x, c.z, 0.9f, spot)) { c.tx = spot[0]; c.tz = spot[2] } else { val h = c.heading + (r.nextFloat() - 0.5f); c.tx = c.x + cos(h) * 0.5f; c.tz = c.z + sin(h) * 0.5f }; c.tz = pawCl(c.tz, z0, z1); c.tx = pawCl(c.tx, -wide(c.tz), wide(c.tz)) }
+                if (c.beat == 0) { c.beat = 1; val h = c.heading + (r.nextFloat() - 0.5f); c.tx = c.x + cos(h) * 0.5f; c.tz = c.z + sin(h) * 0.5f; c.tz = pawCl(c.tz, z0, z1); c.tx = pawCl(c.tx, -wide(c.tz), wide(c.tz)) }
                 copy(Crouch, c); val h = pawWrap(atan2(c.tz - c.z, c.tx - c.x) - c.heading); c.heading += h * min(1f, dt * 5f); c.lookTo = 0f; c.nodTo = 0f; c.lookLeft = 0.5f
                 val wig = 1f - pawEase(0f, 1.1f, c.left); c.want[BEND] = 0.16f * sin(clock * 17f) * wig; c.want[TS] = 0.35f * sin(clock * 7f); turned = abs(h) > 0.1f; c.turn = h
                 if (c.left < 0f) { val t = 0.42f; hop(c, 1.45f, pawCl((c.tx - c.x) / t, -1.5f, 1.5f), pawCl((c.tz - c.z) / t, -1.5f, 1.5f)) }
             }
             PawMood.BAT -> {
                 copy(Rear, c); val q = clock * 9f
-                if (leaves.near(c.x, c.z, 0.45f, spot)) { val h = pawWrap(atan2(spot[2] - c.z, spot[0] - c.x) - c.heading); c.heading += pawCl(h, -1f, 1f) * min(1f, dt * 3f) }
                 c.want[FLX] += 0.035f * sin(q); c.want[FLY] += 0.045f * cos(q); c.want[FRX] += 0.035f * sin(q + 2.6f); c.want[FRY] += 0.045f * cos(q + 2.6f); c.nodTo = 0.2f; c.lookTo = 0.2f * sin(clock * 2f); c.lookLeft = 0.4f
                 if (c.left < 0f) set(c, PawMood.STALK, 1.4f)
             }
@@ -784,7 +766,7 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
             PawMood.LEAP -> {
                 copy(Fly, c); c.want[P] = pawCl(c.vy * 0.32f, -0.5f, 0.5f); c.want[A] = if (abs(c.jumpX) + abs(c.jumpZ) < 0.1f) 0.42f else -0.10f; c.nodTo = -0.1f; c.lookTo = 0f
                 c.y += c.vy * dt; c.vy -= 6.2f * dt; c.x += c.jumpX * dt; c.z += c.jumpZ * dt; c.speed = 0f
-                if (c.y <= 0f && c.vy < 0f) { c.y = 0f; say(c, S_THUMP, 0.5f * c.size); val t = c.then; c.air = 1f; if (t == PawMood.CHASE) { go(c, -c.x + (r.nextFloat() - 0.5f), c.z + (if (c.z > -0.2f) -1f else 1f), 2.1f, PawMood.SIT) } else set(c, if (r.nextFloat() < 0.5f) PawMood.STALK else PawMood.SIT, 2.5f) }
+                if (c.y <= 0f && c.vy < 0f) { c.y = 0f; val t = c.then; c.air = 1f; if (t == PawMood.CHASE) { go(c, -c.x + (r.nextFloat() - 0.5f), c.z + (if (c.z > -0.2f) -1f else 1f), 2.1f, PawMood.SIT) } else set(c, if (r.nextFloat() < 0.5f) PawMood.STALK else PawMood.SIT, 2.5f) }
             }
         }
         if (!turned) { c.turn *= exp(-dt * 7f); c.speed *= exp(-dt * 8f) }
@@ -880,155 +862,9 @@ private class PawCats(private val full: Boolean, private val leaves: PawLeaves, 
     }
     private fun dist(p: FloatArray, q: FloatArray) = sqrt((p[0] - q[0]).pow(2) + (p[1] - q[1]).pow(2) + (p[2] - q[2]).pow(2))
 
-    /** Tells the leaves where paws and bodies are, and how fast they go. */
-    private fun touchGround(c: PawCat, dt: Float) {
-        for (l in 0..3) {
-            val j = rest[l][3]; PawRig.point(c.bones, (B_LEG + l * 3 + 2) * 12, j[0], j[1], j[2], f); val o = l * 3
-            for (i in 0..2) { if (!c.fresh) c.pawV[o + i] = pawMix(c.pawV[o + i], pawCl((f[i] - c.paw[o + i]) / dt, -5f, 5f), 0.6f); c.paw[o + i] = f[i] }
-            add(c.paw[o], c.paw[o + 1], c.paw[o + 2], c.pawV[o], c.pawV[o + 1], c.pawV[o + 2], 0.042f + 0.030f * c.size, 0f)
-        }
-        c.fresh = false
-        val vx = cos(c.heading) * c.speed + (if (c.mood == PawMood.LEAP) c.jumpX else 0f); val vz = sin(c.heading) * c.speed + (if (c.mood == PawMood.LEAP) c.jumpZ else 0f)
-        for (e in 0..1) { PawRig.point(c.bones, e * 12, if (e == 0) -0.10f else 0.09f, 0.18f, 0f, f); add(f[0], f[1], f[2], vx, 0f, vz, 0.10f * c.size + 0.02f, 1f) }
-    }
-    private fun add(x: Float, y: Float, z: Float, vx: Float, vy: Float, vz: Float, r: Float, kind: Float) { val o = pushes++ * 8; push[o] = x; push[o + 1] = y; push[o + 2] = z; push[o + 3] = vx; push[o + 4] = vy; push[o + 5] = vz; push[o + 6] = r; push[o + 7] = kind }
 }
-
-// ---------------------------------------------------------------- wind, shared by leaves, fur and whiskers
-
-private class PawWind {
-    var time = 0f; var blowX = 0f; var blowZ = 0f; var gust = 0f
-    fun step(dt: Float) { time += dt; val k = exp(-dt * 0.9f); blowX *= k; blowZ *= k }
-    fun push(x: Float, z: Float) { blowX = pawCl(blowX + x, -4.2f, 4.2f); blowZ = pawCl(blowZ + z, -4.2f, 4.2f) }
-    /** A front of moving air rolls over the ground every few seconds. */
-    fun at(x: Float, z: Float, out: FloatArray) {
-        val front = sin(x * 0.9f + z * 0.55f + time * 0.62f + 1.3f * sin(time * 0.23f))
-        val g = pawEase(0.55f, 1f, front) * (0.55f + 0.45f * sin(time * 0.31f + 2f))
-        val curl = sin(x * 2.3f - time * 1.1f) * cos(z * 1.9f + time * 0.8f)
-        out[0] = -(0.18f + 1.15f * g) + 0.22f * curl + blowX * (0.8f + 0.4f * curl)
-        out[1] = 0.10f + 0.50f * g + 0.22f * sin(z * 2.1f + time * 1.3f + x) + blowZ * (0.8f - 0.4f * curl)
-    }
-}
-
-// ---------------------------------------------------------------- the ginkgo leaves which can move
 
 private const val LEAF_FLOATS = 10
-private class PawLeaves(val n: Int, private val wind: PawWind) {
-    val data = FloatArray(n * LEAF_FLOATS)                   // position, size, turn (quaternion), seed, curl
-    private val v = FloatArray(n * 3); private val w = FloatArray(n * 3); private val rest = FloatArray(n * 4); private val low = FloatArray(n); private val puff = FloatArray(n * 3)      // the air which was thrown up together with the leaf
-    private val still = ByteArray(n)                         // 1 = lying
-    private val r = Random(11); private val air = FloatArray(2)
-    var x0 = -1f; var x1 = 1f; var z0 = -1f; var z1 = 1f
-    var stir = 0f                                            // how much rustling there was in this step
-
-    private fun turned(i: Int, tilt: Float, q: FloatArray, o: Int) {
-        val yaw = r.nextFloat() * TAU; val a = r.nextFloat() * TAU; val t = tilt * r.nextFloat()
-        val face = if (r.nextFloat() < 0.35f) PI.toFloat() else 0f
-        // leaf plane is xy with normal z: lay it down, turn it, tilt it
-        val q1 = floatArrayOf(sin(-PI.toFloat() / 4 + face / 2), 0f, 0f, cos(-PI.toFloat() / 4 + face / 2))
-        val q2 = floatArrayOf(0f, sin(yaw / 2), 0f, cos(yaw / 2)); val q3 = floatArrayOf(cos(a) * sin(t / 2), 0f, sin(a) * sin(t / 2), cos(t / 2))
-        val b = FloatArray(4); quat(q2, 0, q1, 0, b, 0); quat(q3, 0, b, 0, q, o)
-    }
-    private fun quat(a: FloatArray, ao: Int, b: FloatArray, bo: Int, o: FloatArray, oo: Int) {
-        val ax = a[ao]; val ay = a[ao + 1]; val az = a[ao + 2]; val aw = a[ao + 3]; val bx = b[bo]; val by = b[bo + 1]; val bz = b[bo + 2]; val bw = b[bo + 3]
-        o[oo] = aw * bx + ax * bw + ay * bz - az * by; o[oo + 1] = aw * by - ax * bz + ay * bw + az * bx; o[oo + 2] = aw * bz + ax * by - ay * bx + az * bw; o[oo + 3] = aw * bw - ax * bx - ay * by - az * bz
-    }
-    /** Lays the whole carpet. [flying] leaves start in the air. */
-    fun lay(flying: Int) {
-        for (i in 0 until n) {
-            val d = i * LEAF_FLOATS
-            data[d] = pawMix(x0, x1, r.nextFloat()); data[d + 2] = pawMix(z0, z1, r.nextFloat()); data[d + 3] = pawMix(0.026f, 0.041f, r.nextFloat())
-            low[i] = 0.016f + 0.016f * r.nextFloat(); data[d + 1] = low[i]
-            turned(i, 0.62f, rest, i * 4); for (k in 0..3) data[d + 4 + k] = rest[i * 4 + k]
-            data[d + 8] = r.nextFloat(); data[d + 9] = pawMix(-1f, 1f, r.nextFloat()); still[i] = 1
-            if (i < flying) { drop(i); data[d + 1] = r.nextFloat() * 2.2f; data[d] = pawMix(x0, x1, r.nextFloat()) }
-        }
-    }
-    private fun drop(i: Int) {
-        val d = i * LEAF_FLOATS; wind.at(0f, 0f, air)
-        data[d] = pawMix(x0, x1, r.nextFloat()) * 0.62f - air[0] * 0.5f; data[d + 2] = pawMix(z0, z1, r.nextFloat() * 0.80f) - air[1] * 0.3f; data[d + 1] = 1.5f + r.nextFloat() * 0.8f; for (k in 0..2) puff[i * 3 + k] = 0f
-        v[i * 3] = air[0] * 0.5f; v[i * 3 + 1] = -0.5f; v[i * 3 + 2] = 0f; for (k in 0..2) w[i * 3 + k] = (r.nextFloat() - 0.5f) * 6f
-        still[i] = 0
-    }
-    private fun wake(i: Int, vx: Float, vy: Float, vz: Float, spin: Float) {
-        val o = i * 3
-        v[o] += vx; v[o + 1] = max(v[o + 1], vy); v[o + 2] += vz
-        w[o] += (r.nextFloat() - 0.5f) * spin; w[o + 1] += (r.nextFloat() - 0.5f) * spin; w[o + 2] += (r.nextFloat() - 0.5f) * spin
-        puff[o] = pawCl(puff[o] + vx, -2f, 2f); puff[o + 1] = max(puff[o + 1], min(vy, 1.7f)); puff[o + 2] = pawCl(puff[o + 2] + vz, -2f, 2f)
-        if (still[i].toInt() == 1) stir += 1f
-        still[i] = 0
-    }
-
-    /** Paws and bodies: x, y, z, vx, vy, vz, radius, kind (0 = paw, 1 = body) each. */
-    fun step(dt: Float, push: FloatArray, count: Int) {
-        stir = 0f
-        for (i in 0 until n) {
-            val d = i * LEAF_FLOATS; val o = i * 3
-            var x = data[d]; var y = data[d + 1]; var z = data[d + 2]
-            if (y < 0.55f) for (c in 0 until count) {
-                val b = c * 8; val dx = x - push[b]; val dz = z - push[b + 2]; val rr = push[b + 6]; val q = dx * dx + dz * dz
-                if (q > rr * rr) continue
-                val dy = y - push[b + 1]; if (abs(dy) > rr + 0.03f) continue
-                val vx = push[b + 3]; val vz = push[b + 5]; val sp = sqrt(vx * vx + vz * vz); val l = sqrt(q) + 1e-4f; val near = 1f - l / rr
-                if (push[b + 7] < 0.5f) {                    // a paw throws what it lands on or sweeps through
-                    if (sp > 0.25f && r.nextFloat() < dt * 48f * near) {
-                        val k = 0.30f + 0.45f * r.nextFloat()
-                        wake(i, vx * k + dx / l * 0.22f * sp, min(3.0f, 0.55f + sp * (0.45f + 0.70f * r.nextFloat())), vz * k + dz / l * 0.22f * sp, 10f + 14f * sp)
-                    }
-                } else {                                     // a body pushes them aside, and drags air behind it when it is fast
-                    if (still[i].toInt() == 1 && push[b + 1] < 0.12f && near > 0.35f) { x += dx / l * dt * 0.25f; z += dz / l * dt * 0.25f }
-                    if (sp > 0.9f && r.nextFloat() < dt * 13f * near * sp) wake(i, vx * 0.35f + dx / l * 0.3f, 0.8f + 1.1f * r.nextFloat() * sp, vz * 0.35f + dz / l * 0.3f, 14f)
-                }
-            }
-            if (still[i].toInt() == 1) {
-                if ((i + (wind.time * 60f).toInt()) and 7 == 0) {
-                    wind.at(x, z, air); val a = sqrt(air[0] * air[0] + air[1] * air[1]); val hold = 1.05f + 1.7f * pawHash3(i, 3, 5)
-                    if (a > hold && r.nextFloat() < dt * 8f * 0.5f) wake(i, air[0] * 0.55f, 0.25f + 0.5f * r.nextFloat() * (a - hold + 0.4f), air[1] * 0.55f, 14f)
-                }
-                data[d] = x; data[d + 2] = z
-                continue
-            }
-            wind.at(x, z, air)
-            val lift = pawEase(0f, 0.5f, y); val wx = air[0] * (0.35f + 0.65f * lift); val wz = air[1] * (0.35f + 0.65f * lift)
-            // the leaf is a small wing: air holds it flat-on and lets it slip edge-on, which is what makes it swing
-            val qx = data[d + 4]; val qy = data[d + 5]; val qz = data[d + 6]; val qw = data[d + 7]
-            val nx = 2f * (qx * qz + qw * qy); val ny = 2f * (qy * qz - qw * qx); val nz = 1f - 2f * (qx * qx + qy * qy)
-            val fade = exp(-dt * 2.6f); for (k in 0..2) puff[o + k] *= fade
-            val rx = wx + puff[o] - v[o]; val ry = puff[o + 1] - v[o + 1]; val rz = wz + puff[o + 2] - v[o + 2]
-            val pn = rx * nx + ry * ny + rz * nz; val sp = sqrt(rx * rx + ry * ry + rz * rz)
-            val kn = 5.5f + 3.5f * sp; val kt = 1.1f
-            v[o] += (rx * kt + nx * pn * kn) * dt; v[o + 1] += (-6.2f + ry * kt + ny * pn * kn) * dt; v[o + 2] += (rz * kt + nz * pn * kn) * dt
-            // it wants to meet the air flat-on, overshoots, and tumbles
-            val tx = ny * rz - nz * ry; val ty = nz * rx - nx * rz; val tz = nx * ry - ny * rx; val s = if (pn > 0f) 1f else -1f
-            val seed = data[d + 8]; val damp = exp(-dt * 1.7f)
-            w[o] = (w[o] + (tx * s * 9f + 5f * sin(wind.time * 3.1f + seed * 40f)) * dt) * damp; w[o + 1] = (w[o + 1] + (ty * s * 9f + 3f * sin(wind.time * 1.7f + seed * 90f)) * dt) * damp; w[o + 2] = (w[o + 2] + (tz * s * 9f + 5f * cos(wind.time * 2.7f + seed * 60f)) * dt) * damp
-            x += v[o] * dt; y += v[o + 1] * dt; z += v[o + 2] * dt
-            var a0 = qx; var a1 = qy; var a2 = qz; var a3 = qw; val hx = w[o] * dt * 0.5f; val hy = w[o + 1] * dt * 0.5f; val hz = w[o + 2] * dt * 0.5f
-            a0 += hx * qw + hy * qz - hz * qy; a1 += hy * qw + hz * qx - hx * qz; a2 += hz * qw + hx * qy - hy * qx; a3 += -hx * qx - hy * qy - hz * qz
-            if (y < low[i] + 0.022f) {                       // touching down: slide, lie flat, rest
-                val g = 1f - exp(-dt * 11f); val e = i * 4
-                var s2 = a0 * rest[e] + a1 * rest[e + 1] + a2 * rest[e + 2] + a3 * rest[e + 3]; s2 = if (s2 < 0f) -1f else 1f
-                a0 = pawMix(a0, rest[e] * s2, g); a1 = pawMix(a1, rest[e + 1] * s2, g); a2 = pawMix(a2, rest[e + 2] * s2, g); a3 = pawMix(a3, rest[e + 3] * s2, g)
-                val f = exp(-dt * 6f); v[o] *= f; v[o + 2] *= f; for (k in 0..2) w[o + k] *= f
-                if (y < low[i]) { y = low[i]; v[o + 1] = max(0f, -v[o + 1] * 0.12f) }
-                if (abs(v[o]) + abs(v[o + 2]) < 0.05f && g * abs(1f - abs(a0 * rest[e] + a1 * rest[e + 1] + a2 * rest[e + 2] + a3 * rest[e + 3])) < 0.002f) { still[i] = 1; v[o] = 0f; v[o + 1] = 0f; v[o + 2] = 0f; w[o] = 0f; w[o + 1] = 0f; w[o + 2] = 0f }
-            }
-            val l = 1f / sqrt(a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3); data[d + 4] = a0 * l; data[d + 5] = a1 * l; data[d + 6] = a2 * l; data[d + 7] = a3 * l
-            data[d] = x; data[d + 1] = y; data[d + 2] = z
-            if (x < x0 - 0.8f || x > x1 + 0.8f || z < z0 - 0.9f || z > z1 + 0.8f) drop(i)
-        }
-    }
-    /** Now and then a leaf lets go of the tree above. */
-    private var due = 0f
-    fun fall(dt: Float) { due += dt * 85f; while (due > 1f) { due -= 1f; val i = r.nextInt(n); val d = i * LEAF_FLOATS; if (still[i].toInt() == 1 && (data[d] < x0 + 0.15f || data[d] > x1 - 0.15f || data[d + 2] < z0 + 0.4f || data[d + 2] > z1 - 0.2f)) drop(i) } }
-    fun flying() = (0 until n).count { data[it * LEAF_FLOATS + 1] > 0.10f }
-    /** A leaf in the air near a cat, or null: x, y, z. */
-    fun near(x: Float, z: Float, reach: Float, out: FloatArray): Boolean {
-        for (k in 0 until 400) { val i = r.nextInt(n); if (still[i].toInt() == 1) continue; val d = i * LEAF_FLOATS; val dx = data[d] - x; val dz = data[d + 2] - z
-            if (data[d + 1] < 0.7f && dx * dx + dz * dz < reach * reach) { out[0] = data[d]; out[1] = data[d + 1]; out[2] = data[d + 2]; return true } }
-        return false
-    }
-}
 
 /** The thick layer underneath, which never moves. */
 private fun buildCarpet(n: Int, x0: Float, x1: Float, z0: Float, z1: Float): ByteBuffer {
@@ -1069,8 +905,7 @@ precision mediump sampler3D;
 uniform mat4 uSunVP;
 uniform vec3 uSun, uEye;
 uniform sampler2DShadow uShade;
-uniform float uTexel, uTime, uWave;
-uniform vec4 uWind;
+uniform float uTexel, uWave;
 const vec3 SUN = vec3(2.75, 2.24, 1.55);
 const vec3 SKY = vec3(0.35, 0.36, 0.375);
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -1079,7 +914,7 @@ float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
 vec3 inSun(vec3 p) { vec4 q = uSunVP * vec4(p, 1.0); return q.xyz * 0.5 + 0.5; }
 float soft(vec3 q, float r, float bias) {
   float e = r * uTexel; q.z -= bias;
-  return 0.25 * (texture(uShade, q + vec3(-0.9 * e, -0.4 * e, 0.0)) + texture(uShade, q + vec3(0.4 * e, -0.9 * e, 0.0)) + texture(uShade, q + vec3(0.9 * e, 0.4 * e, 0.0)) + texture(uShade, q + vec3(-0.4 * e, 0.9 * e, 0.0)));
+  return 0.5 * (texture(uShade, q + vec3(-0.65 * e, -0.65 * e, 0.0)) + texture(uShade, q + vec3(0.65 * e, 0.65 * e, 0.0)));
 }
 vec3 film(vec3 c) { c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
 """
@@ -1191,7 +1026,7 @@ out vec3 vP, vN, vT, vQ, vR, vL; out float vFur;
 void main() {
   vec3 P, N, T; skin(aPos, aNor, aLie.xyz, P, N, T);
   float len = uFur * aLie.w * uSize, h = uShell;
-  vec3 lay = T + vec3(uWind.x, 0.0, uWind.z) * 0.20 * (0.6 + 0.4 * sin(uTime * 7.0 + aPos.x * 60.0 + aPos.y * 40.0)) - vec3(0.0, 0.18, 0.0);
+  vec3 lay = T - vec3(0.0, 0.18, 0.0);
   P += N * len * h * (1.0 - 0.34 * h) + lay * len * h * h * 0.80;
   vP = P; vN = N; vT = normalize(T + N * 0.55 + 1e-4); vQ = aPos; vR = aNor; vL = aLie.xyz; vFur = aLie.w * uFur; gl_Position = uVP * vec4(P, 1.0);
 }"""
@@ -1238,8 +1073,8 @@ void main() {
   vec3 p = vQ; float az = abs(p.z); vec3 h = p - vec3(0.226, 0.297, 0.0);
   // every hair keeps its place on the skin through all the layers
   float long_ = smoothstep(0.004, 0.018, vFur); vec3 d = normalize(vL + 1e-4) * mix(0.0022, 0.0040, long_); float f1 = mix(15.0, 9.5, long_);
-  float hair = texture(uHair, (p - d * 1.5) * f1).r + texture(uHair, (p - d * 0.5) * f1).r + texture(uHair, (p + d * 0.5) * f1).r + texture(uHair, (p + d * 1.5) * f1).r;
-  hair = clamp((hair * 0.25 - 0.5) * 2.6 + 0.5, 0.0, 1.0); hair = mix(hair, texture(uHair, p * 26.0 + 0.37).g, 0.25);
+  float hair = texture(uHair, (p - d) * f1).r + texture(uHair, (p + d) * f1).r;
+  hair = clamp((hair * 0.5 - 0.5) * 2.6 + 0.5, 0.0, 1.0); hair = mix(hair, texture(uHair, p * 26.0 + 0.37).g, 0.25);
   float inEar = smoothstep(0.033, 0.040, h.y) * smoothstep(0.30, 0.65, vR.x) * step(az, 0.060) * smoothstep(0.012, 0.020, az);
   float bare = 1.0 - smoothstep(0.0, 0.0022, vFur);
   float alpha = 1.0;
@@ -1292,7 +1127,7 @@ void main() {
 }"""
 private val WhiskerV = PAW_LIGHT + """
 layout(location = 0) in vec4 aPos; layout(location = 1) in vec4 aTip; uniform mat4 uVP; uniform vec4 uBones[3]; uniform float uPixel; out float vA;
-vec3 at(float t) { vec3 p = mix(aPos.xyz, aTip.xyz, t); p.y -= 0.016 * t * t; vec4 q = vec4(p, 1.0); vec3 w = vec3(dot(uBones[0], q), dot(uBones[1], q), dot(uBones[2], q)); return w + (uWind.xyz * 0.004 + vec3(0.0, 0.0008 * sin(uTime * 11.0 + aTip.y * 900.0), 0.0)) * t * t; }
+vec3 at(float t) { vec3 p = mix(aPos.xyz, aTip.xyz, t); p.y -= 0.016 * t * t; vec4 q = vec4(p, 1.0); vec3 w = vec3(dot(uBones[0], q), dot(uBones[1], q), dot(uBones[2], q)); return w; }
 void main() { float t = aPos.w; vec4 a = uVP * vec4(at(t), 1.0), b = uVP * vec4(at(t + 0.05), 1.0); vec2 d = normalize(b.xy / b.w - a.xy / a.w + 1e-6); a.xy += vec2(-d.y, d.x) * aTip.w * uPixel * a.w * mix(1.15, 0.45, t); vA = mix(0.75, 0.12, t); gl_Position = a; }"""
 private const val WhiskerF = "#version 300 es\nprecision mediump float; in float vA; uniform vec3 uTint; out vec4 o; void main() { o = vec4(uTint, vA); }"
 
@@ -1347,7 +1182,7 @@ private val PawTones = listOf(
 private val PawIris = floatArrayOf(0.42f, 0.44f, 0.10f, 0.30f, 0.27f, 0.12f, 0.50f, 0.33f, 0.08f, 0.33f, 0.38f, 0.29f, 0.30f, 0.32f, 0.15f, 0.42f, 0.34f, 0.06f)
 private val PawFur = floatArrayOf(0.0080f, 0.0225f, 0.0085f, 0.0205f, 0.0100f, 0.0160f)
 
-private class PawParts(val cat: PawMesh, val leaf: PawMesh, val far: PawMesh, val hair: ByteBuffer, val balls: FloatArray)
+private class PawParts(val cat: PawMesh, val far: PawMesh, val hair: ByteBuffer, val balls: FloatArray)
 private val pawParts: PawParts by lazy {
     val hair = pawBytes(64 * 64 * 64 * 4); val r = Random(9); val grid = FloatArray(512) { r.nextFloat() }
     fun g(x: Int, y: Int, z: Int) = grid[(x and 7) + (y and 7) * 8 + (z and 7) * 64]
@@ -1362,24 +1197,23 @@ private val pawParts: PawParts by lazy {
     val dx = 0.885f; val dy = 0.10f; val dz = 0.455f; val l = sqrt(dx * dx + dy * dy + dz * dz); var t = 0f; val ox = HX + 0.010f; val oy = HY + 0.003f; val oz = 0.0110f
     while (t < 0.06f && pawField(HeadParts, true, ox + dx / l * t, oy + dy / l * t, oz + dz / l * t) < 0f) t += 0.0004f
     t += 0.0022f - 0.0150f
-    PawParts(buildCat(), buildLeaf(14, 3, 3), buildLeaf(7, 2, 1), hair, floatArrayOf(ox + dx / l * t, oy + dy / l * t, oz + dz / l * t))
+    PawParts(buildCat(), buildLeaf(7, 2, 1), hair, floatArrayOf(ox + dx / l * t, oy + dy / l * t, oz + dz / l * t))
 }
 
 /** Draws everything. All calls come from one GL thread. [full] = the full-screen page, where they play. */
 private class PawRenderer(private val parts: PawParts, private val full: Boolean) {
-    val wind = PawWind(); val leaves = PawLeaves(if (full) 3400 else 1500, wind); val cats = PawCats(full, leaves, wind); val camera = PawCamera()
-    val touches = ConcurrentLinkedQueue<FloatArray>()        // x, y (-1..1), kind (0 = tap, 1 = swipe), dx, dy
+    val cats = PawCats(full); val camera = PawCamera()
+    val touches = ConcurrentLinkedQueue<FloatArray>()        // x, y (-1..1)
     @Volatile var onTouch: ((Boolean) -> Unit)? = null
     @Volatile var tone = 0
     var target = 0
-    private var w = 0; private var h = 0; private var laid = false; private var shown = -1; private var wave = 99f; private var swap = false; private var rustle = 0f
+    private var w = 0; private var h = 0; private var laid = false; private var shown = -1; private var wave = 99f; private var swap = false
     private lateinit var leafP: PawProgram; private lateinit var soilP: PawProgram; private lateinit var floorP: PawProgram; private lateinit var catP: PawProgram; private lateinit var blobP: PawProgram
     private lateinit var eyeP: PawProgram; private lateinit var hairP: PawProgram; private lateinit var leafS: PawProgram; private lateinit var catS: PawProgram
-    private var quad = 0; private var catVao = 0; private var leafVao = 0; private var farVao = 0; private var bedVao = 0; private var bedLowVao = 0; private var eyeVao = 0; private var eyeCount = 0; private var hairVao = 0; private var hairCount = 0
-    private var leafVbo = 0; private var bedVbo = 0; private var bedCount = 0; private var wool = 0; private var shadeMap = 0; private var shadeFbo = 0; private val map = 1024
-    private val lit = IntArray(2); private val dim = IntArray(2); private var far = 0; private var plain = 0; private var smooth = 0; private var one = 0; private val ms = IntArray(2)
-    private val sunVP = FloatArray(16); private val sun = FloatArray(3); private val tones = FloatArray(24); private val spot = FloatArray(2); private val air = FloatArray(2)
-    private val stream = pawBytes(leaves.n * LEAF_FLOATS * 4)
+    private var quad = 0; private var catVao = 0; private var bedVao = 0; private var eyeVao = 0; private var eyeCount = 0; private var hairVao = 0; private var hairCount = 0
+    private var bedVbo = 0; private var bedCount = 0; private var wool = 0; private var shadeMap = 0; private var shadeFbo = 0; private val map = 512
+    private val lit = IntArray(2); private val dim = IntArray(2); private var far = 0; private var smooth = 0; private var one = 0; private var colourBuf = 0
+    private val sunVP = FloatArray(16); private val sun = FloatArray(3); private val tones = FloatArray(24); private val spot = FloatArray(2)
 
     private fun gen(f: (Int, IntArray, Int) -> Unit): Int { val a = IntArray(1); f(1, a, 0); return a[0] }
     private fun mesh(m: PawMesh): Int {
@@ -1404,8 +1238,7 @@ private class PawRenderer(private val parts: PawParts, private val full: Boolean
         catVao = mesh(parts.cat)
         for ((i, o) in listOf(3 to 0, 3 to 12, 4 to 24).withIndex()) { GL.glEnableVertexAttribArray(i); GL.glVertexAttribPointer(i, o.first, GL.GL_FLOAT, false, CAT_STRIDE, o.second) }
         GL.glEnableVertexAttribArray(3); GL.glVertexAttribIPointer(3, 4, GL.GL_UNSIGNED_BYTE, CAT_STRIDE, 40); GL.glEnableVertexAttribArray(4); GL.glVertexAttribPointer(4, 4, GL.GL_UNSIGNED_BYTE, true, CAT_STRIDE, 44)
-        leafVbo = gen(GL::glGenBuffers); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, leafVbo); GL.glBufferData(GL.GL_ARRAY_BUFFER, stream.capacity(), stream, GL.GL_DYNAMIC_DRAW); leafVao = leafMesh(parts.leaf, leafVbo); farVao = leafMesh(parts.far, leafVbo)
-        bedVbo = gen(GL::glGenBuffers); bedVao = leafMesh(parts.leaf, bedVbo); bedLowVao = leafMesh(parts.far, bedVbo)
+        bedVbo = gen(GL::glGenBuffers); bedVao = leafMesh(parts.far, bedVbo)
         // the eye: a small disc, bent over the eyeball in the shader
         val ev = ArrayList<Float>(); val ex = ArrayList<Int>(); for (k in 0..6) for (c in 0..20) { val a = c / 20f * TAU; ev.add(cos(a) * k / 6f); ev.add(sin(a) * k / 6f) }
         for (k in 0 until 6) for (c in 0 until 20) { val a = k * 21 + c; ex.addAll(listOf(a, a + 1, a + 21, a + 1, a + 22, a + 21)) }
@@ -1440,25 +1273,26 @@ private class PawRenderer(private val parts: PawParts, private val full: Boolean
         w = width; h = height
         // full: the whole page; cover: a closer look at the middle
         if (full) camera.set(-0.22f, 1.46f, w, h, 0.96f) else camera.set(-0.06f, 1.30f, w, h, 0.93f)
-        val at = FloatArray(2); camera.ground(1f, 1f, 0f, at); val zTop = at[1]; val xTop = at[0]; camera.ground(1f, -1f, 0f, at); val zLow = at[1]; val xLow = at[0]
+        val at = FloatArray(2); camera.ground(1f, 1f, 0f, at); val zTop = at[1]; val xTop = at[0]; camera.ground(1f, -1f, 0f, at); val zLow = at[1]
         if (!laid) {
             laid = true
-            leaves.x0 = -xTop - 0.1f; leaves.x1 = xTop + 0.1f; leaves.z0 = zTop - 0.1f; leaves.z1 = zLow + 0.15f; leaves.lay(if (full) 46 else 16)
             camera.ground(1f, if (full) 0.54f else 0.70f, 0f, at); cats.z0 = at[1]; cats.wide0 = at[0] - 0.17f; camera.ground(1f, if (full) -0.68f else -0.76f, 0f, at); cats.z1 = at[1]; cats.wide1 = at[0] - 0.17f
-            cats.start(); repeat(40) { leaves.step(0.033f, cats.push, 0) }
+            cats.start()
         }
         aimSun(xTop + 0.12f, zTop - 0.12f, zLow + 0.12f)
-        bedCount = 0; val area = (2 * xTop + 0.2f) * (zLow - zTop + 0.25f); val n = min(16000, (area * 2050f).toInt())
+        bedCount = 0; val area = (2 * xTop + 0.2f) * (zLow - zTop + 0.25f); val n = min(if (full) 7000 else 4500, (area * 900f).toInt())
         val bed = buildCarpet(n, -xTop - 0.1f, xTop + 0.1f, zTop - 0.1f, zLow + 0.15f); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, bedVbo); GL.glBufferData(GL.GL_ARRAY_BUFFER, bed.capacity(), bed, GL.GL_STATIC_DRAW); bedCount = n
         frames(); shown = tone; PawTones[tone].copyInto(tones, 0); PawTones[tone].copyInto(tones, 12); wave = 99f; swap = false; bake()
     }
     private fun colour(): Int { val t = gen(GL::glGenTextures); GL.glActiveTexture(GL.GL_TEXTURE0 + 7); GL.glBindTexture(GL.GL_TEXTURE_2D, t); GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_RGBA8, w, h); params(GL.GL_LINEAR); return t }
     private fun frames() {
-        if (plain != 0) { GL.glDeleteTextures(5, intArrayOf(lit[0], lit[1], dim[0], dim[1], far), 0); GL.glDeleteFramebuffers(3, intArrayOf(plain, smooth, one), 0); GL.glDeleteRenderbuffers(2, ms, 0) }
+        if (smooth != 0) { GL.glDeleteTextures(5, intArrayOf(lit[0], lit[1], dim[0], dim[1], far), 0); GL.glDeleteFramebuffers(2, intArrayOf(smooth, one), 0); GL.glDeleteRenderbuffers(1, intArrayOf(colourBuf), 0) }
         for (i in 0..1) { lit[i] = colour(); dim[i] = colour() }
-        far = gen(GL::glGenTextures); GL.glBindTexture(GL.GL_TEXTURE_2D, far); GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_DEPTH_COMPONENT24, w, h); params(GL.GL_NEAREST); plain = depthOnly(far)
+        far = gen(GL::glGenTextures); GL.glBindTexture(GL.GL_TEXTURE_2D, far); GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_DEPTH_COMPONENT24, w, h); params(GL.GL_NEAREST)
         smooth = gen(GL::glGenFramebuffers); GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, smooth)
-        for ((i, f) in intArrayOf(GL.GL_RGBA8, GL.GL_DEPTH_COMPONENT24).withIndex()) { ms[i] = gen(GL::glGenRenderbuffers); GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, ms[i]); GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, 2, f, w, h); GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, if (i == 0) GL.GL_COLOR_ATTACHMENT0 else GL.GL_DEPTH_ATTACHMENT, GL.GL_RENDERBUFFER, ms[i]) }
+        colourBuf = gen(GL::glGenRenderbuffers); GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, colourBuf); GL.glRenderbufferStorage(GL.GL_RENDERBUFFER, GL.GL_RGBA8, w, h)
+        GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_RENDERBUFFER, colourBuf)
+        GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_DEPTH_ATTACHMENT, GL.GL_TEXTURE_2D, far, 0)
         one = gen(GL::glGenFramebuffers)
     }
     private fun aimSun(half: Float, zTop: Float, zLow: Float) {
@@ -1473,56 +1307,45 @@ private class PawRenderer(private val parts: PawParts, private val full: Boolean
     }
     private fun light(p: PawProgram) {
         GL.glUseProgram(p.id); GL.glUniformMatrix4fv(p["uSunVP"], 1, false, sunVP, 0); GL.glUniform3fv(p["uSun"], 1, sun, 0); GL.glUniform3fv(p["uEye"], 1, camera.eye, 0); GL.glUniformMatrix4fv(p["uVP"], 1, false, camera.vp, 0)
-        GL.glUniform1i(p["uShade"], 0); GL.glUniform1f(p["uTexel"], 1f / map); GL.glUniform1f(p["uTime"], wind.time % 600f); GL.glUniform1f(p["uWave"], wave); GL.glUniform3fv(p["uTone"], 8, tones, 0)
-        wind.at(0f, 0f, air); GL.glUniform4f(p["uWind"], pawCl(air[0], -2.5f, 2.5f), 0f, pawCl(air[1], -2.5f, 2.5f), 0f)
+        GL.glUniform1i(p["uShade"], 0); GL.glUniform1f(p["uTexel"], 1f / map); GL.glUniform1f(p["uWave"], wave); GL.glUniform3fv(p["uTone"], 8, tones, 0)
     }
     private fun many(vao: Int, count: Int, n: Int) { GL.glBindVertexArray(vao); GL.glDrawElementsInstanced(GL.GL_TRIANGLES, count, GL.GL_UNSIGNED_SHORT, 0, n) }
     private fun openShade() { GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, shadeFbo); GL.glViewport(0, 0, map, map); GL.glEnable(GL.GL_DEPTH_TEST); GL.glDepthFunc(GL.GL_LEQUAL); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND); GL.glDisable(GL.GL_CULL_FACE); GL.glClear(GL.GL_DEPTH_BUFFER_BIT) }
 
     /** Paints the carpet of leaves once, so that it costs nothing afterwards. */
     private fun bake() {
-        GL.glActiveTexture(GL.GL_TEXTURE0); openShade(); light(leafS); many(bedLowVao, parts.far.count, bedCount)
+        GL.glActiveTexture(GL.GL_TEXTURE0); openShade(); light(leafS); many(bedVao, parts.far.count, bedCount)
         val old = wave; wave = 99f
         for (pass in 1..2) {
             GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, smooth); GL.glViewport(0, 0, w, h); GL.glClearColor(0f, 0f, 0f, 1f); GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
             GL.glBindTexture(GL.GL_TEXTURE_2D, shadeMap)
             light(soilP); GL.glUniform1f(soilP["uBake"], pass.toFloat()); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
-            light(leafP); GL.glUniform1f(leafP["uBake"], pass.toFloat()); many(bedVao, parts.leaf.count, bedCount)
+            light(leafP); GL.glUniform1f(leafP["uBake"], pass.toFloat()); many(bedVao, parts.far.count, bedCount)
             GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, one); GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_TEXTURE_2D, if (pass == 1) lit[1] else dim[1], 0)
             GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, smooth); GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, one); GL.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST)
         }
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, plain); GL.glViewport(0, 0, w, h); GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
-        light(soilP); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); light(leafP); many(bedVao, parts.leaf.count, bedCount)
         wave = old
     }
 
-    fun step(dt: Float) {
-        wind.step(dt); cats.step(dt); leaves.step(dt, cats.push, cats.pushes); leaves.fall(dt)
-        rustle = max(rustle * exp(-dt * 3f), min(1f, leaves.stir / 14f)); if (leaves.stir > 5f) cats.sounds.add(floatArrayOf(S_RUSTLE.toFloat(), min(1f, 0.25f + leaves.stir / 30f), 0f, 0f, 0f))
-    }
-
     fun frame(dt: Float) {
+        cats.step(dt)
         while (true) {
             val t = touches.poll() ?: break; camera.ground(t[0], t[1], 0.10f, spot)
-            if (t[2] < 0.5f) { val c = cats.touch(spot[0], spot[1]); onTouch?.invoke(c) } else wind.push(t[3], t[4])
+            val c = cats.touch(spot[0], spot[1]); onTouch?.invoke(c)
         }
         if (tone != shown) { shown = tone; tones.copyInto(tones, 0, 12, 24); PawTones[tone].copyInto(tones, 12); for (a in arrayOf(lit, dim)) { val x = a[0]; a[0] = a[1]; a[1] = x }; wave = 0f; swap = true; bake() }
         if (wave < 90f) { wave += dt * (0.5f + wave * 0.9f); if (wave > 4.5f) { wave = 99f; swap = false } }
-        step(dt)
-        pawRewound(stream); stream.asFloatBuffer().put(leaves.data); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, leafVbo); GL.glBufferData(GL.GL_ARRAY_BUFFER, stream.capacity(), stream, GL.GL_DYNAMIC_DRAW)
         val order = cats.all.sortedBy { it.z }
-        // shadows
-        GL.glActiveTexture(GL.GL_TEXTURE0); openShade(); light(leafS); many(farVao, parts.far.count, leaves.n)
-        light(catS); GL.glBindVertexArray(catVao)
+        // shadows: only the cats move, the carpet was baked once
+        GL.glActiveTexture(GL.GL_TEXTURE0); openShade(); light(catS); GL.glBindVertexArray(catVao)
         for (c in order) { fit(catS, c); GL.glDrawElements(GL.GL_TRIANGLES, parts.cat.count, GL.GL_UNSIGNED_SHORT, 0) }
         // the floor
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target); GL.glViewport(0, 0, w, h); GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT); GL.glBindTexture(GL.GL_TEXTURE_2D, shadeMap)
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target); GL.glViewport(0, 0, w, h); GL.glColorMask(true, true, true, true); GL.glClearColor(0f, 0f, 0f, 1f); GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT); GL.glBindTexture(GL.GL_TEXTURE_2D, shadeMap)
         light(floorP); GL.glUniformMatrix4fv(floorP["uBack"], 1, false, camera.back, 0); GL.glUniform1f(floorP["uSwap"], if (swap) 1f else 0f)
         for ((i, t) in intArrayOf(lit[0], dim[0], lit[1], dim[1], far).withIndex()) { GL.glActiveTexture(GL.GL_TEXTURE0 + 2 + i); GL.glBindTexture(GL.GL_TEXTURE_2D, t); GL.glUniform1i(floorP[arrayOf("uLit0", "uDim0", "uLit1", "uDim1", "uFar")[i]], 2 + i) }
         GL.glActiveTexture(GL.GL_TEXTURE0); GL.glDepthFunc(GL.GL_ALWAYS); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); GL.glDepthFunc(GL.GL_LEQUAL)
-        light(leafP); GL.glUniform1f(leafP["uBake"], 0f); many(leafVao, parts.leaf.count, leaves.n)
         // the soft dark under a cat
-        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDisable(GL.GL_DEPTH_TEST); GL.glDepthMask(false); light(blobP); GL.glBindVertexArray(quad)
+        GL.glEnable(GL.GL_BLEND); GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDisable(GL.GL_DEPTH_TEST); GL.glDepthMask(false); light(blobP); GL.glBindVertexArray(quad)
         for (c in cats.all) for (e in 0..1) { val b = c.bones; val o = e * 12; val x = if (e == 0) -0.10f else 0.09f; val gx = b[o] * x + b[o + 1] * 0.16f + b[o + 3]; val gy = b[o + 4] * x + b[o + 5] * 0.16f + b[o + 7]; val gz = b[o + 8] * x + b[o + 9] * 0.16f + b[o + 11]
             GL.glUniform4f(blobP["uBlob"], gx, gz, 0.155f * c.size, 0.62f * (1f - pawEase(0.08f, 0.55f, gy))); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4) }
         GL.glEnable(GL.GL_DEPTH_TEST); GL.glDepthMask(true)
@@ -1532,7 +1355,7 @@ private class PawRenderer(private val parts: PawParts, private val full: Boolean
     private fun fit(p: PawProgram, c: PawCat) { GL.glUniform4fv(p["uBones"], BONES * 3, c.bones, 0); GL.glUniform1f(p["uFur"], PawFur[c.coat] * (if (c.kitten) 1.45f else 1f)); GL.glUniform1f(p["uSize"], c.size); GL.glUniform1f(p["uMouth"], c.mouth) }
     private fun draw(c: PawCat) {
         GL.glEnable(GL.GL_CULL_FACE); light(catP); fit(catP, c); GL.glUniform1i(catP["uHair"], 1); GL.glUniform1i(catP["uCoat"], c.coat); GL.glUniform1f(catP["uSeed"], c.id * 0.37f); GL.glUniform1f(catP["uOpen"], c.eyes); GL.glUniform3f(catP["uGold"], tones[15] * 0.9f, tones[16] * 0.9f, tones[17] * 0.9f)
-        GL.glBindVertexArray(catVao); val shells = max(4, (if (PawFur[c.coat] > 0.012f) 16 else 9) - (if (c.kitten) 2 else 0))
+        GL.glBindVertexArray(catVao); val shells = if (full) 2 else 1
         GL.glDisable(GL.GL_BLEND)
         for (s in 0..shells) { if (s == 1) GL.glEnable(GL.GL_BLEND); GL.glUniform1f(catP["uShell"], s / shells.toFloat()); GL.glDrawElements(GL.GL_TRIANGLES, parts.cat.count, GL.GL_UNSIGNED_SHORT, 0) }
         GL.glDisable(GL.GL_CULL_FACE)
