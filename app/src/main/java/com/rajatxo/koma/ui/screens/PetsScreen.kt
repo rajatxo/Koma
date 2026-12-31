@@ -22,6 +22,7 @@ import android.view.HapticFeedbackConstants
 import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -224,18 +225,21 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     var tone by rememberSaveable { mutableIntStateOf(prefs.getInt("pets_leaf", 0).coerceIn(0, 4)) }
     var music by rememberSaveable { mutableStateOf(prefs.getBoolean("pets_music", true)) }
     var palette by remember { mutableStateOf(false) }
+    var coloured by remember { mutableStateOf(false) }
+    LaunchedEffect(ready) { if (ready) { delay(350); coloured = true } }
+    val zoom by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 600 else 1700, easing = FastOutSlowInEasing), label = "zoom")
     val end = rememberSaveable { SystemClock.elapsedRealtime() + minutes * 60_000L }
     var left by remember { mutableLongStateOf(minutes * 60L) }
     val done by rememberUpdatedState(onClose); var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; done() } }
-    val scene by animateFloatAsState(if (!leaving) 1f else 0f, tween(420), label = "scene") { if (leaving) close() }
+    val scene by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 620 else 420), label = "scene") { if (leaving) close() }
     val words by animateFloatAsState(if ((ready || failed) && !leaving) 1f else 0f, tween(if (leaving) 180 else 600, if (leaving) 0 else 450), label = "words")
     val song = remember { PawMusic(context.applicationContext) }
     var view by remember { mutableStateOf<PawView?>(null) }
 
     LaunchedEffect(back) { if (back > 0) leaving = true }
-    LaunchedEffect(Unit) { delay(8000); if (!ready) failed = true }
-    LaunchedEffect(leaving) { if (leaving) { delay(700); close() } }
+    LaunchedEffect(Unit) { delay(8000); if (!ready) { failed = true; leaving = true } }
+    LaunchedEffect(leaving) { if (leaving) { delay(800); close() } }
     LaunchedEffect(Unit) { while (true) { left = max(0L, (end - SystemClock.elapsedRealtime()) / 1000); delay(500) } }
     LaunchedEffect(ready, music, leaving) { song.music(ready && music && !leaving) }
 
@@ -283,15 +287,15 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         }
     }) {
         val u = maxWidth / 392f
-        val live by animateFloatAsState(if (ready) 1f else 0f, tween(200), label = "live")
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene }) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            alpha = scene
+            val s = 1f + 0.30f * (1f - zoom)
+            scaleX = s; scaleY = s
+        }) {
             AndroidView(
-                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; view = it } }, update = { it.tone = tone },
+                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = 0; view = it } },
+                update = { it.tone = if (coloured && !leaving) tone else 0 },
                 modifier = Modifier.fillMaxSize(),
-            )
-            Image(
-                painterResource(R.drawable.detox_cover_pets), contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - live },
             )
         }
         Box(Modifier.fillMaxWidth().height(u * 190).graphicsLayer { alpha = words }.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.55f to Color.Black.copy(alpha = 0.30f), 1f to Color.Transparent)))
