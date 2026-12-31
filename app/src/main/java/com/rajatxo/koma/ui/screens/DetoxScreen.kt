@@ -158,6 +158,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kyant.backdrop.Backdrop
 import com.rajatxo.koma.R
 import com.rajatxo.koma.data.BlockerPrefs
 import com.rajatxo.koma.ui.komaDesignWidth
@@ -183,6 +184,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 // Detox tab — the page in one file: main page, group blocking cards, card styling, and all blocker sections.
@@ -441,13 +443,20 @@ fun BlockerScreen(
     onBlockApps: () -> Unit = {},
     onBlockWebsites: () -> Unit = {},
     onCreateGroup: () -> Unit = {},
+    backdrop: LiveBackdrop? = null,
 ) {
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    val fallbackBackdrop = rememberLiveBackdrop()
+    val pageBackdrop = backdrop ?: fallbackBackdrop
+    val pageLayer = pageBackdrop.graphicsLayer
 
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .onGloballyPositioned { rootOrigin = it.positionInRoot() },
+            .onGloballyPositioned {
+                rootOrigin = it.positionInRoot()
+                pageBackdrop.coordinates = it
+            },
     ) {
         val context = LocalContext.current
         LaunchedEffect(Unit) { withContext(Dispatchers.Default) { warmDetoxMeadow() } }
@@ -541,8 +550,6 @@ fun BlockerScreen(
                 DetoxHeader.headings = emptyList()
             }
         }
-        val pageLayer = rememberGraphicsLayer()
-
         Box(Modifier.fillMaxSize()) {
             // Capture the live page so the fixed top frost can blur whatever
             // is scrolling behind the header, not just the cover image.
@@ -556,7 +563,9 @@ fun BlockerScreen(
                             listState.firstVisibleItemScrollOffset
                             pagerState.currentPage
                             pagerState.currentPageOffsetFraction
-                            pageLayer.record { this@drawWithContent.drawContent() }
+                            recordLiveBackdrop(pageBackdrop) {
+                                this@drawWithContent.drawContent()
+                            }
                             drawLayer(pageLayer)
                         } else {
                             drawContent()
@@ -877,6 +886,15 @@ private fun DetoxCoverPage(
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
+    val liveBackdrop = rememberLiveBackdrop()
+    val frameBackdrop = remember { FrameBackdrop() }
+    val useMeadowFrame = activity.meadow && !meadowFailed
+    val overlayBackdrop: Backdrop = if (useMeadowFrame) frameBackdrop else liveBackdrop
+    val sourceModifier = if (useMeadowFrame) {
+        Modifier.frameBackdropSource(frameBackdrop)
+    } else {
+        Modifier.liveBackdropSource(liveBackdrop)
+    }
     val pageOffset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction }
 
     Box(
@@ -902,59 +920,63 @@ private fun DetoxCoverPage(
                     }
                 },
         ) {
-            val coverModifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val d = pageOffset().coerceIn(-1f, 1f)
-                    val scale = 1f + 2f * SWIPE_MEDIA_TRAVEL * abs(d)
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = d * size.width * SWIPE_MEDIA_TRAVEL
-                }
-            when {
-                activity.meadow && !meadowFailed -> {
-                    // Living meadow only; no static image underneath.
-                    Box(coverModifier.background(Color(0xFF0B1F07)))
-                    MeadowCover(
+            Box(Modifier.fillMaxSize().then(sourceModifier)) {
+                val coverModifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val d = pageOffset().coerceIn(-1f, 1f)
+                        val scale = 1f + 2f * SWIPE_MEDIA_TRAVEL * abs(d)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = d * size.width * SWIPE_MEDIA_TRAVEL
+                    }
+                when {
+                    useMeadowFrame -> {
+                        // Living meadow only; no static image underneath.
+                        Box(coverModifier.background(Color(0xFF0B1F07)))
+                        MeadowCover(
+                            modifier = coverModifier,
+                            // Rests while it is swiped away, scrolled out of sight or covered by the full screen.
+                            active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
+                            onFailed = { meadowFailed = true },
+                            frameBackdrop = frameBackdrop,
+                        )
+                    }
+                    activity.meadow -> Image(
+                        painter = painterResource(activity.cover),
+                        contentDescription = activity.title,
+                        contentScale = ContentScale.Crop,
                         modifier = coverModifier,
-                        // Rests while it is swiped away, scrolled out of sight or covered by the full screen.
-                        active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
-                        onFailed = { meadowFailed = true },
+                    )
+                    cover != null -> Image(
+                        bitmap = cover,
+                        contentDescription = activity.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = coverModifier,
+                    )
+                    else -> Image(
+                        painter = painterResource(activity.cover),
+                        contentDescription = activity.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = coverModifier,
                     )
                 }
-                activity.meadow -> Image(
-                    painter = painterResource(activity.cover),
-                    contentDescription = activity.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = coverModifier,
-                )
-                cover != null -> Image(
-                    bitmap = cover,
-                    contentDescription = activity.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = coverModifier,
-                )
-                else -> Image(
-                    painter = painterResource(activity.cover),
-                    contentDescription = activity.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = coverModifier,
+                // Lutea's cover -> background blend: bottom of the art dissolves into pure black.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawWithCache {
+                            val brush = Brush.verticalGradient(*blendStops(Color.Black))
+                            onDrawBehind { drawRect(brush) }
+                        },
                 )
             }
-            // Lutea's cover -> background blend: bottom of the art dissolves into pure black.
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawWithCache {
-                        val brush = Brush.verticalGradient(*blendStops(Color.Black))
-                        onDrawBehind { drawRect(brush) }
-                    },
-            )
             DetoxCoverOverlay(
                 activity = activity,
                 width = width,
                 height = height,
                 onStart = if (activity.meadow) onStart else null,
+                backdrop = overlayBackdrop,
             )
         }
 
@@ -1002,7 +1024,9 @@ private fun DetoxCoverOverlay(
     width: Dp,
     height: Dp,
     onStart: (() -> Unit)?,
+    backdrop: Backdrop?,
 ) {
+    val startPress = rememberGlassPress()
     val density = LocalDensity.current
     val view = LocalView.current
     val titleSize = with(density) { (width * 0.068f).toSp() }
@@ -1079,7 +1103,7 @@ private fun DetoxCoverOverlay(
             Row(
                 modifier = Modifier
                     .height(width * 0.112f)
-                    .glasmioGlass(CircleShape, GlasmioGlassTone.Light)
+                    .glasmioGlass(backdrop, CircleShape, GlasmioGlassTone.Light, startPress)
                     .then(
                         if (onStart == null) Modifier
                         else Modifier.clickable(onClickLabel = "Start ${activity.title}", role = Role.Button) {
@@ -3654,17 +3678,50 @@ private class MeadowView(
 
 /** The quiet meadow on the Detox page. It fades in on the dark cover once its first frame is ready. */
 @Composable
-private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean, onFailed: () -> Unit = {}) {
+private fun MeadowCover(
+    modifier: Modifier = Modifier,
+    active: () -> Boolean,
+    onFailed: () -> Unit = {},
+    frameBackdrop: FrameBackdrop? = null,
+) {
     var ready by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
     val shown by animateFloatAsState(if (ready) 1f else 0f, tween(280), label = "meadow")
     val run by rememberUpdatedState(active)
     val fail by rememberUpdatedState(onFailed)
     LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
+    MeadowFrameCapture(view, ready, frameBackdrop, active)
     AndroidView(
         factory = { c -> MeadowView(c, false, onReady = { ready = true }, onFail = { fail() }).also { view = it } },
         modifier = modifier.graphicsLayer { alpha = shown },
     )
+}
+
+@Composable
+private fun MeadowFrameCapture(
+    view: MeadowView?,
+    ready: Boolean,
+    frameBackdrop: FrameBackdrop?,
+    active: () -> Boolean,
+) {
+    val activeNow by rememberUpdatedState(active)
+    LaunchedEffect(view, ready, frameBackdrop) {
+        val backdrop = frameBackdrop ?: return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
+        val v = view ?: return@LaunchedEffect
+        while (isActive) {
+            delay(110)
+            if (!activeNow()) continue
+            val w = v.width
+            val h = v.height
+            if (w <= 0 || h <= 0) continue
+            val targetW = 160
+            val targetH = (h.toLong() * targetW / w).toInt().coerceAtLeast(1)
+            val bitmap = runCatching { v.getBitmap(targetW, targetH) }.getOrNull() ?: continue
+            backdrop.frame = bitmap.asImageBitmap()
+            backdrop.version++
+        }
+    }
 }
 
 private fun minutesOf(duration: String): Int = duration.filter { it.isDigit() }.toIntOrNull()?.let { if (duration.endsWith("h")) it * 60 else it } ?: 30
@@ -3694,6 +3751,10 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     var left by remember { mutableStateOf((end - android.os.SystemClock.elapsedRealtime()) / 1000) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
     val closed by rememberUpdatedState(onClosed)
+    val frameBackdrop = remember { FrameBackdrop() }
+    val closePress = rememberGlassPress()
+    val musicPress = rememberGlassPress()
+    MeadowFrameCapture(view, ready, frameBackdrop) { ready && !leaving }
 
     Dialog(
         onDismissRequest = { leaving = true },
@@ -3759,6 +3820,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .frameBackdropSource(frameBackdrop)
                 .pointerInput(Unit) { detectTapGestures { p -> view?.touch(p.x / size.width, p.y / size.height) } },
         ) {
             val u = maxWidth / 390f
@@ -3788,7 +3850,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                             .align(Alignment.CenterStart)
                             .padding(start = u * 20f)
                             .size(u * 43f)
-                            .glasmioGlass(CircleShape, GlasmioGlassTone.Dark)
+                            .glasmioGlass(frameBackdrop, CircleShape, GlasmioGlassTone.Dark, closePress)
                             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox") {
                                 here.hapticTap(); MeadowSound.play(Sfx.CLICK); leaving = true
                             },
@@ -3816,7 +3878,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = u * 20f)
-                            .glasmioGlass(CircleShape, GlasmioGlassTone.Dark)
+                            .glasmioGlass(frameBackdrop, CircleShape, GlasmioGlassTone.Dark, musicPress)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
