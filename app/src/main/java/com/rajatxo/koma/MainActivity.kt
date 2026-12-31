@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         CoroutineScope(Dispatchers.Default).launch {
             warmTimerBackground()
             warmDetoxMeadow()
-            preloadPets()
+            preloadPets(applicationContext)
             warmDetoxCardLight()
             warmDetoxGlass()
         }
