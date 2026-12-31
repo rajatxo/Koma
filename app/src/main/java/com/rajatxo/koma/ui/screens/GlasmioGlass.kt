@@ -338,14 +338,14 @@ internal class GlassPress internal constructor(
 }
 
 private val LightGlassHighlight = Highlight(
-    width = 0.9.dp,
-    blurRadius = 0.6.dp,
-    alpha = 0.85f,
-)
-private val DarkGlassHighlight = Highlight(
     width = 0.8.dp,
     blurRadius = 0.6.dp,
-    alpha = 0.65f,
+    alpha = 0.58f,
+)
+private val DarkGlassHighlight = Highlight(
+    width = 0.7.dp,
+    blurRadius = 0.6.dp,
+    alpha = 0.40f,
 )
 
 @Suppress("DEPRECATION")
@@ -397,15 +397,15 @@ private fun Modifier.staticGlasmioGlass(
                 if (tone == GlasmioGlassTone.Light) {
                     drawRect(
                         Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = 0.30f),
-                            0.45f to Color.White.copy(alpha = 0.18f),
-                            1f to Color.White.copy(alpha = 0.11f),
+                            0f to Color.White.copy(alpha = 0.16f),
+                            0.45f to Color.White.copy(alpha = 0.10f),
+                            1f to Color.White.copy(alpha = 0.06f),
                         ),
                     )
                     drawRect(
                         Brush.radialGradient(
-                            0f to Color.White.copy(alpha = 0.38f),
-                            0.45f to Color.White.copy(alpha = 0.10f),
+                            0f to Color.White.copy(alpha = 0.20f),
+                            0.45f to Color.White.copy(alpha = 0.05f),
                             1f to Color.Transparent,
                             center = Offset(w * 0.30f, -h * 0.22f),
                             radius = max(w, h) * 0.85f,
@@ -414,21 +414,21 @@ private fun Modifier.staticGlasmioGlass(
                     drawRect(
                         Brush.verticalGradient(
                             0.66f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.10f),
+                            1f to Color.Black.copy(alpha = 0.05f),
                         ),
                     )
                 } else {
                     drawRect(
                         Brush.verticalGradient(
-                            0f to Color(0xFF33333A).copy(alpha = 0.62f),
-                            0.38f to Color(0xFF1D1D21).copy(alpha = 0.72f),
-                            1f to Color(0xFF0B0B0E).copy(alpha = 0.84f),
+                            0f to Color(0xFF33333A).copy(alpha = 0.36f),
+                            0.38f to Color(0xFF1D1D21).copy(alpha = 0.44f),
+                            1f to Color(0xFF0B0B0E).copy(alpha = 0.56f),
                         ),
                     )
                     drawRect(
                         Brush.radialGradient(
-                            0f to Color.White.copy(alpha = 0.20f),
-                            0.45f to Color.White.copy(alpha = 0.04f),
+                            0f to Color.White.copy(alpha = 0.10f),
+                            0.45f to Color.White.copy(alpha = 0.02f),
                             1f to Color.Transparent,
                             center = Offset(w * 0.32f, -h * 0.26f),
                             radius = max(w, h) * 0.82f,
@@ -436,7 +436,7 @@ private fun Modifier.staticGlasmioGlass(
                     )
                     drawRect(
                         Brush.radialGradient(
-                            0f to Color.White.copy(alpha = 0.08f),
+                            0f to Color.White.copy(alpha = 0.04f),
                             1f to Color.Transparent,
                             center = Offset(w * 0.50f, h * 1.08f),
                             radius = max(w * 0.72f, h * 0.82f),
@@ -449,7 +449,7 @@ private fun Modifier.staticGlasmioGlass(
                     brush = Brush.verticalGradient(
                         0f to Color.Transparent,
                         0.52f to Color.Black.copy(alpha = 0.05f),
-                        1f to Color.Black.copy(alpha = if (tone == GlasmioGlassTone.Dark) 0.28f else 0.13f),
+                        1f to Color.Black.copy(alpha = if (tone == GlasmioGlassTone.Dark) 0.14f else 0.07f),
                     ),
                     style = Stroke(width = stroke * 2.2f),
                 )
@@ -493,8 +493,8 @@ internal fun Modifier.glasmioGlass(
     shape: Shape,
     tone: GlasmioGlassTone = GlasmioGlassTone.Dark,
     press: GlassPress? = null,
-    blurRadius: Dp = 16.dp,
-    elevation: Dp = 6.dp,
+    blurRadius: Dp = 12.dp,
+    elevation: Dp = 2.dp,
 ): Modifier {
     val light = tone == GlasmioGlassTone.Light
     val live = backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -527,14 +527,14 @@ internal fun Modifier.glasmioGlass(
             backdrop = backdrop!!,
             shape = { shape },
             effects = {
-                colorControls(saturation = if (light) 1.15f else 1.25f)
+                colorControls(saturation = if (light) 1.08f else 1.12f)
                 blur(blurRadius.toPx(), TileMode.Clamp)
                 if (shape is CornerBasedShape) {
                     lens(
-                        refractionHeight = minOf(16.dp.toPx(), size.minDimension * 0.42f),
-                        refractionAmount = minOf(size.minDimension * 0.16f, 20.dp.toPx()),
-                        depthEffect = !light,
-                        chromaticAberration = !light,
+                        refractionHeight = minOf(10.dp.toPx(), size.minDimension * 0.30f),
+                        refractionAmount = minOf(size.minDimension * 0.09f, 10.dp.toPx()),
+                        depthEffect = false,
+                        chromaticAberration = false,
                     )
                 }
             },
@@ -543,18 +543,18 @@ internal fun Modifier.glasmioGlass(
                 Shadow(
                     radius = elevation,
                     color = Color.Black,
-                    alpha = if (light) 0.24f else 0.36f,
+                    alpha = if (light) 0.10f else 0.18f,
                 )
             },
             layerBlock = layerBlock,
             onDrawSurface = {
                 val outline = shape.createOutline(size, layoutDirection, this)
-                drawOutline(outline, if (light) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.36f))
+                drawOutline(outline, if (light) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.18f))
                 drawOutline(
                     outline,
                     Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (light) 0.22f else 0.14f),
+                            Color.White.copy(alpha = if (light) 0.13f else 0.07f),
                             Color.Transparent,
                         ),
                         center = Offset(size.width * 0.28f, -size.height * 0.15f),
@@ -565,7 +565,7 @@ internal fun Modifier.glasmioGlass(
                     outline,
                     Brush.verticalGradient(
                         0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (light) 0.08f else 0.20f),
+                        1f to Color.Black.copy(alpha = if (light) 0.04f else 0.09f),
                     ),
                 )
             },
