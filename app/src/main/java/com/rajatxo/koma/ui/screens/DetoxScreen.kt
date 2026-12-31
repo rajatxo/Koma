@@ -176,7 +176,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 import com.rajatxo.koma.ui.scene.SceneClip
-import com.rajatxo.koma.ui.scene.SceneLog
 import com.rajatxo.koma.ui.scene.SceneStage
 
 // Detox tab — the page in one file: main page, group blocking cards, card styling, and all blocker sections.
@@ -2508,7 +2507,7 @@ private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean) {
     LaunchedEffect(Unit) { snapshotFlow { inFront && run() }.collect { stage.want(who, it) } }
     MeadowStill(modifier, false)
     AndroidView(
-        factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(false, { v.rootView.height }, { shown }) { SceneLog.add("cover ready callback"); ready = true } } },
+        factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(false, { v.rootView.height }, { shown }) { ready = true } } },
         modifier = modifier,
     )
 }
@@ -2532,21 +2531,20 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     val shown by animateFloatAsState(
         if (ready && !gone && !leaving) 1f else 0f,
         // Leaving: the page comes back slowly while the sheep are still on their way home.
-        if (gone) tween(260) else if (leaving) tween(1700, delayMillis = 200, easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)) else tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
+        if (gone) tween(260) else if (leaving) tween(1500, delayMillis = 150, easing = CubicBezierEasing(0.4f, 0f, 0.4f, 1f)) else tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
         label = "session",
     )
     val words by animateFloatAsState(if (ready && !leaving && !asking) 1f else 0f, tween(if (leaving || asking) 200 else 460, delayMillis = if (leaving || asking) 0 else 220), label = "words")
-    val panel by animateFloatAsState(if (asking) 1f else 0f, tween(420, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)), label = "panel")
-    val sound by animateFloatAsState(if (leaving) 0f else 1f, tween(if (leaving) 1800 else 0), label = "sound")
+    val panel by animateFloatAsState(if (asking) 1f else 0f, tween(320), label = "panel")
+    val sound by animateFloatAsState(if (leaving) 0f else 1f, tween(if (leaving) 1500 else 0), label = "sound")
     // Without a video the still picture has to do.
-    LaunchedEffect(Unit) { delay(700); if (!ready) SceneLog.add("session ready fallback timer"); ready = true }
+    LaunchedEffect(Unit) { delay(700); ready = true }
     DisposableEffect(stage) {
-        SceneLog.add("MeadowSession enter")
         stage.want("session", true)
-        onDispose { SceneLog.add("MeadowSession dispose home=$home leaving=$leaving asking=$asking"); stage.hold(false); stage.mirror(false); if (!home) stage.play(Sheep.Calm); stage.want("session", false) }
+        onDispose { stage.hold(false); stage.mirror(false); if (!home) stage.play(Sheep.Calm); stage.want("session", false) }
     }
     // Start the wake-up at once; the first frame of it is ready before the full screen has finished fading in.
-    LaunchedEffect(Unit) { SceneLog.add("MeadowSession play Wake"); stage.play(Sheep.Wake, Sheep.Play) }
+    LaunchedEffect(Unit) { stage.play(Sheep.Wake, Sheep.Play) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { MeadowSound.open(context.applicationContext) } }
         MeadowSound.enable(soundOnNow)
@@ -2555,9 +2553,9 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     LaunchedEffect(Unit) { snapshotFlow { shown * sound }.collect { MeadowSound.fade(it) } }
     var end by rememberSaveable { mutableStateOf(android.os.SystemClock.elapsedRealtime() + minutesOf(duration) * 60_000L) }
     var left by remember { mutableStateOf((end - android.os.SystemClock.elapsedRealtime()) / 1000) }
-    fun ask() { if (!leaving && !asking) { SceneLog.add("user ask"); asking = true; stage.play(Sheep.Call, Sheep.Plead) } }
-    fun stay() { if (asking) { SceneLog.add("user stay"); asking = false; stage.play(Sheep.Play) } }
-    fun leave() { SceneLog.add("user leave"); asking = false; leaving = true }
+    fun ask() { if (!leaving && !asking) { asking = true; stage.play(Sheep.Call, Sheep.Plead) } }
+    fun stay() { if (asking) { asking = false; stage.play(Sheep.Play) } }
+    fun leave() { asking = false; leaving = true }
     val closed by rememberUpdatedState(onClosed)
 
     Dialog(
@@ -2568,8 +2566,8 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
         val owner = LocalLifecycleOwner.current
         DisposableEffect(owner) {
             val watch = LifecycleEventObserver { _, e ->
-                if (e == Lifecycle.Event.ON_PAUSE) { SceneLog.add("session lifecycle PAUSE"); MeadowSound.foreground(false); stage.want("session", false) }
-                if (e == Lifecycle.Event.ON_RESUME) { SceneLog.add("session lifecycle RESUME"); MeadowSound.foreground(true); stage.want("session", true) }
+                if (e == Lifecycle.Event.ON_PAUSE) { MeadowSound.foreground(false); stage.want("session", false) }
+                if (e == Lifecycle.Event.ON_RESUME) { MeadowSound.foreground(true); stage.want("session", true) }
             }
             owner.lifecycle.addObserver(watch)
             onDispose { owner.lifecycle.removeObserver(watch); MeadowSound.release() }
@@ -2615,13 +2613,13 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
         }
         // Closing: the film goes on in the cover, so the page can already come back while they walk.
         LaunchedEffect(leaving) {
-            if (leaving) { SceneLog.add("leave effect: mirror+play Leave"); stage.mirror(true); home = true; stage.play(Sheep.Leave, Sheep.Calm); delay(2000); SceneLog.add("leave delay done -> closed()"); closed() }
+            if (leaving) { stage.mirror(true); home = true; stage.play(Sheep.Leave, Sheep.Calm); delay(1700); closed() }
         }
-        LaunchedEffect(gone) { if (gone) { SceneLog.add("gone -> closed()"); delay(280); closed() } }
+        LaunchedEffect(gone) { if (gone) { delay(280); closed() } }
         // Under the notification panel the film stands still.
         val inHand = LocalWindowInfo.current.isWindowFocused
         var had by remember { mutableStateOf(false) }
-        LaunchedEffect(inHand) { SceneLog.add("focus inHand=$inHand had=$had"); if (inHand) had = true; stage.hold(had && !inHand) }
+        LaunchedEffect(inHand) { if (inHand) had = true; stage.hold(had && !inHand) }
 
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -2639,26 +2637,11 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                 .pointerInput(Unit) { detectTapGestures { if (leaving) gone = true } },
         ) {
             val u = maxWidth / 390f
-            val logCtx = LocalContext.current
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = u * 12f, bottom = u * 92f + navBottom)
-                    .clip(RoundedCornerShape(u * 10f))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Copy scene log") {
-                        val clip = logCtx.getSystemService(ClipboardManager::class.java)
-                        clip?.setPrimaryClip(ClipData.newPlainText("scene log", SceneLog.text()))
-                        Toast.makeText(logCtx, "Scene log copied", Toast.LENGTH_SHORT).show()
-                    }
-                    .padding(horizontal = u * 9f, vertical = u * 6f),
-            ) { Label("copy log", u * 11, color = KomaColors.Cream.copy(alpha = 0.85f)) }
             // The still is always behind the video, so the page below never shines through.
             MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) 0f else shown }.background(Color(0xFF0B1F07)), true)
             AndroidView(
-                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }, { 1f }) { SceneLog.add("full ready callback"); ready = true } } },
-                // Faded by Compose, in step with the screen refresh. Never quite 0, so the surface gets created.
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = max(shown, 0.004f) },
+                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }, { shown }) { ready = true } } },
+                modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = words }) {
                 Box(
