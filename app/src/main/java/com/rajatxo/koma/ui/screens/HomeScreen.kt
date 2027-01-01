@@ -245,8 +245,7 @@ fun HomeScreen() {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(onClick = SceneQualityCard::open),
+                            .fillMaxHeight(),
                         contentAlignment = Alignment.Center,
                     ) {
                         DetoxMoreGlyph(
@@ -298,7 +297,6 @@ fun HomeScreen() {
         ) {
             SettingsScreen(onClose = { settingsOpen = false })
         }
-        SceneQualityCardHost()
     }
 }
 
