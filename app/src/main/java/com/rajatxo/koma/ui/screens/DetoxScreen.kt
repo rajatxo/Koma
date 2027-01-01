@@ -202,11 +202,12 @@ private const val BLUR_IN_TO = 0.55f
 // Zoom pivots on the Start pill, so the gap between it and the dots never changes.
 private val ZoomOrigin = TransformOrigin(0.5f, 0.75f)
 
-// Blend gradient copied from Lutea's PlaylistCoverBackground: clear until 0.56,
-// 78% background at 0.84, solid background at 1.0.
+// Blend gradient copied from Lutea's PlaylistCoverBackground, with a stronger
+// bottom fade so the cover edge never shows as a line.
 private const val BLEND_CLEAR_UNTIL = 0.56f
 private const val BLEND_MID_AT = 0.84f
-private const val BLEND_MID_ALPHA = 0.78f
+private const val BLEND_MID_ALPHA = 0.90f
+private const val BLEND_SOLID_AT = 0.94f
 private const val BLEND_JOIN_SLOPE = 1.5f
 private const val BLEND_STEPS = 8
 
@@ -368,12 +369,13 @@ private fun blendStops(bg: Color): Array<Pair<Float, Color>> {
         stops.add((BLEND_CLEAR_UNTIL + firstLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
     }
 
-    val secondLen = 1f - BLEND_MID_AT
+    val secondLen = BLEND_SOLID_AT - BLEND_MID_AT
     for (i in 1..BLEND_STEPS) {
         val t = i / BLEND_STEPS.toFloat()
         val a = hermite(t, BLEND_MID_ALPHA, BLEND_JOIN_SLOPE * secondLen, 1f, 0f)
         stops.add((BLEND_MID_AT + secondLen * t) to bg.copy(alpha = a.coerceIn(0f, 1f)))
     }
+    stops.add(1f to bg)
     return stops.toTypedArray()
 }
 
@@ -892,6 +894,7 @@ private fun DetoxCoverPage(
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
     val pageOffset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction }
+    val onThisPage by remember(pagerState, page) { derivedStateOf { abs(pageOffset()) < SWIPE_SETTLED } }
 
     Box(
         modifier = Modifier
@@ -972,7 +975,7 @@ private fun DetoxCoverPage(
                 activity = activity,
                 width = width,
                 height = height,
-                onStart = if (activity.meadow || activity.pets) onStart else null,
+                onStart = if ((activity.meadow || activity.pets) && onThisPage) onStart else null,
             )
         }
 
