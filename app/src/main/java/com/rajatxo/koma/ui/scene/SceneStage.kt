@@ -91,6 +91,7 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
     private class Seam(val at: Long, val tell: (() -> Unit)?, val melts: Boolean)
     private val seams = ArrayDeque<Seam>()
     private var clock = Long.MIN_VALUE
+    private var warm = false
 
     private val melt = Glide(1f)
     private val wave = Glide(1f)
@@ -113,11 +114,10 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         seams.clear()
         // What the decoder has prepared of the old clip is thrown away, otherwise it would be shown first.
         val c = codec
-        if (c != null) {
+        if (c != null && warm) {
             ready = -1
-            c.flush(); c.start()
+            c.flush()                                    // no start() here, this kind of decoder just goes on and would throw
             clock = Long.MIN_VALUE; waiting = System.nanoTime()
-            arrived.drainPermits()
         }
         if (extractor != null) jump()
     }
@@ -204,10 +204,11 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
             } else if (!moving) Thread.sleep(minOf(wait / 1_000_000, 4L))
         }
         if (fresh || arrived.tryAcquire()) {
-            arrived.drainPermits()
             val v = video ?: return
-            v.updateTexImage(); v.getTransformMatrix(matrix)
-            haveFrame = true; failures = 0; frames++; waiting = System.nanoTime()
+            // Every picture that arrived has to be taken. One left behind stays in the queue for good, and a full queue stops the film.
+            repeat(1 + arrived.drainPermits()) { v.updateTexImage() }
+            v.getTransformMatrix(matrix)
+            haveFrame = true; warm = true; failures = 0; frames++; waiting = System.nanoTime()
             draw()
         } else if (moving && haveFrame) draw()
         if (toneWaiting && !wave.moving()) { toneWaiting = false; startTint(nextTone, 1500) }
@@ -236,11 +237,12 @@ class SceneStage(context: Context, private val hasMask: Boolean = true) {
         }
         val c = if (soft != null) MediaCodec.createByCodecName(soft.name) else MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec = c
+        // A new decoder starts with an empty queue.
+        video?.let { v -> repeat(8 + arrived.drainPermits()) { v.updateTexImage() }; v.getTransformMatrix(matrix) }
         c.configure(format, videoSurface, null, 0)
         c.start()
-        lastQueued = -1; clock = Long.MIN_VALUE
+        lastQueued = -1; clock = Long.MIN_VALUE; warm = false
         after = seams.firstNotNullOfOrNull { it.tell } ?: after; seams.clear()
-        arrived.drainPermits()
         jump()
     }
 
