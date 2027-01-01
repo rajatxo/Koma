@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlin.math.max
 import kotlin.math.min
@@ -110,6 +111,31 @@ internal fun wholeScreen(context: Context): IntArray {
     val display = (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
     if (display != null) display.getRealMetrics(m) else m.setTo(context.resources.displayMetrics)
     return intArrayOf(min(m.widthPixels, m.heightPixels).coerceAtLeast(2), max(m.widthPixels, m.heightPixels).coerceAtLeast(2))
+}
+
+object SceneQualityCard {
+    internal var shown by mutableStateOf(false)
+        private set
+
+    fun open() { shown = true }
+    internal fun close() { shown = false }
+}
+
+@Composable
+internal fun SceneQualityCardHost() {
+    if (!SceneQualityCard.shown) return
+    Dialog(onDismissRequest = { SceneQualityCard.close() }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF171717))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                .padding(20.dp),
+        ) {
+            SceneQualityPicker()
+        }
+    }
 }
 
 /** Smooth, Standard, High. */
