@@ -13,7 +13,6 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
@@ -175,8 +174,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+import com.rajatxo.koma.ui.scene.LeafTone
 import com.rajatxo.koma.ui.scene.SceneClip
 import com.rajatxo.koma.ui.scene.SceneStage
+import com.rajatxo.koma.ui.scene.SceneView
 
 // Detox tab — the page in one file: main page, group blocking cards, card styling, and all blocker sections.
 
@@ -769,9 +770,9 @@ private fun DetoxCoverCarousel(
     var session by rememberSaveable { mutableStateOf(false) }
     var pets by rememberSaveable { mutableStateOf(false) }
     if (session) {
-        MeadowSession(DetoxActivities.first { it.meadow }.duration) { session = false }
+        SceneSession(SheepFilm, DetoxActivities.first { it.meadow }.duration) { session = false }
     }
-    if (pets) PetsSession(30) { pets = false }
+    if (pets) SceneSession(CatFilm, DetoxActivities.first { it.pets }.duration) { pets = false }
     // Curved while the finger is dragging/flinging, flattening as it settles.
     val swipeCurve by animateFloatAsState(
         targetValue = if (pagerState.isScrollInProgress) 1f else 0f,
@@ -912,12 +913,14 @@ private fun DetoxCoverPage(
                     translationX = d * size.width * SWIPE_MEDIA_TRAVEL
                 }
             when {
-                activity.pets -> PetsCover(
+                activity.pets -> SceneCover(
+                    CatFilm,
                     coverModifier,
                     active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
                 )
                 // Rests while it is swiped away, scrolled out of sight or covered by the full screen.
-                activity.meadow -> MeadowCover(
+                activity.meadow -> SceneCover(
+                    SheepFilm,
                     coverModifier,
                     active = { !inSession() && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
                 )
@@ -2455,29 +2458,93 @@ private fun View.hapticToggle(on: Boolean) {
     )
 }
 
-// ---------------------------------------------------------------- the meadow, a finished video
+// ---------------------------------------------------------------- the scenes, finished videos
 
-/** The parts of res/raw/sheep.mp4. */
-private object Sheep {
-    val Calm = SceneClip(0, 12_000)
-    val Wake = SceneClip(12_000, 16_500)
-    val Play = SceneClip(18_000, 42_000)
-    val Call = SceneClip(42_000, 46_000)
-    val Plead = SceneClip(46_000, 52_000)
-    val Leave = SceneClip(52_000, 57_000, 2.2f)
+/** What a scene sounds like. */
+internal interface SceneTune {
+    fun open(context: Context)
+    fun enable(on: Boolean)
+    fun fade(volume: Float)
+    fun foreground(on: Boolean)
+    fun release()
+    fun click() {}
+    fun done() {}
+    /** The animals ask to stay, the first and the second time. */
+    fun call(n: Int) {}
+}
 
+private object SheepTune : SceneTune {
+    override fun open(context: Context) = MeadowSound.open(context)
+    override fun enable(on: Boolean) = MeadowSound.enable(on)
+    override fun fade(volume: Float) = MeadowSound.fade(volume)
+    override fun foreground(on: Boolean) = MeadowSound.foreground(on)
+    override fun release() = MeadowSound.release()
+    override fun click() { MeadowSound.play(Sfx.CLICK) }
+    override fun done() { MeadowSound.play(Sfx.DONE) }
+    override fun call(n: Int) { if (n == 0) MeadowSound.play(Sfx.BAA, 0.96f, 0.30f) else MeadowSound.play(Sfx.BAA, 1.12f, 0.22f) }
+}
+
+private val CalmLines = listOf(
+    "Let your shoulders drop. Nothing needs you for a moment.",
+    "Breathe in slowly, and breathe out a little longer.",
+    "The meadow is quiet. You can rest here.",
+    "Let your thoughts drift by like clouds.",
+    "Soften your gaze. Let the grass move on its own.",
+    "One slow breath at a time. There is nowhere else to be.",
+    "Let the quiet settle around you.",
+)
+
+private val CatLines = listOf(
+    "Let your shoulders drop. Nothing needs you for a moment.",
+    "Breathe in slowly, and breathe out a little longer.",
+    "Listen to the leaves. The cats have all the time in the world.",
+    "Let your thoughts drift by like falling leaves.",
+    "Soften your gaze. Let the cats do the playing.",
+    "One slow breath at a time. There is nowhere else to be.",
+    "Let the quiet settle around you.",
+)
+
+/** One scene: its video in res/raw, the first picture of it, and the parts of the video. */
+private class Film(
+    val video: Int, val still: Int, val mask: Boolean, val back: Color, val tune: SceneTune, val lines: List<String>,
+    val calm: SceneClip, val wake: SceneClip, val play: SceneClip, val call: SceneClip, val plead: SceneClip, val leave: SceneClip,
+    /** Leaf colours. Every Start goes on to the next one. */
+    val tones: List<LeafTone?> = listOf(null),
+) {
     @Volatile private var made: SceneStage? = null
+    private var tone = 0
 
     /** One player for the cover and the full screen, so the film never starts over between them. */
     fun stage(context: Context): SceneStage = made ?: synchronized(this) {
-        made ?: SceneStage(context, hasMask = false).also { it.open(R.raw.sheep, Calm); made = it }
+        made ?: SceneStage(context, hasMask = mask).also { it.open(video, calm); made = it }
     }
+    fun nextTone(stage: SceneStage) { if (tones.size > 1) { tone = (tone + 1) % tones.size; stage.tint(tones[tone], 2600) } }
 }
+
+private val SheepFilm = Film(
+    R.raw.sheep, R.drawable.detox_sheep, false, Color(0xFF0B1F07), SheepTune, CalmLines,
+    calm = SceneClip(0, 12_000), wake = SceneClip(12_000, 16_500), play = SceneClip(18_000, 42_000),
+    call = SceneClip(42_000, 46_000), plead = SceneClip(46_000, 52_000), leave = SceneClip(52_000, 57_000, 2.2f),
+)
+
+private val CatFilm = Film(
+    R.raw.cats, R.drawable.detox_cover_pets, true, Color(0xFF0B1208), CatTune, CatLines,
+    calm = SceneClip(0, 12_000), wake = SceneClip(12_000, 18_000), play = SceneClip(18_000, 42_000),
+    call = SceneClip(42_000, 46_000), plead = SceneClip(46_000, 52_000), leave = SceneClip(52_000, 60_000, 2f),
+    // dark, middle, bright. Null is the golden colour of the video itself.
+    tones = listOf(
+        null,
+        LeafTone(0x2A0505, 0xB3211A, 0xFF8A62),     // red
+        LeafTone(0x0A1C08, 0x4C8A2C, 0xC9E486),     // green
+        LeafTone(0x32101E, 0xD0648C, 0xFFD3DF),     // pink
+        LeafTone(0x23262B, 0xB9BDC2, 0xFFFFFF),     // white
+    ),
+)
 
 /** The first picture of the video, cut the same way as the video. */
 @Composable
-private fun MeadowStill(modifier: Modifier, full: Boolean) {
-    val still = rememberDetoxCover(R.drawable.detox_sheep) ?: return
+private fun SceneStill(film: Film, modifier: Modifier, full: Boolean) {
+    val still = rememberDetoxCover(film.still) ?: return
     val root = LocalView.current.rootView
     Canvas(modifier) {
         val whole = if (full) size.height else max(root.height.toFloat(), size.height)
@@ -2486,48 +2553,63 @@ private fun MeadowStill(modifier: Modifier, full: Boolean) {
     }
 }
 
-/** The quiet meadow on the Detox page: the still at once, then the video on top of it. */
+/** What is behind the video: the picture it stopped at when the app was left, before that the still. */
 @Composable
-private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean) {
-    val stage = Sheep.stage(LocalContext.current)
+private fun SceneBack(film: Film, last: ImageBitmap?, modifier: Modifier, full: Boolean) {
+    if (last == null) SceneStill(film, modifier, full)
+    else Canvas(modifier) { drawImage(last, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) }
+}
+
+private fun SceneView?.picture(): ImageBitmap? = runCatching { this?.takeIf { it.isAvailable }?.let { it.getBitmap(it.width / 2, it.height / 2) }?.asImageBitmap() }.getOrNull()
+
+/** The quiet scene on the Detox page: the still at once, then the video on top of it. */
+@Composable
+private fun SceneCover(film: Film, modifier: Modifier = Modifier, active: () -> Boolean) {
+    val stage = film.stage(LocalContext.current)
     val run by rememberUpdatedState(active)
     var ready by remember { mutableStateOf(false) }
     val shown by animateFloatAsState(if (ready) 1f else 0f, tween(280), label = "meadow")
     var inFront by remember { mutableStateOf(true) }
     val owner = LocalLifecycleOwner.current
     val who = remember { "cover" + System.nanoTime() }
+    var view by remember { mutableStateOf<SceneView?>(null) }
+    var last by remember { mutableStateOf<ImageBitmap?>(null) }
     DisposableEffect(owner) {
         val watch = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_PAUSE) inFront = false
-            if (e == Lifecycle.Event.ON_RESUME) inFront = true
+            // Only when the app is really out of sight. Under a popup the film goes on.
+            if (e == Lifecycle.Event.ON_STOP) { if (ready) view.picture()?.let { last = it }; inFront = false }
+            if (e == Lifecycle.Event.ON_START) inFront = true
         }
         owner.lifecycle.addObserver(watch)
         onDispose { owner.lifecycle.removeObserver(watch); stage.want(who, false) }
     }
     LaunchedEffect(Unit) { snapshotFlow { inFront && run() }.collect { stage.want(who, it) } }
-    MeadowStill(modifier, false)
+    SceneBack(film, last, modifier, false)
     AndroidView(
-        factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(false, { v.rootView.height }, { shown }) { ready = true } } },
+        factory = { c -> SceneView(c, stage, false, { shown }) { ready = true }.also { view = it } },
+        onRelease = { it.finish() },
         modifier = modifier,
     )
 }
 
 private fun minutesOf(duration: String): Int = duration.filter { it.isDigit() }.toIntOrNull()?.let { if (duration.endsWith("h")) it * 60 else it } ?: 30
 
-/** The whole screen, the whole flock, until the time is over or the user leaves. */
+/** The whole screen, all the animals, until the time is over or the user leaves. */
 @Composable
-private fun MeadowSession(duration: String, onClosed: () -> Unit) {
+private fun SceneSession(film: Film, duration: String, onClosed: () -> Unit) {
     val context = LocalContext.current
-    val stage = Sheep.stage(context)
+    val stage = film.stage(context)
     var asking by remember { mutableStateOf(false) }     // the pause screen
     var home by remember { mutableStateOf(false) }       // the sheep are back at their pegs
     var gone by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var view by remember { mutableStateOf<SceneView?>(null) }
+    var last by remember { mutableStateOf<ImageBitmap?>(null) }
     var soundOn by remember { mutableStateOf(true) }
     var calmLine by remember { mutableIntStateOf(0) }
     val soundOnNow by rememberUpdatedState(soundOn)
-    LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % CalmLines.size } }
+    LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % film.lines.size } }
     val shown by animateFloatAsState(
         if (ready && !gone && !leaving) 1f else 0f,
         // Leaving: the page comes back slowly while the sheep are still on their way home.
@@ -2541,20 +2623,20 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
     LaunchedEffect(Unit) { delay(700); ready = true }
     DisposableEffect(stage) {
         stage.want("session", true)
-        onDispose { stage.hold(false); stage.mirror(false); if (!home) stage.play(Sheep.Calm); stage.want("session", false) }
+        onDispose { stage.mirror(false); if (!home) stage.play(film.calm); stage.want("session", false) }
     }
     // Start the wake-up at once; the first frame of it is ready before the full screen has finished fading in.
-    LaunchedEffect(Unit) { stage.play(Sheep.Wake, Sheep.Play) }
+    LaunchedEffect(Unit) { stage.play(film.wake, film.play); film.nextTone(stage) }
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { runCatching { MeadowSound.open(context.applicationContext) } }
-        MeadowSound.enable(soundOnNow)
-        MeadowSound.fade(shown)
+        withContext(Dispatchers.IO) { runCatching { film.tune.open(context.applicationContext) } }
+        film.tune.enable(soundOnNow)
+        film.tune.fade(shown)
     }
-    LaunchedEffect(Unit) { snapshotFlow { shown * sound }.collect { MeadowSound.fade(it) } }
+    LaunchedEffect(Unit) { snapshotFlow { shown * sound }.collect { film.tune.fade(it) } }
     var end by rememberSaveable { mutableStateOf(android.os.SystemClock.elapsedRealtime() + minutesOf(duration) * 60_000L) }
     var left by remember { mutableStateOf((end - android.os.SystemClock.elapsedRealtime()) / 1000) }
-    fun ask() { if (!leaving && !asking) { asking = true; stage.play(Sheep.Call, Sheep.Plead) } }
-    fun stay() { if (asking) { asking = false; stage.play(Sheep.Play) } }
+    fun ask() { if (!leaving && !asking) { asking = true; stage.play(film.call, film.plead) } }
+    fun stay() { if (asking) { asking = false; stage.play(film.play) } }
     fun leave() { asking = false; leaving = true }
     val closed by rememberUpdatedState(onClosed)
 
@@ -2566,11 +2648,11 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
         val owner = LocalLifecycleOwner.current
         DisposableEffect(owner) {
             val watch = LifecycleEventObserver { _, e ->
-                if (e == Lifecycle.Event.ON_PAUSE) { MeadowSound.foreground(false); stage.want("session", false) }
-                if (e == Lifecycle.Event.ON_RESUME) { MeadowSound.foreground(true); stage.want("session", true) }
+                if (e == Lifecycle.Event.ON_STOP) { view.picture()?.let { last = it }; film.tune.foreground(false); stage.want("session", false) }
+                if (e == Lifecycle.Event.ON_START) { film.tune.foreground(true); stage.want("session", true) }
             }
             owner.lifecycle.addObserver(watch)
-            onDispose { owner.lifecycle.removeObserver(watch); MeadowSound.release() }
+            onDispose { owner.lifecycle.removeObserver(watch); film.tune.release() }
         }
         DisposableEffect(here) {
             (here.parent as? DialogWindowProvider)?.window?.let { w ->
@@ -2605,22 +2687,17 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                 last = now
                 left = ((end - now + 999) / 1000).coerceAtLeast(0)
             }
-            if (!leaving) { MeadowSound.play(Sfx.DONE); here.hapticDone(); delay(1200); leave() }
+            if (!leaving) { film.tune.done(); here.hapticDone(); delay(1200); leave() }
         }
         // They call softly, twice, and then just wait.
         LaunchedEffect(asking) {
-            if (asking) { delay(1500); MeadowSound.play(Sfx.BAA, 0.96f, 0.30f); delay(2700); MeadowSound.play(Sfx.BAA, 1.12f, 0.22f) }
+            if (asking) { delay(1500); film.tune.call(0); delay(2700); film.tune.call(1) }
         }
         // Closing: the film goes on in the cover, so the page can already come back while they walk.
         LaunchedEffect(leaving) {
-            if (leaving) { stage.mirror(true); home = true; stage.play(Sheep.Leave, Sheep.Calm); delay(1700); closed() }
+            if (leaving) { stage.mirror(true); home = true; stage.play(film.leave, film.calm); delay(1700); closed() }
         }
         LaunchedEffect(gone) { if (gone) { delay(280); closed() } }
-        // Under the notification panel the film stands still.
-        val inHand = LocalWindowInfo.current.isWindowFocused
-        var had by remember { mutableStateOf(false) }
-        LaunchedEffect(inHand) { if (inHand) had = true; stage.hold(had && !inHand) }
-
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val density = LocalDensity.current
@@ -2638,9 +2715,10 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
         ) {
             val u = maxWidth / 390f
             // The still is always behind the video, so the page below never shines through.
-            MeadowStill(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) 0f else shown }.background(Color(0xFF0B1F07)), true)
+            SceneBack(film, last, Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) 0f else shown }.background(film.back), true)
             AndroidView(
-                factory = { c -> TextureView(c).also { v -> v.isOpaque = false; v.surfaceTextureListener = stage.listener(true, { v.height }, { shown }) { ready = true } } },
+                factory = { c -> SceneView(c, stage, true, { shown }) { ready = true }.also { view = it } },
+                onRelease = { it.finish() },
                 modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = words }) {
@@ -2658,7 +2736,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                             .size(u * 43f)
                             .clip(CircleShape)
                             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox") {
-                                here.hapticTap(); MeadowSound.play(Sfx.CLICK); ask()
+                                here.hapticTap(); film.tune.click(); ask()
                             },
                     ) {
                         drawCircle(Color.White.copy(alpha = 0.10f))
@@ -2693,7 +2771,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                             ) {
                                 here.hapticTap()
                                 soundOn = !soundOn
-                                MeadowSound.enable(soundOn)
+                                film.tune.enable(soundOn)
                             },
                     )
                 }
@@ -2706,7 +2784,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                     label = "calmLine",
                 ) { i ->
                     Text(
-                        text = CalmLines[i],
+                        text = film.lines[i],
                         color = KomaColors.Cream.copy(alpha = 0.86f),
                         fontFamily = CalSansFamily,
                         fontSize = with(density) { (u * 13f).toSp() },
@@ -2723,7 +2801,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                         .height(u * 46)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.34f))
-                        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox", role = Role.Button) { here.hapticTap(); MeadowSound.play(Sfx.CLICK); ask() }
+                        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox", role = Role.Button) { here.hapticTap(); film.tune.click(); ask() }
                         .padding(horizontal = u * 20),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(u * 12),
@@ -2764,7 +2842,7 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
                                 .clip(CircleShape)
                                 .background(if (stays) Color(0xFFA9C7A4) else Color.White.copy(alpha = 0.09f))
                                 .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
-                                    if (asking) { here.hapticTap(); MeadowSound.play(Sfx.CLICK); if (stays) stay() else leave() }
+                                    if (asking) { here.hapticTap(); film.tune.click(); if (stays) stay() else leave() }
                                 },
                             contentAlignment = Alignment.Center,
                         ) { Label(if (stays) "Stay" else "End", u * 15, color = if (stays) Color(0xFF0B120A) else KomaColors.Cream) }
@@ -2776,16 +2854,6 @@ private fun MeadowSession(duration: String, onClosed: () -> Unit) {
 }
 
 private fun android.view.View.hapticDone() { performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS) }
-
-private val CalmLines = listOf(
-    "Let your shoulders drop. Nothing needs you for a moment.",
-    "Breathe in slowly, and breathe out a little longer.",
-    "The meadow is quiet. You can rest here.",
-    "Let your thoughts drift by like clouds.",
-    "Soften your gaze. Let the grass move on its own.",
-    "One slow breath at a time. There is nowhere else to be.",
-    "Let the quiet settle around you.",
-)
 
 private const val MusicPath =
     "M10.147 2.022A.5.5 0 0 0 9.5 2.5v9.905a3.25 3.25 0 1 0 .995 2.165l.005-.07V7.177" +
