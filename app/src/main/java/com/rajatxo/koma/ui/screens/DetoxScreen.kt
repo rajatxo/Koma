@@ -454,7 +454,7 @@ fun BlockerScreen(
         val context = LocalContext.current
         LaunchedEffect(Unit) {
             withContext(Dispatchers.Default) { warmDetoxMeadow() }
-            preloadPets()
+            preloadPets(context)
         }
         val screenH = maxHeight
         val density = LocalDensity.current
@@ -666,6 +666,9 @@ fun BlockerScreen(
                                 ),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                            // For now the quality setting lives here. SceneQualityPicker() works on any page.
+                            SceneQualityPicker(Modifier.fillMaxWidth().padding(horizontal = headingStart))
+                            Spacer(Modifier.height(uiW * 0.07f))
                             Text(
                                 text = "New features are coming soon",
                                 color = KomaColors.Gold.copy(alpha = 0.9f),
@@ -3082,6 +3085,8 @@ float soft(sampler2DShadow m, vec3 q, float r, float bias) {
   float e = r * uTexel; q.z -= bias;
   return 0.25 * (texture(m, q + vec3(-0.9, -0.4, 0.0) * vec3(e, e, 1.0)) + texture(m, q + vec3(0.4, -0.9, 0.0) * vec3(e, e, 1.0)) + texture(m, q + vec3(0.9, 0.4, 0.0) * vec3(e, e, 1.0)) + texture(m, q + vec3(-0.4, 0.9, 0.0) * vec3(e, e, 1.0)));
 }
+// the shadow of a sheep on the grass
+float under(vec3 q) { return 0.5 * soft(uFlockShade, q, 2.2, 0.0012) + 0.5 * soft(uFlockShade, q, 5.0, 0.0020); }
 vec3 film(vec3 c) { c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
 """
 
@@ -3100,7 +3105,7 @@ vec3 sway(vec3 p, float t) {
   for (int i = 0; i < uBodies; i++) {
     vec4 s = uBody[i];
     vec2 d = p.xz - s.xy; float l = length(d) + 1e-4; float k = (1.0 - smoothstep(s.z * 0.35, s.z, l)) * s.w;
-    p.xz += d / l * k * 0.11 * t; p.y *= 1.0 - 0.66 * k;
+    p.xz += d / l * k * 0.11 * t; p.y *= 1.0 - 0.50 * k;
   }
   return p;
 }
@@ -3133,14 +3138,15 @@ void main() {
   a = mix(a, a * vec3(1.55, 1.12, 0.62), smoothstep(0.55, 1.0, h) * 0.75);
   a = mix(a, a * vec3(0.55, 0.82, 0.90), smoothstep(0.45, 0.0, h) * 0.65);
   a *= mix(0.80, 1.18, patchy);
-  float open = mix(0.10, 1.0, smoothstep(0.0, 0.135, vP.y));
+  float open = mix(0.10, 1.0, max(smoothstep(0.0, 0.135, vP.y), vK.z * smoothstep(0.0, 0.5, t)));
   vec3 q = inSun(vP);
-  float s = soft(uFlockShade, q, 1.5, 0.0012) * mix(0.16, 1.0, soft(uGrassShade, q, 1.2, 0.0016));
+  float f = under(q), s = mix(0.10, 1.0, f) * mix(0.16, 1.0, soft(uGrassShade, q, 1.2, 0.0016));
   float nl = dot(N, uSun);
   float front = max(nl, 0.0), through = max(-nl, 0.0);
   vec3 H = normalize(uSun + V);
   float gloss = pow(max(dot(N, H), 0.0), 26.0) * 0.16 * t;
-  vec3 c = a * (SUN * s * (front * 0.92 + 0.10) + (SKY * open * (0.55 + 0.45 * N.y) + LAWN * open * 0.30) * mix(0.50, 1.0, s));
+  vec3 c = a * (SUN * s * (front * 0.92 + 0.10) + (SKY * open * (0.55 + 0.45 * N.y) + LAWN * open * 0.30) * (mix(0.50, 1.0, s) + 0.12 * (1.0 - f)));
+  c += a * LAWN * 0.50 * (1.0 - f);
   c += a * vec3(1.30, 1.18, 0.35) * SUN * through * s * 0.95;
   c += SUN * gloss * s;
   o = vec4(film(c), 1.0);
@@ -3159,8 +3165,8 @@ void main() {
   float n = vnoise(p * 9.0) * 0.5 + vnoise(p * 27.0) * 0.3 + vnoise(p * 81.0) * 0.2;
   vec3 a = mix(vec3(0.008, 0.022, 0.005), vec3(0.030, 0.082, 0.012), n);
   vec3 q = inSun(vP);
-  float s = soft(uFlockShade, q, 1.6, 0.0012) * mix(0.18, 1.0, soft(uGrassShade, q, 1.4, 0.0016));
-  o = vec4(film(a * (SUN * s * uSun.y * 1.2 + SKY * 0.34)), 1.0);
+  float f = under(q), s = mix(0.10, 1.0, f) * mix(0.18, 1.0, soft(uGrassShade, q, 1.4, 0.0016));
+  o = vec4(film(a * (SUN * s * uSun.y * 1.2 + SKY * 0.34) + vec3(0.0080, 0.0165, 0.0030) * (0.6 + 0.8 * n) * (1.0 - f)), 1.0);
 }
 """
 
@@ -3352,10 +3358,10 @@ private class MeadowCamera {
 
 // ---------------------------------------------------------------- drawing it
 
-private const val SHELLS = 4
-
 /** Draws the meadow. All calls come from one GL thread. [full] = the full-screen version, where they play. */
-private class MeadowRenderer(private val parts: MeadowParts, private val full: Boolean) {
+private class MeadowRenderer(private val parts: MeadowParts, private val full: Boolean, private val q: SceneQuality) {
+    /** Layers of wool. */
+    var layers = q.sheepLayers
     val flock = MeadowFlock().also { it.play(full) }
     val camera = MeadowCamera()
     val touches = ConcurrentLinkedQueue<FloatArray>()     // picture coordinates, -1..1
@@ -3371,7 +3377,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private lateinit var sheepShade: MeadowProgram; private lateinit var grassShade: MeadowProgram
     private var quad = 0; private var sheepVao = 0; private val lawnVao = IntArray(FIELD_X * FIELD_Z)
     private var wool = 0; private var flockMap = 0; private var flockFbo = 0; private var grassMap = 0; private var grassFbo = 0
-    private val map = 1024
+    private val map = if (q == SceneQuality.HIGH) 2048 else 1024
     private val sunVP = FloatArray(16); private val sun = FloatArray(3)
     private val body = FloatArray(16 * 4); private val activeBody = FloatArray(16 * 4); private val spot = FloatArray(2)
 
@@ -3507,7 +3513,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             val s = flock.all[i]; val k = 1f - 0.8f * mClamp(s.y * 4f)
             for (e in intArrayOf(-1, 1)) { val o = 0.22f * e * s.size; body[n * 4] = s.x + cos(s.heading) * o; body[n * 4 + 1] = s.z + sin(s.heading) * o; body[n * 4 + 2] = 0.30f * s.size; body[n * 4 + 3] = k; n++ }
         }
-        val blades = parts.lawn.indexCount / 15 * 16 / 20 * 15
+        val blades = parts.lawn.indexCount / 15 * q.grass / 20 * 15
         for (c in lawnVao.indices) {
             val x = FIELD_LEFT + (c % FIELD_X) * CHUNK; val z = FIELD_TOP + (c / FIELD_X) * CHUNK
             if (!camera.sees(x - 0.3f, x + CHUNK + 0.3f, z - 0.3f, z + CHUNK + 0.3f)) continue
@@ -3528,7 +3534,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
         // wool: the same skin again and again, a little further out each time
         GL.glColorMask(true, true, true, false); GL.glEnable(GL.GL_CULL_FACE); GL.glEnable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
         light(sheep); GL.glBindVertexArray(sheepVao)
-        val shells = SHELLS
+        val shells = layers
         for (i in 0 until flock.seen) {
             fleece(i)
             for (l in 1..shells) { GL.glUniform1f(sheep["uShell"], l / shells.toFloat()); GL.glDrawElements(GL.GL_TRIANGLES, parts.sheep.count, GL.GL_UNSIGNED_SHORT, 0) }
@@ -3551,6 +3557,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
 private class MeadowView(
     context: Context,
     private val full: Boolean,
+    private val q: SceneQuality,
     private val onReady: () -> Unit,
     private val onFail: () -> Unit = {},
 ) : TextureView(context), TextureView.SurfaceTextureListener {
@@ -3589,8 +3596,10 @@ private class MeadowView(
 
     private inner class Painter(private val surface: SurfaceTexture, width: Int, height: Int) : Thread("KomaMeadow") {
         @Volatile var quit = false
+        private val prefs = context.applicationContext.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)
+        private val governor = SceneGovernor(prefs.getInt("sheep_ease", 0).coerceIn(0, SceneGovernor.MOST))
         @Volatile private var size = width.toLong() shl 32 or height.toLong()
-        private var display = EGL14.EGL_NO_DISPLAY; private var context = EGL14.EGL_NO_CONTEXT; private var window = EGL14.EGL_NO_SURFACE
+        private var display = EGL14.EGL_NO_DISPLAY; private var egl = EGL14.EGL_NO_CONTEXT; private var window = EGL14.EGL_NO_SURFACE
 
         fun resize(w: Int, h: Int) { size = w.toLong() shl 32 or h.toLong() }
 
@@ -3608,7 +3617,7 @@ private class MeadowView(
             val v = IntArray(2)
             if (!EGL14.eglInitialize(display, v, 0, v, 1)) return false
             val found = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
-            for (samples in intArrayOf(2, 0)) for (depth in intArrayOf(24, 16)) {
+            for (samples in intArrayOf(q.samples, 2, 0)) for (depth in intArrayOf(24, 16)) {
                 if (found[0] != null) break
                 val want = intArrayOf(
                     EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
@@ -3618,40 +3627,43 @@ private class MeadowView(
                 if (!EGL14.eglChooseConfig(display, want, 0, found, 0, 1, n, 0) || n[0] == 0) found[0] = null
             }
             val config = found[0] ?: return false
-            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
-            if (context == EGL14.EGL_NO_CONTEXT) return false
+            egl = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+            if (egl == EGL14.EGL_NO_CONTEXT) return false
             scaleSurface()
             window = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
-            return window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)
+            return window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, egl)
         }
 
         /** Fixed internal size per mode: no reallocation steps, and the cover costs less than the full screen. */
         private fun scaleSurface() {
             val s = size; val w = (s shr 32).toInt(); val h = s.toInt()
-            val maxWidth = if (full) 900f else 864f
+            val maxWidth = (if (full) q.fullWidth else q.coverWidth) * governor.pixels()
             val k = min(1f, maxWidth / w)
             surface.setDefaultBufferSize((w * k).roundToInt().coerceAtLeast(2), (h * k).roundToInt().coerceAtLeast(2))
         }
 
         private fun loop() {
-            val renderer = MeadowRenderer(meadowParts, full)
+            val renderer = MeadowRenderer(meadowParts, full, q)
             if (quit) return
             renderer.create()
             renderer.onTouch = { sheep -> post { performHapticFeedback(if (sheep) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) } }
             val real = IntArray(2)
             var seen = size; var last = System.nanoTime(); var frames = 0
             while (!quit) {
-                if (!awake || !windowShown || !viewShown || !focused) { sleep(120); last = System.nanoTime(); continue }
+                if (!awake || !windowShown || !viewShown || !focused) { sleep(120); last = System.nanoTime(); governor.reset(); continue }
                 if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
                 renderer.size(real[0], real[1]); renderer.coverPart = coverPart; renderer.flee = flee
                 while (true) renderer.touches.add(touches.poll() ?: break)
-                val now = System.nanoTime(); val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
+                renderer.layers = governor.layers(q.sheepLayers)
+                val now = System.nanoTime()
+                if (governor.tick(q, now - last)) { prefs.edit().putInt("sheep_ease", governor.ease).apply(); scaleSurface() }
+                val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 renderer.frame(dt)
                 if (!EGL14.eglSwapBuffers(display, window)) return
                 if (++frames == 1) post { onReady() }
                 val took = (System.nanoTime() - now) / 1e6f
-                val frameMs = 33f                                                 // 30fps keeps the shade smooth
+                val frameMs = governor.frameNs(q) / 1e6f
                 if (took < frameMs) sleep((frameMs - took).toLong().coerceAtLeast(1L))
             }
         }
@@ -3660,7 +3672,7 @@ private class MeadowView(
             if (display == EGL14.EGL_NO_DISPLAY) return
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
-            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            if (egl != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, egl)
             EGL14.eglReleaseThread()
         }
     }
@@ -3675,10 +3687,11 @@ private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean, on
     val run by rememberUpdatedState(active)
     val fail by rememberUpdatedState(onFailed)
     LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
-    AndroidView(
-        factory = { c -> MeadowView(c, false, onReady = { ready = true }, onFail = { fail() }).also { view = it } },
+    val quality = SceneQualityStore.get(LocalContext.current)
+    key(quality) { AndroidView(
+        factory = { c -> MeadowView(c, false, quality, onReady = { ready = true }, onFail = { fail() }).also { view = it } },
         modifier = modifier.graphicsLayer { alpha = shown },
-    )
+    ) }
 }
 
 private fun minutesOf(duration: String): Int = duration.filter { it.isDigit() }.toIntOrNull()?.let { if (duration.endsWith("h")) it * 60 else it } ?: 30
@@ -3692,6 +3705,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     var soundOn by remember { mutableStateOf(true) }
     var calmLine by remember { mutableIntStateOf(0) }
     val soundOnNow by rememberUpdatedState(soundOn)
+    val quality = SceneQualityStore.get(context)
     LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % CalmLines.size } }
     val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
     val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 140 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
@@ -3730,6 +3744,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                 w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 w.setWindowAnimations(0)
+                if (Build.VERSION.SDK_INT >= 30) w.attributes = w.attributes.apply { fitInsetsTypes = 0; fitInsetsSides = 0 }
                 w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 w.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -3778,7 +3793,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
             val u = maxWidth / 390f
             AndroidView(
                 factory = { c ->
-                    MeadowView(c, true, onReady = { ready = true }, onFail = { leaving = true }).also {
+                    MeadowView(c, true, quality, onReady = { ready = true }, onFail = { leaving = true }).also {
                         it.coverPart = coverPart
                         view = it
                     }
