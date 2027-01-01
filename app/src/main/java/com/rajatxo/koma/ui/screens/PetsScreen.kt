@@ -31,6 +31,8 @@ import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -437,8 +439,7 @@ private val CoverPose = floatArrayOf(-0.06f, 1.30f, 0.93f)
 private val FullPose = floatArrayOf(-0.22f, 1.46f, 0.96f)
 private val PawLens = 1f / tan(0.20f)
 /** The full ground is baked this much taller than the screen, so the cover framing at the start of the intro has leaves below it. */
-private const val INTRO = 3.0f        // seconds from the cover to the full page: slow in, slow out
-private const val OUTRO = 2.0f        // and back
+private const val OUTRO = 0.85f       // seconds from the full page back to the cover
 private const val BAKE_TALL = 1.18f
 
 /** Cats, leaves, the colour wave and the full screen's timeline. [aspect] is the screen's width over height. */
@@ -451,7 +452,7 @@ private class PawWorld(aspect: Float) {
     private var clock = -1f; private var out = -1f; private var zoomAtExit = 0f
     val leaving get() = out >= 0f
     /** The camera is on its way. */
-    val gliding get() = if (out >= 0f) out < OUTRO else clock >= 0f && clock < INTRO + 0.1f
+    val gliding get() = if (out >= 0f) out < OUTRO else clock >= 0f && clock < 1.9f
     val frozen get() = out >= OUTRO
     private val at = FloatArray(2); private val was = FloatArray(2)
 
@@ -473,19 +474,19 @@ private class PawWorld(aspect: Float) {
     fun leave() {
         if (leaving) return
         out = 0f; zoomAtExit = zoom
-        if (from != to) { if (from == 0) { dir = -1f; length = 1.3f } else length = 0.4f }
+        if (from != to) { if (from == 0) { dir = -1f; length = 0.55f } else length = 0.15f }
     }
     fun end() = enter()
 
     fun advance(dt: Float, wanted: Int, ready: (Int) -> Boolean) {
-        if (out >= 0f) { out += dt; zoom = zoomAtExit * (1f - pawGlide(out / OUTRO)) }
-        else if (clock >= 0f) { clock += dt; zoom = pawGlide((clock - 0.1f) / INTRO) }
+        if (out >= 0f) { out += dt; zoom = zoomAtExit * (1f - pawEase(0f, OUTRO, out)) }
+        else if (clock >= 0f) { clock += dt; zoom = pawEase(0.12f, 1.9f, clock) }
         if (from != to) {
             progress += dt / length * dir
             if (progress >= 1f) from = to else if (progress <= 0f && dir < 0f) to = from
         }
         val goal = if (leaving) 0 else wanted
-        if (from == to && goal != to && (leaving || clock >= 0.9f) && ready(goal)) { to = goal; progress = 0f; dir = 1f; length = if (leaving) 1.5f else 2.4f }
+        if (from == to && goal != to && (leaving || clock >= 0.3f) && ready(goal)) { to = goal; progress = 0f; dir = 1f; length = if (leaving) 0.4f else 1.4f }
     }
 
     fun step(dt: Float) {
@@ -656,8 +657,9 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     val done by rememberUpdatedState(onClose); var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; done() } }
     // hidden until the first frame is there, so the cover stays in view; on the way out it fades last
-    val scene by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 450 else 420, if (leaving) 2050 else 0), label = "scene")
-    val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 450 else 900), label = "words")
+    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(200), label = "scene")
+    val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 140 else 420), label = "words")
+    val exit = remember { Animatable(0f) }
     val song = remember { PawMusic(context.applicationContext) }
     val voices = remember { PawVoices(context.applicationContext) }
     val sound by rememberUpdatedState(music)
@@ -665,8 +667,14 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
 
     LaunchedEffect(back) { if (back > 0) leaving = true }
     LaunchedEffect(Unit) { delay(8000); if (!ready) { failed = true; leaving = true } }
-    LaunchedEffect(leaving) { if (leaving) { PawStage.leave(); delay(2560); close() } }
-    LaunchedEffect(ready) { if (ready) { delay(150); PawStage.begin(); delay(2300); settled = true } }
+    LaunchedEffect(leaving) {
+        if (leaving) {
+            PawStage.leave()
+            exit.animateTo(1f, tween(650, delayMillis = if (ready) 150 else 0, easing = FastOutSlowInEasing))
+            close()
+        }
+    }
+    LaunchedEffect(ready) { if (ready) { PawStage.begin(); delay(1200); settled = true } }
     LaunchedEffect(Unit) { while (true) { left = max(0L, (end - SystemClock.elapsedRealtime()) / 1000); delay(500) } }
     LaunchedEffect(ready, music, leaving) { song.music(ready && music && !leaving) }
 
@@ -717,15 +725,15 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         }
     }) {
         val u = maxWidth / 392f
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown * (1f - exit.value); scaleX = 1f + 0.08f * exit.value; scaleY = scaleX }) {
             AndroidView(
                 factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; it.onCat = { cat -> if (sound && !leaving) voices.tapped(cat) }; view = it } },
                 update = { it.tone = tone },
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Box(Modifier.fillMaxWidth().height(u * 190).graphicsLayer { alpha = words }.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.55f to Color.Black.copy(alpha = 0.30f), 1f to Color.Transparent)))
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = u * 18, vertical = u * 10).graphicsLayer { alpha = words }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.fillMaxWidth().height(u * 190).graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words }.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.55f to Color.Black.copy(alpha = 0.30f), 1f to Color.Transparent)))
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = u * 18, vertical = u * 10).graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words }, verticalAlignment = Alignment.CenterVertically) {
             PawButton(u, "Close", { leaving = true }) {
                 val r = size.width * 0.17f; val c = center; val w = size.width * 0.042f
                 drawLine(PawCream, Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r), w, StrokeCap.Round); drawLine(PawCream, Offset(c.x + r, c.y - r), Offset(c.x - r, c.y + r), w, StrokeCap.Round)
@@ -746,7 +754,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         // the colour of the leaves
         val open by animateFloatAsState(if (palette) 1f else 0f, spring(0.78f, 420f), label = "palette")
         Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = u * 22).graphicsLayer { alpha = words }.height(u * 54).clip(CircleShape).background(Color.Black.copy(alpha = 0.46f)).border(u * 0.8f, PawCream.copy(alpha = 0.16f), CircleShape).padding(horizontal = u * 5),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = u * 22).graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words }.height(u * 54).clip(CircleShape).background(Color.Black.copy(alpha = 0.46f)).border(u * 0.8f, PawCream.copy(alpha = 0.16f), CircleShape).padding(horizontal = u * 5),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (i in PawTones.indices) {
@@ -789,8 +797,6 @@ private const val TAU = 6.2831855f
 private fun pawCl(x: Float, a: Float = 0f, b: Float = 1f) = if (x < a) a else if (x > b) b else x
 private fun pawMix(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun pawEase(a: Float, b: Float, x: Float): Float { val t = pawCl((x - a) / (b - a)); return t * t * (3f - 2f * t) }
-/** From 0 to 1 without any jerk at either end. */
-private fun pawGlide(x: Float): Float { val t = pawCl(x); return t * t * t * (t * (t * 6f - 15f) + 10f) }
 private fun pawWrap(a: Float): Float { var x = a; while (x > PI) x -= TAU; while (x < -PI) x += TAU; return x }
 private fun pawHash3(x: Int, y: Int, z: Int): Float {
     var h = x * 374761393 + y * 668265263 + z * 1274126177

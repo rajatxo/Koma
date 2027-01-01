@@ -892,6 +892,7 @@ private fun DetoxCoverPage(
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
     val pageOffset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction }
+    val onThisPage by remember(pagerState, page) { derivedStateOf { abs(pageOffset()) < SWIPE_SETTLED } }
 
     Box(
         modifier = Modifier
@@ -972,7 +973,7 @@ private fun DetoxCoverPage(
                 activity = activity,
                 width = width,
                 height = height,
-                onStart = if (activity.meadow || activity.pets) onStart else null,
+                onStart = if ((activity.meadow || activity.pets) && onThisPage) onStart else null,
             )
         }
 
@@ -3373,7 +3374,7 @@ private class MeadowCamera {
 
 // ---------------------------------------------------------------- drawing it
 
-private const val ARRIVE = 4.2f            // seconds from the cover to the whole meadow
+private const val ARRIVE = 3.4f            // seconds from the cover to the whole meadow
 
 /** Draws the meadow. All calls come from one GL thread. [full] = the full-screen version, where they play. */
 private class MeadowRenderer(private val parts: MeadowParts, private val full: Boolean) {
@@ -3483,7 +3484,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private fun aim() {
         if (!full) { camera.set(-0.10f, 0.42f, 3.25f, w, h, 0f); return }
         // from the cover's view up and back, until the whole flock fits; then still
-        val e = mStep(0f, 1f, mStep(0.1f, ARRIVE, arrive))
+        val e = mStep(0f, 1f, mStep(0.15f, ARRIVE, arrive))
         camera.set(
             mMix(-0.10f, 0f, e), mMix(0.42f, 0.10f, e),
             mMix(3.25f, 4.65f, e), w, h, mMix(1f - coverPart, 0f, e),
@@ -3727,8 +3728,8 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     var calmLine by remember { mutableIntStateOf(0) }
     val soundOnNow by rememberUpdatedState(soundOn)
     LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % CalmLines.size } }
-    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(700, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
-    val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 420 else 900, delayMillis = if (leaving) 0 else 1500), label = "words")
+    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
+    val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 140 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
     val exit = remember { Animatable(0f) }
     // A renderer that never starts should not leave the dialog hanging.
     LaunchedEffect(Unit) { delay(5000); if (!ready) leaving = true }
@@ -3790,7 +3791,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
         // Closing: the flock runs off, the view grows slightly and fades, then the dialog closes.
         LaunchedEffect(leaving) {
             if (leaving) {
-                exit.animateTo(1f, tween(1400, delayMillis = if (ready) 250 else 0, easing = CubicBezierEasing(0.5f, 0f, 0.25f, 1f))) { MeadowSound.fade(1f - value) }
+                exit.animateTo(1f, tween(650, delayMillis = if (ready) 150 else 0, easing = FastOutSlowInEasing)) { MeadowSound.fade(1f - value) }
                 closed()
             }
         }
