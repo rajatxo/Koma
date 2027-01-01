@@ -52,10 +52,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -186,6 +182,9 @@ private object PawStage {
     private val governor = SceneGovernor()
     private var emptySince = System.nanoTime()
     private var refreshed = false
+    private var homeAt = 0L
+    private var copied = false                                         // the full picture of this moment is there as a texture
+    private var coverTop = 0f; private var coverTall = COVER_HEIGHT_FRACTION   // the cover within the full screen, 0..1 from the top
     private var carry = 0L                                             // until then the cover plays on, although its window has no focus yet
     private var recovered = false
 
@@ -371,20 +370,38 @@ private object PawStage {
         }
         else {
             drawFull(r, full)
-            // arrived: the cover behind shows the very same moment, picture by picture, while the page fades in over it
-            if (w.home) {
-                carry = System.nanoTime() + 1_500_000_000L
-                for (s in seats.toList()) if (!s.view.full && renderer === r) cover(r, s)
-                if (!refreshed) { refreshed = true; full.view.post { full.view.onHome?.invoke() } }
+            // on the way back the cover behind shows the very same picture, so that the page can melt away over it
+            if (w.leaving && renderer === r) {
+                val now = System.nanoTime(); carry = now + 1_500_000_000L
+                if (w.home && !refreshed) { refreshed = true; homeAt = now; full.view.post { full.view.onHome?.invoke() } }
+                for (s in seats.toList()) if (!s.view.full && renderer === r) {
+                    // arrived: its own picture takes over softly
+                    if (w.home) cover(r, s, if (copied) 1f - pawCl((now - homeAt) / 2.5e8f) else 0f) else mirror(r, s)
+                }
             }
         }
     }
 
-    private fun cover(r: PawRenderer, s: PawSeat) {
+    /** The part of the full picture which lies over the cover. Copying it costs next to nothing; if a phone cannot, it is drawn again. */
+    private fun mirror(r: PawRenderer, s: PawSeat) {
+        val (w, h) = face(s) ?: return
+        if (copied) r.paste(w, h, 1f)
+        else {
+            val world = r.world; val t = world.zoom
+            r.camera.set(pawMix(CoverPose[0], FullPose[0], t), pawMix(CoverPose[1], FullPose[1], t), pawMix(CoverPose[2], FullPose[2], t),
+                1f, w / h.toFloat(), 0.5f, (pawMix(coverTop + COVER_HEIGHT_FRACTION / 2f, 0.5f, t) - coverTop) / coverTall)
+            r.frame(r.fullGround, w, h, world.from, world.to, r.waveRadius(world), governor.layers(q.catLayers))
+        }
+        show(s)
+    }
+
+    /** [over]: how much of the copied full picture still lies on top. */
+    private fun cover(r: PawRenderer, s: PawSeat, over: Float = 0f) {
         val (w, h) = face(s) ?: return
         val k = min(1f, q.coverWidth / s.width); if (!r.ready(r.coverGround, (s.width * k).roundToInt(), (s.height * k).roundToInt(), 1f)) return
         r.camera.set(CoverPose[0], CoverPose[1], CoverPose[2], 1f, w / h.toFloat(), 0.5f, 0.5f)
         r.frame(r.coverGround, w, h, 0, 0, 99f, governor.layers(q.catLayers))
+        if (over > 0f) r.paste(w, h, over)
         show(s)
     }
 
@@ -433,6 +450,11 @@ private object PawStage {
             if (touch[4] > 0.5f) s.view.post { s.view.performHapticFeedback(if (hit) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP); if (hit) s.view.onCat?.invoke(world.cats.tapped) }
         }
         r.frame(ground, w, h, world.from, world.to, r.waveRadius(world), governor.layers(q.catLayers))
+        copied = false
+        if (world.leaving) {
+            if (at != null) { coverTop = (at[1] - s.view.atY).coerceAtLeast(0f) / s.height; coverTall = at[3] / s.height } else { coverTop = 0f; coverTall = COVER_HEIGHT_FRACTION }
+            copied = r.copy(w, h, coverTop, coverTall)
+        }
         show(s)
     }
 }
@@ -662,9 +684,9 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     val done by rememberUpdatedState(onClose); var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; done() } }
     // hidden until the first frame is there, so the cover stays in view; on the way out it fades last
-    val scene by animateFloatAsState(if (ready && !home) 1f else 0f, tween(if (home) 240 else 200), label = "scene")
-    // on the way back the black of the normal page grows over the picture, and the cards below come through
-    val dusk by animateFloatAsState(if (leaving) 1f else 0f, tween((OUTRO * 1000).toInt()), label = "dusk")
+    val scene by animateFloatAsState(if (ready && !home) 1f else 0f, tween(200), label = "scene")
+    // on the way back this page melts away while the camera still moves; the cover behind shows the same picture, with the page's black, words and buttons on it
+    val melt by animateFloatAsState(if (leaving && ready) 1f else 0f, tween((OUTRO * 1000).toInt()), label = "melt")
     val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 200 else 420), label = "words")
     val song = remember { PawMusic(context.applicationContext) }
     val voices = remember { PawVoices(context.applicationContext) }
@@ -726,19 +748,8 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     }) {
         val u = maxWidth / 392f
         Box(Modifier.fillMaxSize().graphicsLayer {
-            alpha = scene; compositingStrategy = if (dusk > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-        }.drawWithCache {
-            val tall = size.height * COVER_HEIGHT_FRACTION; val cover = Size(size.width, tall)
-            val black = Brush.verticalGradient(*blendStops(Color.Black), startY = 0f, endY = tall)
-            val open = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = tall * 0.86f, endY = tall * 0.97f)
-            onDrawWithContent {
-                drawContent()
-                if (dusk > 0f) {
-                    drawRect(TopScrimBrush, size = cover, alpha = dusk)
-                    drawRect(black, alpha = dusk)
-                    drawRect(open, alpha = dusk, blendMode = BlendMode.DstOut)
-                }
-            }
+            // never quite zero: a picture nobody draws would hold up the render thread
+            alpha = if (leaving && ready) (1f - melt).coerceAtLeast(0.004f) else scene
         }) {
             AndroidView(
                 factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; it.onHome = { home = true }; it.onCat = { cat -> if (sound && !leaving) voices.tapped(cat) }; view = it } },
@@ -1651,6 +1662,7 @@ void main() {
   o = vec4(film(c * (SUN * max(dot(N, uSun), 0.0) * sun + SKY * 0.85)), 0.5);
 }"""
 
+private const val CopyF = "#version 300 es\nprecision highp float; in vec2 v; out vec4 o; uniform sampler2D uPicture; uniform vec3 uPart; void main() { vec2 t = v * 0.5 + 0.5; o = vec4(texture(uPicture, vec2(t.x, uPart.x + t.y * uPart.y)).rgb, uPart.z); }"
 private const val ScreenV = "#version 300 es\nlayout(location = 0) in vec2 aPos; out vec2 v; void main() { v = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }"
 /** The carpet, painted once in sun and once in shade; the cats' shadows choose between the two. */
 private val FloorF = PAW_LIGHT + """
@@ -2110,6 +2122,28 @@ private class PawRenderer(private val parts: PawParts, private val q: SceneQuali
             draw(c, shells, w, pawMix(PawTones[from][3], PawTones[to][3], m), pawMix(PawTones[from][4], PawTones[to][4], m), pawMix(PawTones[from][5], PawTones[to][5], m))
         }
         GL.glDisable(GL.GL_CULL_FACE); GL.glDisable(GL.GL_BLEND); GL.glDepthMask(true)
+    }
+    private var copyP: PawProgram? = null; private var copyTex = 0; private var copyFrom = 0f; private var copyPart = 1f
+    /** Keeps a strip of the picture which was just drawn, [top] and [tall] in 0..1 of its height. False if this phone cannot. */
+    fun copy(w: Int, h: Int, top: Float, tall: Float): Boolean {
+        while (GL.glGetError() != GL.GL_NO_ERROR) { /* not ours */ }
+        val low = ((1f - top - tall) * h).coerceIn(0f, h - 2f); val y = low.toInt(); val rows = min(h - y, kotlin.math.ceil(tall * h).toInt() + 1)
+        if (copyTex == 0) copyTex = gen(GL::glGenTextures)
+        GL.glActiveTexture(GL.GL_TEXTURE0 + 7); GL.glBindTexture(GL.GL_TEXTURE_2D, copyTex)
+        GL.glCopyTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGB, 0, y, w, rows, 0)
+        for (d in intArrayOf(GL.GL_TEXTURE_MIN_FILTER, GL.GL_TEXTURE_MAG_FILTER)) GL.glTexParameteri(GL.GL_TEXTURE_2D, d, GL.GL_LINEAR)
+        for (d in intArrayOf(GL.GL_TEXTURE_WRAP_S, GL.GL_TEXTURE_WRAP_T)) GL.glTexParameteri(GL.GL_TEXTURE_2D, d, GL.GL_CLAMP_TO_EDGE)
+        copyFrom = (low - y) / rows; copyPart = tall * h / rows
+        return GL.glGetError() == GL.GL_NO_ERROR
+    }
+    /** Lays that strip over the whole of the current picture. */
+    fun paste(w: Int, h: Int, alpha: Float) {
+        val p = copyP ?: PawProgram(ScreenV, CopyF).also { copyP = it }
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target); GL.glViewport(0, 0, w, h); GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_CULL_FACE)
+        if (alpha < 1f) { GL.glEnable(GL.GL_BLEND); GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA) } else GL.glDisable(GL.GL_BLEND)
+        GL.glUseProgram(p.id); GL.glActiveTexture(GL.GL_TEXTURE0 + 7); GL.glBindTexture(GL.GL_TEXTURE_2D, copyTex)
+        GL.glUniform1i(p["uPicture"], 7); GL.glUniform3f(p["uPart"], copyFrom, copyPart, alpha)
+        GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); GL.glBindVertexArray(0); GL.glDisable(GL.GL_BLEND); GL.glEnable(GL.GL_DEPTH_TEST)
     }
     private fun fit(p: PawProgram, c: PawCat) { GL.glUniform4fv(p["uBones"], BONES * 3, c.bones, 0); GL.glUniform1f(p["uFur"], PawFur[c.coat] * (if (c.kitten) 1.45f else 1f) * (1f + 1.5f * c.puff)); GL.glUniform1f(p["uSize"], c.size); GL.glUniform1f(p["uMouth"], c.mouth) }
     private fun draw(c: PawCat, layers: Int, w: Int, red: Float, green: Float, blue: Float) {
