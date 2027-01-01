@@ -191,7 +191,7 @@ import kotlinx.coroutines.withContext
 // Detox tab — the page in one file: main page, group blocking cards, card styling, and all blocker sections.
 
 // ── Lutea playlist cover scroll-away constants (Mochy's CoverSoft) ──
-private const val COVER_HEIGHT_FRACTION = 0.60f
+internal const val COVER_HEIGHT_FRACTION = 0.60f
 private const val COVER_ZOOM = 0.22f
 private const val COVER_FADE_FROM = 0.2f
 private const val COVER_FADE_TO = 0.85f
@@ -229,7 +229,7 @@ private const val SWIPE_HIDDEN = 0.999f
 private const val SWIPE_MASK_STEPS = 9
 private val SwipeBlur = 18.dp
 
-private val TopScrimBrush: Brush = Brush.verticalGradient(
+internal val TopScrimBrush: Brush = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.58f),
     0.18f to Color.Black.copy(alpha = 0.26f),
     0.42f to Color.Black.copy(alpha = 0f),
@@ -355,7 +355,7 @@ private fun hermite(t: Float, p0: Float, m0: Float, p1: Float, m1: Float): Float
 }
 
 /** Cover -> black blend stops, copied from Lutea's blendStops. */
-private fun blendStops(bg: Color): Array<Pair<Float, Color>> {
+internal fun blendStops(bg: Color): Array<Pair<Float, Color>> {
     val clear = bg.copy(alpha = 0f)
     val stops = ArrayList<Pair<Float, Color>>(2 + BLEND_STEPS * 2)
     stops.add(0f to clear)
@@ -914,7 +914,8 @@ private fun DetoxCoverPage(
             .graphicsLayer {
                 // Cancel the pager's own slide: pages stay pinned and wipe into each other.
                 val d = pageOffset()
-                translationX = -d * size.width
+                // A page which is not seen stays beside the screen: lying on top of this one, it would catch the taps.
+                translationX = if (abs(d) >= SWIPE_HIDDEN) 0f else -d * size.width
                 alpha = if (abs(d) >= SWIPE_HIDDEN) 0f else 1f
             }
             .clipToBounds(),

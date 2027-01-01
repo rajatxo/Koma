@@ -52,6 +52,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -88,6 +92,8 @@ import kotlin.concurrent.thread
 import kotlin.math.*
 import kotlin.random.Random
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 // ---------------------------------------------------------------- the picture on screen
 
@@ -105,6 +111,8 @@ private class PawView(context: Context, val full: Boolean, private val onShown: 
     @Volatile var atX = 0; private set
     @Volatile var atY = 0; private set
     private fun locate() { val at = IntArray(2); getLocationOnScreen(at); atX = at[0]; atY = at[1] }
+    /** Called on the main thread when the way back is done and the cover plays again behind this page. */
+    @Volatile var onHome: (() -> Unit)? = null
     /** Called on the main thread with the cat which was tapped. */
     @Volatile var onCat: ((Int) -> Unit)? = null
     val showing get() = awake && windowShown && viewShown && focused
@@ -178,6 +186,7 @@ private object PawStage {
     private val governor = SceneGovernor()
     private var emptySince = System.nanoTime()
     private var refreshed = false
+    private var carry = 0L                                             // until then the cover plays on, although its window has no focus yet
     private var recovered = false
 
     @Synchronized private fun post(job: () -> Unit) {
@@ -232,15 +241,15 @@ private object PawStage {
         if (seats.isEmpty()) emptySince = System.nanoTime()
     }
     /** A new full-screen session. A surface which is only rebuilt in the middle of one keeps its place. */
-    fun enter() = post { trying(true); land().enter(); refreshed = false; bake = null; touches.clear() }
-    fun end() = post { trying(false); world?.end(); bake = null }
+    fun enter() = post { trying(true); land().enter(); refreshed = false; carry = 0L; bake = null; touches.clear() }
+    fun end() = post { trying(false); world?.let { if (!it.home) it.end() }; bake = null }
     fun begin() = post { world?.begin() }
     fun leave() = post { world?.leave() }
 
     private fun screen(): IntArray = app?.let { wholeScreen(it) } ?: Resources.getSystem().displayMetrics.let { m -> intArrayOf(min(m.widthPixels, m.heightPixels), max(m.widthPixels, m.heightPixels)) }
     private fun land(): PawWorld = world ?: screen().let { PawWorld(it[0] / it[1].toFloat()) }.also { world = it }
 
-    private fun live(s: PawSeat) = if (s.view.full) world?.frozen != true && (s.view.showing || !s.drawn) else s.view.showing || !s.drawn
+    private fun live(s: PawSeat) = if (s.view.full) s.view.showing || !s.drawn else s.view.showing || !s.drawn || System.nanoTime() < carry
     private fun drawable(): List<PawSeat> {
         val full = seats.lastOrNull { it.view.full }
         // while the full screen is there, the cover behind it does not draw
@@ -258,7 +267,7 @@ private object PawStage {
                 if (busy) {
                     val now = System.nanoTime(); val gap = now - last; last = now; due = now + governor.frameNs(q)
                     // painting a new leaf colour takes a little longer and says nothing about the phone
-                    if (bake != null) governor.reset()
+                    if (bake != null || now < carry) governor.reset()
                     else if (governor.tick(q, gap)) {
                         Log.i("KomaPets", "holding back: ${governor.ease}")
                         app?.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)?.edit()?.putInt("cats_ease", governor.ease)?.apply()
@@ -352,7 +361,7 @@ private object PawStage {
         emptySince = System.nanoTime()
         val r = open(); val w = r.world
         val full = seats.lastOrNull { it.view.full }
-        w.cats.play(full != null && !w.leaving)
+        w.cats.play(full != null && !w.leaving && w.zoom > 0f)
         if (full != null) w.advance(real.coerceAtMost(0.1f), full.view.tone) { r.fullGround.slot(it) >= 0 }
         w.step(real.coerceIn(0.001f, 0.05f))
         if (full == null) {
@@ -362,8 +371,12 @@ private object PawStage {
         }
         else {
             drawFull(r, full)
-            // leaving: draw the cover once with the very same world, then both pictures hold still
-            if (w.frozen && !refreshed) { refreshed = true; for (s in seats) if (!s.view.full && renderer === r) cover(r, s) }
+            // arrived: the cover behind shows the very same moment, picture by picture, while the page fades in over it
+            if (w.home) {
+                carry = System.nanoTime() + 1_500_000_000L
+                for (s in seats.toList()) if (!s.view.full && renderer === r) cover(r, s)
+                if (!refreshed) { refreshed = true; full.view.post { full.view.onHome?.invoke() } }
+            }
         }
     }
 
@@ -408,9 +421,9 @@ private object PawStage {
         }
         // the camera: from the cover's own framing to the whole page
         val at = coverAt; val t = world.zoom
-        val rect = if (at == null) 1f else at[2] / s.width
-        val cx = if (at == null) 0.5f else (at[0] - s.view.atX + at[2] / 2f) / s.width
-        val cy = if (at == null) 0.5f else (at[1] - s.view.atY + at[3] / 2f) / s.height
+        // the painted ground ends a little below the screen, so a cover measured while it was moved up must not count
+        val rect = 1f; val cx = 0.5f
+        val cy = if (at == null) COVER_HEIGHT_FRACTION / 2f else ((at[1] - s.view.atY).coerceAtLeast(0f) + s.height * COVER_HEIGHT_FRACTION / 2f) / s.height
         r.camera.set(pawMix(CoverPose[0], FullPose[0], t), pawMix(CoverPose[1], FullPose[1], t), pawMix(CoverPose[2], FullPose[2], t),
             pawMix(rect, 1f, t), w / h.toFloat(), pawMix(cx, 0.5f, t), pawMix(cy, 0.5f, t))
         while (true) {
@@ -443,7 +456,8 @@ private class PawWorld(aspect: Float) {
     var zoom = 0f
     private var clock = -1f; private var out = -1f; private var zoomAtExit = 0f
     val leaving get() = out >= 0f
-    val frozen get() = out >= OUTRO
+    /** Back at the cover's framing. The cats keep walking; both pictures show the same moment. */
+    val home get() = out >= OUTRO && from == to && to == 0
     private val at = FloatArray(2); private val was = FloatArray(2)
 
     init {
@@ -638,6 +652,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     val here = LocalView.current; val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE) }
     var ready by remember { mutableStateOf(false) }; var leaving by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf(false) }
+    var home by remember { mutableStateOf(false) }
     var tone by rememberSaveable { mutableIntStateOf(prefs.getInt("pets_leaf", 0).coerceIn(0, 4)) }
     var music by rememberSaveable { mutableStateOf(prefs.getBoolean("pets_music", true)) }
     var palette by remember { mutableStateOf(false) }
@@ -647,7 +662,9 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     val done by rememberUpdatedState(onClose); var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; done() } }
     // hidden until the first frame is there, so the cover stays in view; on the way out it fades last
-    val scene by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 260 else 200, if (leaving) 900 else 0), label = "scene")
+    val scene by animateFloatAsState(if (ready && !home) 1f else 0f, tween(if (home) 240 else 200), label = "scene")
+    // on the way back the black of the normal page grows over the picture, and the cards below come through
+    val dusk by animateFloatAsState(if (leaving) 1f else 0f, tween((OUTRO * 1000).toInt()), label = "dusk")
     val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 200 else 420), label = "words")
     val song = remember { PawMusic(context.applicationContext) }
     val voices = remember { PawVoices(context.applicationContext) }
@@ -656,7 +673,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
 
     LaunchedEffect(back) { if (back > 0) leaving = true }
     LaunchedEffect(Unit) { delay(8000); if (!ready) { failed = true; leaving = true } }
-    LaunchedEffect(leaving) { if (leaving) { PawStage.leave(); delay(1200); close() } }
+    LaunchedEffect(leaving) { if (leaving) { PawStage.leave(); if (ready) withTimeoutOrNull(2500) { snapshotFlow { home }.first { it } }; home = true; delay(270); close() } }
     LaunchedEffect(ready) { if (ready) { PawStage.begin(); delay(1200); settled = true } }
     LaunchedEffect(Unit) { while (true) { left = max(0L, (end - SystemClock.elapsedRealtime()) / 1000); delay(500) } }
     LaunchedEffect(ready, music, leaving) { song.music(ready && music && !leaving) }
@@ -708,9 +725,23 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         }
     }) {
         val u = maxWidth / 392f
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene }) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            alpha = scene; compositingStrategy = if (dusk > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }.drawWithCache {
+            val tall = size.height * COVER_HEIGHT_FRACTION; val cover = Size(size.width, tall)
+            val black = Brush.verticalGradient(*blendStops(Color.Black), startY = 0f, endY = tall)
+            val open = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = tall * 0.86f, endY = tall * 0.97f)
+            onDrawWithContent {
+                drawContent()
+                if (dusk > 0f) {
+                    drawRect(TopScrimBrush, size = cover, alpha = dusk)
+                    drawRect(black, alpha = dusk)
+                    drawRect(open, alpha = dusk, blendMode = BlendMode.DstOut)
+                }
+            }
+        }) {
             AndroidView(
-                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; it.onCat = { cat -> if (sound && !leaving) voices.tapped(cat) }; view = it } },
+                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; it.onHome = { home = true }; it.onCat = { cat -> if (sound && !leaving) voices.tapped(cat) }; view = it } },
                 update = { it.tone = tone },
                 modifier = Modifier.fillMaxSize(),
             )
