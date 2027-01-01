@@ -14,7 +14,6 @@ import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.media.SoundPool
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -31,8 +30,6 @@ import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -107,8 +104,6 @@ private class PawView(context: Context, val full: Boolean, private val onShown: 
     @Volatile var atX = 0; private set
     @Volatile var atY = 0; private set
     private fun locate() { val at = IntArray(2); getLocationOnScreen(at); atX = at[0]; atY = at[1] }
-    /** Called on the main thread with the cat which was tapped. */
-    @Volatile var onCat: ((Int) -> Unit)? = null
     val showing get() = awake && windowShown && viewShown && focused
 
     init { PawStage.bind(context); surfaceTextureListener = this; isOpaque = true }
@@ -176,7 +171,7 @@ private object PawStage {
     private var renderer: PawRenderer? = null
     private var world: PawWorld? = null
     private var bake: PawBake? = null
-    private val beat = SceneBeat()
+    private var q = SceneQuality.STANDARD
     private val governor = SceneGovernor()
     private var emptySince = System.nanoTime()
     private var refreshed = false
@@ -197,16 +192,14 @@ private object PawStage {
             override fun onLowMemory() { post { if (drawable().isEmpty()) closeGl() } }
             override fun onConfigurationChanged(newConfig: Configuration) {}
         })
+        val wanted = SceneQualityStore.get(a)
         post {
-            governor.ease = a.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE).getInt("cats_calm", 0).coerceIn(0, SceneGovernor.MOST)
-            if (a.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE).getBoolean("cats_trying", false)) { governor.ease = max(governor.ease, 3); trying(false) }
-            // whatever was guessed without a context about the size of the screen is thrown away
-            if (world != null && seats.isEmpty()) { closeGl(); world = null }
+            governor.ease = a.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE).getInt("pets_ease", 0).coerceIn(0, SceneGovernor.MOST)
+            if (wanted != q || world != null) { q = wanted; closeGl(); if (seats.isEmpty()) world = null }
         }
     }
-    /** Remembers that a start is going on. If the app dies in the middle of it, the next one is gentler. */
-    private var trial = 0L
-    private fun trying(on: Boolean) { trial = if (on) System.nanoTime() else 0L; app?.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)?.edit()?.putBoolean("cats_trying", on)?.commit() }
+    /** The user picked another quality. */
+    fun quality(wanted: SceneQuality) = post { if (wanted != q) { q = wanted; governor.ease = 0; governor.reset(); still = null; closeGl() } }
 
     /** Compiles the shaders and uploads the meshes ahead of the first look. */
     fun warm() = post {
@@ -232,10 +225,10 @@ private object PawStage {
         if (seats.isEmpty()) emptySince = System.nanoTime()
     }
     /** A new full-screen session. A surface which is only rebuilt in the middle of one keeps its place. */
-    fun enter() = post { trying(true); beat.fresh(); land().enter(); refreshed = false; bake = null; touches.clear() }
-    fun end() = post { trying(false); world?.end(); bake = null }
+    fun enter() = post { land().enter(); refreshed = false; bake = null; touches.clear() }
+    fun end() = post { world?.end(); bake = null }
     fun begin() = post { world?.begin() }
-    fun leave() = post { beat.fresh(); world?.leave() }
+    fun leave() = post { world?.leave() }
 
     private fun screen(): IntArray = app?.let { wholeScreen(it) } ?: Resources.getSystem().displayMetrics.let { m -> intArrayOf(min(m.widthPixels, m.heightPixels), max(m.widthPixels, m.heightPixels)) }
     private fun land(): PawWorld = world ?: screen().let { PawWorld(it[0] / it[1].toFloat()) }.also { world = it }
@@ -248,24 +241,23 @@ private object PawStage {
     }
 
     private fun loop() {
-        var last = System.nanoTime()
+        var due = 0L; var last = System.nanoTime()
         while (true) {
             try {
                 val busy = drawable().isNotEmpty()
-                val wait = if (busy) beat.wait() else if (seats.isEmpty()) 1_000_000_000L else 100_000_000L
+                val wait = if (busy) max(0L, due - System.nanoTime()) else if (seats.isEmpty()) 1_000_000_000L else 100_000_000L
                 val job = jobs.poll(wait, TimeUnit.NANOSECONDS)
                 if (job != null) { job(); continue }
                 if (busy) {
-                    val now = System.nanoTime(); val gap = now - last; last = now; val glide = world?.gliding == true && seats.any { it.view.full }; beat.start(now, glide)
+                    val now = System.nanoTime(); val gap = now - last; last = now; due = now + governor.frameNs(q)
                     // painting a new leaf colour takes a little longer and says nothing about the phone
-                    if (bake != null || glide) governor.reset()
-                    else if (governor.tick(gap)) {
+                    if (bake != null) governor.reset()
+                    else if (governor.tick(q, gap)) {
                         Log.i("KomaPets", "holding back: ${governor.ease}")
-                        app?.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)?.edit()?.putInt("cats_calm", governor.ease)?.apply()
+                        app?.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)?.edit()?.putInt("pets_ease", governor.ease)?.apply()
                         for (s in seats) s.resized = true
                     }
-                    tick(beat.even(gap)); beat.done(System.nanoTime() - now, glide)
-                    if (trial != 0L && now - trial > 6_000_000_000L) trying(false)
+                    tick(gap / 1e9f)
                 } else idle()
             } catch (t: Throwable) {
                 Log.w("KomaPets", "The pets cannot be drawn here", t)
@@ -286,7 +278,7 @@ private object PawStage {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY); val v = IntArray(2)
         check(EGL14.eglInitialize(display, v, 0, v, 1)) { "No EGL" }
         val found = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
-        for (samples in intArrayOf(SceneLook.SAMPLES, 2, 0)) if (found[0] == null) {
+        for (samples in intArrayOf(q.samples, 2, 0)) if (found[0] == null) {
             val want = intArrayOf(EGL14.EGL_SAMPLE_BUFFERS, min(samples, 1), EGL14.EGL_SAMPLES, samples, EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_DEPTH_SIZE, 24, EGL14.EGL_NONE)
             if (!EGL14.eglChooseConfig(display, want, 0, found, 0, 1, n, 0) || n[0] == 0) found[0] = null
         }
@@ -295,7 +287,7 @@ private object PawStage {
         check(egl != EGL14.EGL_NO_CONTEXT) { "No GLES 3 context" }
         pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         check(EGL14.eglMakeCurrent(display, pbuffer, pbuffer, egl)) { "No pbuffer" }
-        val r = PawRenderer(pawParts, land())
+        val r = PawRenderer(pawParts, q, land())
         r.create(); r.lay()
         renderer = r
         return r
@@ -329,7 +321,7 @@ private object PawStage {
     /** Makes the seat's surface current and returns its real size, or null if that did not work. */
     private fun face(s: PawSeat): IntArray? {
         if (s.resized) {
-            val most = (if (s.view.full) SceneLook.FULL_WIDTH else SceneLook.COVER_WIDTH) * governor.pixels()
+            val most = (if (s.view.full) q.fullWidth else q.coverWidth) * governor.pixels()
             val k = min(1f, most / s.width)
             s.texture.setDefaultBufferSize((s.width * k).roundToInt().coerceAtLeast(2), (s.height * k).roundToInt().coerceAtLeast(2))
             s.resized = false
@@ -355,11 +347,7 @@ private object PawStage {
         w.cats.play(full != null && !w.leaving)
         if (full != null) w.advance(real.coerceAtMost(0.1f), full.view.tone) { r.fullGround.slot(it) >= 0 }
         w.step(real.coerceIn(0.001f, 0.05f))
-        if (full == null) {
-            for (s in draw) if (renderer === r) cover(r, s)
-            // while the cover is calm, the full page gets ready behind it, so that Start has nothing left to do
-            if (renderer === r && r.coverGround.tone[0] == 0 && draw.all { it.drawn } && fullGround(r, 1)) prepareTone(r)
-        }
+        if (full == null) { for (s in draw) if (renderer === r) cover(r, s) }
         else {
             drawFull(r, full)
             // leaving: draw the cover once with the very same world, then both pictures hold still
@@ -369,41 +357,28 @@ private object PawStage {
 
     private fun cover(r: PawRenderer, s: PawSeat) {
         val (w, h) = face(s) ?: return
-        val k = min(1f, SceneLook.COVER_WIDTH / s.width); if (!r.ready(r.coverGround, (s.width * k).roundToInt(), (s.height * k).roundToInt(), 1f)) return
+        val k = min(1f, q.coverWidth / s.width); r.ready(r.coverGround, (s.width * k).roundToInt(), (s.height * k).roundToInt(), 1f)
         r.camera.set(CoverPose[0], CoverPose[1], CoverPose[2], 1f, w / h.toFloat(), 0.5f, 0.5f)
-        r.frame(r.coverGround, w, h, 0, 0, 99f, governor.layers(SceneLook.CAT_LAYERS))
+        r.frame(r.coverGround, w, h, 0, 0, 99f, governor.layers(q.catLayers))
         show(s)
-    }
-
-    /** Paints the ground of the full page, [parts] small parts at a time. True when it is complete. */
-    private fun fullGround(r: PawRenderer, parts: Int): Boolean {
-        val all = screen(); val k = min(1f, SceneLook.FULL_WIDTH / all[0])
-        repeat(parts) { if (r.ready(r.fullGround, (all[0] * k).roundToInt(), (all[1] * k).roundToInt(), BAKE_TALL)) return true; GL.glFinish() }
-        return false
-    }
-
-    /** The colour which was chosen last time is painted before anybody presses Start. */
-    private fun prepareTone(r: PawRenderer) {
-        val tone = app?.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)?.getInt("pets_leaf", 0)?.coerceIn(0, 4) ?: 0
-        if (tone == 0 || r.fullGround.slot(tone) >= 0) return
-        val job = bake?.takeIf { it.tone == tone } ?: PawBake(1, tone).also { bake = it; r.fullGround.tone[1] = -1 }
-        r.piece(r.fullGround, job.slot, job.tone, job.step++)
-        if (job.step >= r.pieces()) bake = null
     }
 
     private fun drawFull(r: PawRenderer, s: PawSeat) {
         val (w, h) = face(s) ?: return
         val world = r.world; val ground = r.fullGround
         // the ground is painted for the whole screen once; a window which still grows or a smaller picture does not repaint it
-        if (!fullGround(r, 3)) return
+        val all = screen(); val k = min(1f, q.fullWidth / all[0])
+        r.ready(ground, (all[0] * k).roundToInt(), (all[1] * k).roundToInt(), BAKE_TALL)
         // colours already on screen must be there before this frame (a context which was just rebuilt has only gold)
         for (tone in intArrayOf(world.from, world.to)) if (tone != 0 && ground.slot(tone) < 0) {
             r.bake(ground, (1..2).first { ground.tone[it] != world.from && ground.tone[it] != world.to }, tone); bake = null
         }
         val wanted = if (world.leaving) 0 else s.view.tone
-        if (wanted != 0 && ground.slot(wanted) < 0 && !world.gliding) {
+        if (wanted != 0 && ground.slot(wanted) < 0) {
             val free = (1..2).firstOrNull { it != ground.slot(world.from) && it != ground.slot(world.to) }
-            run {
+            if (!s.drawn) {
+                if (free != null) r.bake(ground, free, wanted)       // still hidden, so no one sees the wait
+            } else {
                 // a new colour is painted a piece per frame into a slot that is not on screen
                 var job = bake
                 if (job == null || job.tone != wanted) {
@@ -425,9 +400,9 @@ private object PawStage {
             val touch = touches.poll() ?: break
             if (world.leaving) continue
             val hit = world.touch(r.camera, touch)
-            if (touch[4] > 0.5f) s.view.post { s.view.performHapticFeedback(if (hit) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP); if (hit) s.view.onCat?.invoke(world.cats.tapped) }
+            if (touch[4] > 0.5f) s.view.post { s.view.performHapticFeedback(if (hit) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) }
         }
-        r.frame(ground, w, h, world.from, world.to, r.waveRadius(world), governor.layers(SceneLook.CAT_LAYERS))
+        r.frame(ground, w, h, world.from, world.to, r.waveRadius(world), governor.layers(q.catLayers))
         show(s)
     }
 }
@@ -451,8 +426,6 @@ private class PawWorld(aspect: Float) {
     var zoom = 0f
     private var clock = -1f; private var out = -1f; private var zoomAtExit = 0f
     val leaving get() = out >= 0f
-    /** The camera is on its way. */
-    val gliding get() = if (out >= 0f) out < OUTRO else clock >= 0f && clock < 1.9f
     val frozen get() = out >= OUTRO
     private val at = FloatArray(2); private val was = FloatArray(2)
 
@@ -587,23 +560,6 @@ private class PawMusic(private val context: Context) {
     fun release() { music?.release(); music = null }
 }
 
-/** Two real meows and a purr. Every cat has a voice of its own: the same recordings, a little higher or lower. */
-private class PawVoices(context: Context) {
-    private val pool = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
-    private val meows = intArrayOf(pool.load(context, R.raw.cat_meow_1, 1), pool.load(context, R.raw.cat_meow_2, 1))
-    private val purr = pool.load(context, R.raw.cat_purr, 1)
-    private val pitch = floatArrayOf(0.94f, 1.06f, 0.84f, 0.90f, 1.00f, 1.14f)
-    private var last = 0L; private var lastPurr = 0L; private var turn = 0
-    fun tapped(cat: Int) {
-        val now = SystemClock.elapsedRealtime(); if (now - last < 350) return
-        last = now; val p = pitch[cat % pitch.size] * (0.97f + 0.06f * Random.nextFloat())
-        pool.play(meows[(cat + turn++ / 6) % 2], 0.55f, 0.55f, 2, 0, p)
-        if (now - lastPurr > 4500) { lastPurr = now; pool.play(purr, 0.40f, 0.40f, 1, 0, 0.5f + 0.5f * p) }
-    }
-    fun quiet() { pool.autoPause() }
-    fun release() { pool.release() }
-}
-
 // ---------------------------------------------------------------- the pages
 
 const val PETS_TITLE = "Paws & Ginkgo"
@@ -615,7 +571,7 @@ private tailrec fun Context.page(): Activity? = when (this) { is Activity -> thi
 /** Starts the stage after app start: shaders and meshes are ready before anyone looks. */
 fun preloadPets() { PawStage.warm() }
 
-/** As above, and with a context it can also follow memory warnings and remember what the phone can do. */
+/** As above, and with a context it can also follow memory warnings and remember the quality level. */
 fun preloadPets(context: Context) { PawStage.bind(context); PawStage.warm() }
 
 /** The quiet cover for the Detox pager. It sleeps while [active] is false. */
@@ -626,6 +582,8 @@ fun PetsCover(modifier: Modifier = Modifier, active: () -> Boolean = { true }) {
     DisposableEffect(view) { val v = view; onDispose { v?.keep() } }
     var ready by remember { mutableStateOf(false) }
     val still = remember { PawStage.still }
+    val quality = SceneQualityStore.get(LocalContext.current)
+    LaunchedEffect(quality) { PawStage.quality(quality) }
     // the saved frame is the same picture, so it swaps at once; the drawable is only for a cold start
     val spec: AnimationSpec<Float> = if (still != null) snap() else tween(160)
     val alpha by animateFloatAsState(if (ready) 1f else 0f, spec, label = "pets")
@@ -657,23 +615,14 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     val done by rememberUpdatedState(onClose); var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; done() } }
     // hidden until the first frame is there, so the cover stays in view; on the way out it fades last
-    val shown by animateFloatAsState(if (ready) 1f else 0f, tween(200), label = "scene")
-    val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 140 else 420), label = "words")
-    val exit = remember { Animatable(0f) }
+    val scene by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 260 else 200, if (leaving) 900 else 0), label = "scene")
+    val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 200 else 420), label = "words")
     val song = remember { PawMusic(context.applicationContext) }
-    val voices = remember { PawVoices(context.applicationContext) }
-    val sound by rememberUpdatedState(music)
     var view by remember { mutableStateOf<PawView?>(null) }
 
     LaunchedEffect(back) { if (back > 0) leaving = true }
     LaunchedEffect(Unit) { delay(8000); if (!ready) { failed = true; leaving = true } }
-    LaunchedEffect(leaving) {
-        if (leaving) {
-            PawStage.leave()
-            exit.animateTo(1f, tween(650, delayMillis = if (ready) 150 else 0, easing = FastOutSlowInEasing))
-            close()
-        }
-    }
+    LaunchedEffect(leaving) { if (leaving) { PawStage.leave(); delay(1200); close() } }
     LaunchedEffect(ready) { if (ready) { PawStage.begin(); delay(1200); settled = true } }
     LaunchedEffect(Unit) { while (true) { left = max(0L, (end - SystemClock.elapsedRealtime()) / 1000); delay(500) } }
     LaunchedEffect(ready, music, leaving) { song.music(ready && music && !leaving) }
@@ -684,7 +633,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         val provider = here.parent as? DialogWindowProvider
         val w = provider?.window ?: context.page()?.window; here.keepScreenOn = true
         val watch = object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityPaused(a: Activity) { if (a === context.page()) { song.quiet(); voices.quiet() } }
+            override fun onActivityPaused(a: Activity) { if (a === context.page()) song.quiet() }
             override fun onActivityResumed(a: Activity) { if (a === context.page() && ready && music) song.music(true) }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
@@ -709,7 +658,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
             val contrast = if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced else false; if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
             undo = { w.statusBarColor = s; w.navigationBarColor = n; bars.isAppearanceLightStatusBars = ls; bars.isAppearanceLightNavigationBars = ln; if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = contrast }
         }
-        onDispose { PawStage.end(); undo(); here.keepScreenOn = false; app?.unregisterActivityLifecycleCallbacks(watch); song.release(); voices.release() }
+        onDispose { PawStage.end(); undo(); here.keepScreenOn = false; app?.unregisterActivityLifecycleCallbacks(watch); song.release() }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -725,15 +674,15 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         }
     }) {
         val u = maxWidth / 392f
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown * (1f - exit.value); scaleX = 1f + 0.08f * exit.value; scaleY = scaleX }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene }) {
             AndroidView(
-                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; it.onCat = { cat -> if (sound && !leaving) voices.tapped(cat) }; view = it } },
+                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; view = it } },
                 update = { it.tone = tone },
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Box(Modifier.fillMaxWidth().height(u * 190).graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words }.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.55f to Color.Black.copy(alpha = 0.30f), 1f to Color.Transparent)))
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = u * 18, vertical = u * 10).graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.fillMaxWidth().height(u * 190).graphicsLayer { alpha = words }.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.55f to Color.Black.copy(alpha = 0.30f), 1f to Color.Transparent)))
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = u * 18, vertical = u * 10).graphicsLayer { alpha = words }, verticalAlignment = Alignment.CenterVertically) {
             PawButton(u, "Close", { leaving = true }) {
                 val r = size.width * 0.17f; val c = center; val w = size.width * 0.042f
                 drawLine(PawCream, Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r), w, StrokeCap.Round); drawLine(PawCream, Offset(c.x + r, c.y - r), Offset(c.x - r, c.y + r), w, StrokeCap.Round)
@@ -744,7 +693,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
                 Spacer(Modifier.height(u * 3))
                 Text(if (left > 0) "%d:%02d  ·  tap a cat to say hello".format(left / 60, left % 60) else "Time is up, stay as long as you like", color = PawCream.copy(alpha = 0.82f), fontFamily = PoppinsFamily, fontSize = small, maxLines = 1, textAlign = TextAlign.Center)
             }
-            PawButton(u, if (music) "Turn sound off" else "Turn sound on", { if (!leaving) { music = !music; prefs.edit().putBoolean("pets_music", music).apply() } }) {
+            PawButton(u, if (music) "Turn music off" else "Turn music on", { if (!leaving) { music = !music; prefs.edit().putBoolean("pets_music", music).apply() } }) {
                 val s = size.width; val w = s * 0.042f; val c = PawCream.copy(alpha = if (music) 1f else 0.55f)
                 drawCircle(c, s * 0.066f, Offset(s * 0.385f, s * 0.645f)); drawCircle(c, s * 0.066f, Offset(s * 0.625f, s * 0.595f))
                 drawLine(c, Offset(s * 0.432f, s * 0.64f), Offset(s * 0.432f, s * 0.37f), w, StrokeCap.Round); drawLine(c, Offset(s * 0.672f, s * 0.59f), Offset(s * 0.672f, s * 0.32f), w, StrokeCap.Round); drawLine(c, Offset(s * 0.432f, s * 0.37f), Offset(s * 0.672f, s * 0.32f), w * 1.7f, StrokeCap.Round)
@@ -754,7 +703,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         // the colour of the leaves
         val open by animateFloatAsState(if (palette) 1f else 0f, spring(0.78f, 420f), label = "palette")
         Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = u * 22).graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words }.height(u * 54).clip(CircleShape).background(Color.Black.copy(alpha = 0.46f)).border(u * 0.8f, PawCream.copy(alpha = 0.16f), CircleShape).padding(horizontal = u * 5),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = u * 22).graphicsLayer { alpha = words }.height(u * 54).clip(CircleShape).background(Color.Black.copy(alpha = 0.46f)).border(u * 0.8f, PawCream.copy(alpha = 0.16f), CircleShape).padding(horizontal = u * 5),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (i in PawTones.indices) {
@@ -1004,8 +953,8 @@ private fun buildCat(): PawMesh {
         }
         total += pos.size
     }
-    surface(BodyParts, false, 0.0125f, -0.475f, 0.27f, -0.02f, 0.34f, 0.12f)
-    surface(HeadParts, true, 0.0052f, 0.13f, 0.30f, 0.20f, 0.395f, 0.075f)
+    surface(BodyParts, false, 0.0095f, -0.475f, 0.27f, -0.02f, 0.34f, 0.12f)
+    surface(HeadParts, true, 0.0040f, 0.13f, 0.30f, 0.20f, 0.395f, 0.075f)
     val vb = pawBytes(out.size()); vb.put(out.toByteArray()); pawRewound(vb)
     val ib = pawBytes(idx.size * 2); idx.forEach { ib.putShort(it.toShort()) }; pawRewound(ib)
     return PawMesh(vb, ib, idx.size, CAT_STRIDE)
@@ -1096,13 +1045,11 @@ private class PawCats {
 
     fun start() { repeat(60) { step(0.033f) } }
 
-    /** Who was touched last. */
-    @Volatile var tapped = 0; private set
     /** A finger on the ground at (x, z). Returns true when it met a cat. */
     fun touch(x: Float, z: Float): Boolean {
         val c = all.minByOrNull { val q = hypot(it.x - x, it.z - 0.10f * it.size - z); q / (0.6f + 0.4f * it.size) } ?: return false
         if (hypot(c.x - x, c.z - 0.10f * c.size - z) > 0.13f + 0.10f * c.size) return false
-        c.ear = 1f; tapped = c.id; c.say = 1.15f; if (c.mood == PawMood.LEAP) return true
+        c.ear = 1f; if (c.mood == PawMood.LEAP) return true
         val up = pawCl(pawWrap(PI.toFloat() / 2 - c.heading), -1.1f, 1.1f); c.purr = 4f
         when (r.nextInt(5)) {
             0, 1 -> if (tucked(c.mood)) { c.lookTo = up; c.nodTo = 0.5f; c.lookLeft = 3f; c.left = max(c.left, 4f); c.beat = 9 } else set(c, PawMood.PET, 5f)
@@ -1224,7 +1171,7 @@ private class PawCats {
     }
 
     private fun think(c: PawCat, dt: Float) {
-        c.left -= dt; c.since += dt; c.purr = max(0f, c.purr - dt); c.ear = max(0f, c.ear - dt * 2.2f); c.eyesTo = 1f; c.want[TILT] = 0f; c.say = max(0f, c.say - dt * 1.3f); c.mouthTo = min(1f, c.say * 1.4f); c.lookLeft -= dt
+        c.left -= dt; c.since += dt; c.purr = max(0f, c.purr - dt); c.ear = max(0f, c.ear - dt * 2.2f); c.eyesTo = 1f; c.want[TILT] = 0f; c.mouthTo = c.say; c.lookLeft -= dt
         if (c.lookLeft < 0f) {                               // a quick look somewhere, then a long calm one
             c.lookLeft = 1.4f + 4f * r.nextFloat(); val u = r.nextFloat()
             if (u < 0.42f) { c.lookTo = pawCl(pawWrap(PI.toFloat() / 2 - c.heading), -1.0f, 1.0f); c.nodTo = 0.50f }
@@ -1671,17 +1618,16 @@ void skin(vec3 p, vec3 n, vec3 t, out vec3 P, out vec3 Nn, out vec3 T) {
 """
 private val CatV = PAW_LIGHT + CAT_SKIN + """
 uniform mat4 uVP; uniform float uFur, uSize, uShell;
-out vec3 vP, vN, vT, vQ, vR, vL; out float vFur, vSun;
+out vec3 vP, vN, vT, vQ, vR, vL; out float vFur;
 void main() {
   vec3 P, N, T; skin(aPos, aNor, aLie.xyz, P, N, T);
   float len = uFur * aLie.w * uSize, h = uShell;
   vec3 lay = T - vec3(0.0, 0.18, 0.0);
   P += N * len * h * (1.0 - 0.34 * h) + lay * len * h * h * 0.80;
-  vSun = mix(0.06, 1.0, pets(inSun(P + N * 0.008), 3.0, 0.0030));      // soft enough to be known only at the corners
   vP = P; vN = N; vT = normalize(T + N * 0.55 + 1e-4); vQ = aPos; vR = aNor; vL = aLie.xyz; vFur = aLie.w * uFur; gl_Position = uVP * vec4(P, 1.0);
 }"""
 private fun catF(taps: Int) = PAW_LIGHT + "const int TAPS = $taps;\n" + """
-in vec3 vP, vN, vT, vQ, vR, vL; in float vFur, vSun;
+in vec3 vP, vN, vT, vQ, vR, vL; in float vFur;
 uniform sampler3D uHair; uniform float uShell, uFur, uMouth, uSeed, uOpen; uniform int uCoat; uniform vec3 uGold;
 out vec4 o;
 const vec3 WHITE = vec3(0.69, 0.655, 0.61), ORANGE = vec3(0.520, 0.185, 0.040), SAND = vec3(0.660, 0.350, 0.135), CREAM = vec3(0.72, 0.50, 0.28), GREY = vec3(0.150, 0.143, 0.146), COAL = vec3(0.0125, 0.0110, 0.0115);
@@ -1743,7 +1689,7 @@ void main() {
   float open = uMouth * smoothstep(0.032, 0.036, h.x) * (1.0 - smoothstep(0.0085, 0.012, length(vec2((h.y + 0.0345) * 1.5, p.z)))); vec3 gape = mix(vec3(0.42, 0.10, 0.09), vec3(0.05, 0.008, 0.008), smoothstep(-0.038, -0.030, h.y)); c = mix(c, gape, open);
   float eye = length((h - vec3(0.0335, 0.0115, sign(p.z) * 0.0220)) * vec3(0.7, 1.15, 1.0)); c *= 1.0 - 0.18 * (1.0 - smoothstep(0.0090, 0.0150, eye)); c = mix(c, c * 0.55, (1.0 - smoothstep(0.0008, 0.0026, abs(h.y - 0.0045 + 1.1 * (0.0135 - az)))) * step(0.0085, az) * step(az, 0.0140) * step(0.03, h.x) * (1.0 - dark));      // the corner of the eye runs towards the nose
   float toe = step(p.y, 0.020) * step(-0.17, p.x) * (1.0 - smoothstep(0.0, 0.0022, abs(fract((az - 0.036 + (p.x < 0.0 ? -0.006 : 0.0)) / 0.0092) - 0.5) * 0.0092)); c *= 1.0 - 0.35 * toe * step(0.1, abs(p.x));
-  float sun = vSun;
+  vec3 q0 = inSun(vP + N * 0.008); float sun = mix(0.06, 1.0, pets(q0, 3.0, 0.0030));
   float nl = dot(N, uSun), wrapd = clamp((nl + 0.28) / 1.28, 0.0, 1.0);
   float occ = mix(0.45, 1.0, uShell) * mix(0.55, 1.0, smoothstep(0.0, 0.10, vP.y)); occ = mix(1.0, occ, 0.75);
   vec3 L = c * SUN * wrapd * wrapd * sun + c * (SKY * (0.62 + 0.38 * N.y) + uGold * (0.42 - 0.38 * N.y)) * occ;
@@ -1864,7 +1810,6 @@ private val pawParts: PawParts by lazy {
 
 /** The carpet painted for one framing: a lit and a shaded picture per colour slot, and its depth. Slot 0 is always gold. */
 private class PawGround {
-    var step = 0
     var w = 0; var h = 0; var tall = 1f
     val camera = PawCamera()
     val lit = IntArray(3); val dim = IntArray(3); val tone = intArrayOf(-1, -1, -1)
@@ -1872,7 +1817,7 @@ private class PawGround {
     fun slot(t: Int) = if (t == 0) (if (tone[0] == 0) 0 else -1) else if (tone[1] == t) 1 else if (tone[2] == t) 2 else -1
 }
 
-private const val PIECE = 1000
+private const val PIECE = 2500
 
 /**
  * Draws everything. It lives exactly as long as one GL context and all calls come from the stage's thread.
@@ -1881,7 +1826,7 @@ private const val PIECE = 1000
  * between them never rebakes. The floor shader reprojects a ground to whatever camera is looking, which is what
  * lets the intro and the exit move the camera over the full ground.
  */
-private class PawRenderer(private val parts: PawParts, val world: PawWorld) {
+private class PawRenderer(private val parts: PawParts, private val q: SceneQuality, val world: PawWorld) {
     val camera = PawCamera()
     val coverGround = PawGround(); val fullGround = PawGround()
     var target = 0
@@ -1890,11 +1835,9 @@ private class PawRenderer(private val parts: PawParts, val world: PawWorld) {
     private lateinit var eyeP: PawProgram; private lateinit var hairP: PawProgram; private lateinit var leafS: PawProgram; private lateinit var catS: PawProgram
     private var quad = 0; private var catVao = 0; private var bedVao = 0; private var eyeVao = 0; private var eyeCount = 0; private var hairVao = 0; private var hairCount = 0
     private var bedVbo = 0; private var bedCount = 0; private var looseVao = 0; private var looseVbo = 0; private var looseVersion = 0
-    private var wool = 0; private var shadeMap = 0; private var shadeFbo = 0; private var bedShade = 0; private var bedShadeFbo = 0; private val map = 768
+    private var wool = 0; private var shadeMap = 0; private var shadeFbo = 0; private var bedShade = 0; private var bedShadeFbo = 0; private val map = q.shadow
     private val sunVP = FloatArray(16); private val sun = FloatArray(3); private val tones = FloatArray(24); private val spot = FloatArray(2)
-    private val leaf = parts.far
-    /** Samples per pixel when the ground is painted. */
-    private val bakeSamples = 2
+    private val leaf = if (q == SceneQuality.SMOOTH) parts.far else parts.leaf
     private var bakeFbo = 0; private val bakeBuffers = IntArray(2); private var bakeW = 0; private var bakeH = 0
     private val looseBuffer = pawBytes(world.loose.data.size * 4)
 
@@ -1913,7 +1856,7 @@ private class PawRenderer(private val parts: PawParts, val world: PawWorld) {
     }
 
     fun create() {
-        leafP = PawProgram(LeafV, LeafF); soilP = PawProgram(SoilV, SoilF); floorP = PawProgram(ScreenV, FloorF); catP = PawProgram(CatV, catF(2)); blobP = PawProgram(BlobV, BlobF)
+        leafP = PawProgram(LeafV, LeafF); soilP = PawProgram(SoilV, SoilF); floorP = PawProgram(ScreenV, FloorF); catP = PawProgram(CatV, catF(if (q == SceneQuality.SMOOTH) 2 else 4)); blobP = PawProgram(BlobV, BlobF)
         eyeP = PawProgram(EyeV, EyeF); hairP = PawProgram(WhiskerV, WhiskerF); leafS = PawProgram(LeafShadeV, NothingF); catS = PawProgram(CatShadeV, NothingF)
         val q = pawBytes(32); floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f).forEach { q.putFloat(it) }; pawRewound(q)
         quad = gen(GL::glGenVertexArrays); GL.glBindVertexArray(quad); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, gen(GL::glGenBuffers)); GL.glBufferData(GL.GL_ARRAY_BUFFER, 32, q, GL.GL_STATIC_DRAW)
@@ -1962,7 +1905,7 @@ private class PawRenderer(private val parts: PawParts, val world: PawWorld) {
     /** Lays the one carpet which both pictures share, and paints its shadows. */
     fun lay() {
         val x = world.halfX + 0.1f; val z0 = world.zTop - 0.1f; val z1 = world.zLow + 0.15f
-        bedCount = min(SceneLook.LEAVES, (2f * x * (z1 - z0) * 2000f).toInt())
+        bedCount = min(q.leaves, (2f * x * (z1 - z0) * 2000f).toInt())
         val bed = buildCarpet(bedCount, -x, x, z0, z1); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, bedVbo); GL.glBufferData(GL.GL_ARRAY_BUFFER, bed.capacity(), bed, GL.GL_STATIC_DRAW)
         aimSun(world.halfX + 0.12f, world.zTop - 0.12f, world.zLow + 0.12f)
         openShade(bedShadeFbo); light(leafS, camera); many(bedVao, leaf.count, bedCount)
@@ -1970,13 +1913,10 @@ private class PawRenderer(private val parts: PawParts, val world: PawWorld) {
 
     private fun texture(format: Int, w: Int, h: Int, filter: Int): Int { val t = gen(GL::glGenTextures); GL.glActiveTexture(GL.GL_TEXTURE0 + 7); GL.glBindTexture(GL.GL_TEXTURE_2D, t); GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, format, w, h); params(filter); return t }
 
-    /** Bakes the gold ground for a picture of this size. One small part per call, so that no phone has to do it all at once; true when it is complete. [tall] extends it downwards. */
-    fun ready(g: PawGround, w: Int, h: Int, tall: Float): Boolean {
+    /** Bakes the gold ground for a picture of this size. Does nothing when it is already there. [tall] extends it downwards. */
+    fun ready(g: PawGround, w: Int, h: Int, tall: Float) {
         val high = (h * tall).roundToInt()
-        if (g.w == w && g.h == high) {
-            if (g.tone[0] == 0) return true
-            piece(g, 0, 0, g.step++); return g.tone[0] == 0
-        }
+        if (g.w == w && g.h == high && g.tone[0] == 0) return
         if (g.fbo != 0) {
             GL.glDeleteTextures(3, g.lit, 0); GL.glDeleteTextures(3, g.dim, 0); GL.glDeleteTextures(1, intArrayOf(g.far), 0)
             GL.glDeleteFramebuffers(1, intArrayOf(g.fbo), 0)
@@ -1986,14 +1926,11 @@ private class PawRenderer(private val parts: PawParts, val world: PawWorld) {
         g.camera.set(if (tall > 1f) FullPose[0] else CoverPose[0], if (tall > 1f) FullPose[1] else CoverPose[1], if (tall > 1f) FullPose[2] else CoverPose[2], 1f, w / high.toFloat(), 0.5f, 0.5f * h / high)
         g.far = texture(GL.GL_DEPTH_COMPONENT24, w, high, GL.GL_NEAREST)
         g.fbo = gen(GL::glGenFramebuffers)
-        g.step = 0; g.tone[0] = -1
-        // both share one easel: a picture which is only half done starts again
-        for (o in arrayOf(coverGround, fullGround)) if (o !== g && o.tone[0] != 0) o.step = 0
-        return false
+        bake(g, 0, 0)
     }
 
     fun pieces() = 2 * ((bedCount + PIECE - 1) / PIECE)
-    fun bake(g: PawGround, slot: Int, tone: Int) { g.tone[slot] = -1; for (i in 0 until pieces()) { piece(g, slot, tone, i); GL.glFinish() } }
+    fun bake(g: PawGround, slot: Int, tone: Int) { g.tone[slot] = -1; for (i in 0 until pieces()) piece(g, slot, tone, i) }
 
     /** One part of a bake: first the sunny picture, then the shaded one, a few thousand leaves at a time. */
     fun piece(g: PawGround, slot: Int, tone: Int, step: Int) {
@@ -2028,7 +1965,7 @@ private class PawRenderer(private val parts: PawParts, val world: PawWorld) {
         if (bakeFbo != 0 && bakeW == w && bakeH == h) { GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, bakeFbo); return }
         putAway(); bakeW = w; bakeH = h; bakeFbo = gen(GL::glGenFramebuffers); GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, bakeFbo)
         for ((i, f) in intArrayOf(GL.GL_RGBA8, GL.GL_DEPTH_COMPONENT24).withIndex()) {
-            bakeBuffers[i] = gen(GL::glGenRenderbuffers); GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, bakeBuffers[i]); GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, bakeSamples, f, w, h)
+            bakeBuffers[i] = gen(GL::glGenRenderbuffers); GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, bakeBuffers[i]); GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, 4, f, w, h)
             GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, if (i == 0) GL.GL_COLOR_ATTACHMENT0 else GL.GL_DEPTH_ATTACHMENT, GL.GL_RENDERBUFFER, bakeBuffers[i])
         }
     }
