@@ -14,6 +14,7 @@ import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.SoundPool
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -104,6 +105,8 @@ private class PawView(context: Context, val full: Boolean, private val onShown: 
     @Volatile var atX = 0; private set
     @Volatile var atY = 0; private set
     private fun locate() { val at = IntArray(2); getLocationOnScreen(at); atX = at[0]; atY = at[1] }
+    /** Called on the main thread with the cat which was tapped. */
+    @Volatile var onCat: ((Int) -> Unit)? = null
     val showing get() = awake && windowShown && viewShown && focused
 
     init { PawStage.bind(context); surfaceTextureListener = this; isOpaque = true }
@@ -400,7 +403,7 @@ private object PawStage {
             val touch = touches.poll() ?: break
             if (world.leaving) continue
             val hit = world.touch(r.camera, touch)
-            if (touch[4] > 0.5f) s.view.post { s.view.performHapticFeedback(if (hit) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) }
+            if (touch[4] > 0.5f) s.view.post { s.view.performHapticFeedback(if (hit) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP); if (hit) s.view.onCat?.invoke(world.cats.tapped) }
         }
         r.frame(ground, w, h, world.from, world.to, r.waveRadius(world), governor.layers(q.catLayers))
         show(s)
@@ -560,6 +563,21 @@ private class PawMusic(private val context: Context) {
     fun release() { music?.release(); music = null }
 }
 
+/** One real meow: every cat answers with the same recording, a little higher or lower. */
+private class PawVoices(context: Context) {
+    private val pool = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
+    private val meow = pool.load(context, R.raw.cat_meow_1, 1)
+    private val pitch = floatArrayOf(0.94f, 1.06f, 0.84f, 0.90f, 1.00f, 1.14f)
+    private var last = 0L
+    fun tapped(cat: Int) {
+        val now = SystemClock.elapsedRealtime(); if (now - last < 350) return
+        last = now
+        pool.play(meow, 0.55f, 0.55f, 2, 0, pitch[cat % pitch.size] * (0.97f + 0.06f * Random.nextFloat()))
+    }
+    fun quiet() { pool.autoPause() }
+    fun release() { pool.release() }
+}
+
 // ---------------------------------------------------------------- the pages
 
 const val PETS_TITLE = "Paws & Ginkgo"
@@ -618,6 +636,8 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     val scene by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 260 else 200, if (leaving) 900 else 0), label = "scene")
     val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 200 else 420), label = "words")
     val song = remember { PawMusic(context.applicationContext) }
+    val voices = remember { PawVoices(context.applicationContext) }
+    val sound by rememberUpdatedState(music)
     var view by remember { mutableStateOf<PawView?>(null) }
 
     LaunchedEffect(back) { if (back > 0) leaving = true }
@@ -633,7 +653,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         val provider = here.parent as? DialogWindowProvider
         val w = provider?.window ?: context.page()?.window; here.keepScreenOn = true
         val watch = object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityPaused(a: Activity) { if (a === context.page()) song.quiet() }
+            override fun onActivityPaused(a: Activity) { if (a === context.page()) { song.quiet(); voices.quiet() } }
             override fun onActivityResumed(a: Activity) { if (a === context.page() && ready && music) song.music(true) }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
@@ -658,7 +678,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
             val contrast = if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced else false; if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
             undo = { w.statusBarColor = s; w.navigationBarColor = n; bars.isAppearanceLightStatusBars = ls; bars.isAppearanceLightNavigationBars = ln; if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = contrast }
         }
-        onDispose { PawStage.end(); undo(); here.keepScreenOn = false; app?.unregisterActivityLifecycleCallbacks(watch); song.release() }
+        onDispose { PawStage.end(); undo(); here.keepScreenOn = false; app?.unregisterActivityLifecycleCallbacks(watch); song.release(); voices.release() }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -676,7 +696,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         val u = maxWidth / 392f
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = scene }) {
             AndroidView(
-                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; view = it } },
+                factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; it.onCat = { cat -> if (sound && !leaving) voices.tapped(cat) }; view = it } },
                 update = { it.tone = tone },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1046,10 +1066,12 @@ private class PawCats {
     fun start() { repeat(60) { step(0.033f) } }
 
     /** A finger on the ground at (x, z). Returns true when it met a cat. */
+    @Volatile var tapped = 0; private set
+
     fun touch(x: Float, z: Float): Boolean {
         val c = all.minByOrNull { val q = hypot(it.x - x, it.z - 0.10f * it.size - z); q / (0.6f + 0.4f * it.size) } ?: return false
         if (hypot(c.x - x, c.z - 0.10f * c.size - z) > 0.13f + 0.10f * c.size) return false
-        c.ear = 1f; if (c.mood == PawMood.LEAP) return true
+        c.ear = 1f; tapped = c.id; if (c.mood == PawMood.LEAP) return true
         val up = pawCl(pawWrap(PI.toFloat() / 2 - c.heading), -1.1f, 1.1f); c.purr = 4f
         when (r.nextInt(5)) {
             0, 1 -> if (tucked(c.mood)) { c.lookTo = up; c.nodTo = 0.5f; c.lookLeft = 3f; c.left = max(c.left, 4f); c.beat = 9 } else set(c, PawMood.PET, 5f)
