@@ -1,5 +1,6 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.compose.runtime.rememberUpdatedState
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,9 +35,10 @@ private const val FrameWidth = 120
 private const val FrameHeight = 267
 private const val Tile = 256
 
-/** Dense drifting fog, soft glows breaking through and slow shadows. */
+/** Dense drifting fog, soft glows breaking through and slow shadows. While [hold] is true it stands still and costs nothing. */
 @Composable
-fun TimerBackground(animated: Boolean = true, visible: Boolean = true) {
+fun TimerBackground(animated: Boolean = true, visible: Boolean = true, hold: () -> Boolean = { false }) {
+    val held by rememberUpdatedState(hold)
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(animated) {
@@ -54,14 +56,16 @@ fun TimerBackground(animated: Boolean = true, visible: Boolean = true) {
         val buffers = List(2) { Bitmap.createBitmap(FrameWidth, FrameHeight, Bitmap.Config.ARGB_8888) }
         val images = buffers.map { it.asImageBitmap() }
         var back = 0
-        val start = withFrameNanos { it }
+        var gone = 0f       // seconds of drift, without the times it was held
         var last = 0L
         while (true) {
             val now = withFrameNanos { it }
-            // First frame right away; then about 25 a second (the fog drifts slowly).
-            if (last != 0L && now - last < 40_000_000L) continue
+            // First frame right away; then about 15 a second (the fog drifts slowly).
+            if (last != 0L && held()) { last = now; continue }
+            if (last != 0L && now - last < 64_000_000L) continue
+            if (last != 0L) gone += ((now - last) / 1_000_000_000f).coerceAtMost(0.2f)
             last = now
-            val seconds = (now - start) / 1_000_000_000f * FogSpeed
+            val seconds = gone * FogSpeed
             withContext(Dispatchers.Default) { fog.render(seconds, pixels) }
             buffers[back].setPixels(pixels, 0, FrameWidth, 0, 0, FrameWidth, FrameHeight)
             frame = images[back]

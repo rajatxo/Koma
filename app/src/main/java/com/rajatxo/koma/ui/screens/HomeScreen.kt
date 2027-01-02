@@ -1,5 +1,7 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.compose.ui.graphics.nativeCanvas
+import android.os.Build
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -107,6 +109,7 @@ fun HomeScreen() {
         val watchR = with(LocalDensity.current) { watchRadius(width.toPx().roundToInt().toFloat()) }
         LaunchedEffect(watchR) {
             launch(Dispatchers.Default) { warmTimerBackground() }
+            warmWatch(context, watchR)
             warmChains(watchR, context.cacheDir)
         }
 
@@ -404,10 +407,12 @@ private fun request(radius: Float, cacheDir: File?): Deferred<ChainScene> = sync
     builder.async {
         val loaded = cacheDir?.let { loadScene(radius, it) }
         if (loaded != null) {
+            loaded.toScreen()
             cached = radius to loaded
             return@async loaded
         }
         val scene = buildScene(radius / 388f)
+        scene.toScreen()
         cached = radius to scene
         if (cacheDir != null) builder.launch {
             // Save after the first frames settle, so the encode doesn't jank the reveal.
@@ -527,6 +532,18 @@ fun ChainScene.withGold(): ChainScene = ChainScene(
     farRight = (farRight as Layer).gilded(),
 )
 
+// The gold chains are made once and kept, so the page does not gild them again on every visit.
+@Volatile private var gilded: Pair<ChainScene, ChainScene>? = null
+
+/** The gold version of this scene, if it is already there. */
+fun ChainScene.goldNow(): ChainScene? = gilded?.takeIf { it.first === this }?.second
+
+/** Makes the gold version, or returns the one made before. Call it off the main thread. */
+fun ChainScene.goldOnce(): ChainScene = goldNow() ?: withGold().also { it.toScreen(); gilded = this to it }
+
+/** Hands the pictures to the graphics chip early, so the first frame does not have to. */
+private fun ChainScene.toScreen() = parts().forEach { (_, l) -> l.image.prepareToDraw(); l.gold?.prepareToDraw() }
+
 /**
  * Seconds since the page opened; starts once the chains are ready. [startAt] starts the clock
  * further along, which skips the opening camera move and the sway settling.
@@ -536,15 +553,16 @@ fun rememberChainTime(ready: Boolean, startAt: Float = 0f, motion: Boolean = tru
     val time = remember { mutableFloatStateOf(startAt) }
     LaunchedEffect(ready, motion) {
         if (!ready) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        var last = 0L
+        var gone = 0f
+        var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            val sinceStart = now - start
             // Full rate through the opening move, then 30 fps for the slow idle drift.
-            if (sinceStart >= 2_500_000_000L && last != 0L && now - last < 33_000_000L) continue
+            if (gone >= 2.5f && now - last < 30_000_000L) continue
+            // A slow frame (the page being built) makes the camera wait, it does not skip the move.
+            gone += ((now - last) / 1_000_000_000f).coerceIn(0f, if (gone < 2.5f) 0.034f else 0.1f)
             last = now
-            val next = startAt + sinceStart / 1_000_000_000f
+            val next = startAt + gone
             // Reduce motion: play the opening move once, then freeze sway and dust.
             if (!motion && next >= IntroSeconds) {
                 time.floatValue = maxOf(startAt, IntroSeconds)
@@ -1044,6 +1062,47 @@ private val wearMask: ImageBitmap by lazy {
     Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
+private const val CutSize = 512
+private const val CutStep = 0.003f     // the patches grow in steps this small
+
+/** The noise of [wearMask] at twice the size, as plain bytes. */
+private val wearBytes: ByteArray by lazy {
+    val small = wearMask.asAndroidBitmap()
+    val big = Bitmap.createScaledBitmap(small, CutSize, CutSize, true)
+    val px = IntArray(CutSize * CutSize)
+    big.getPixels(px, 0, CutSize, 0, 0, CutSize, CutSize)
+    ByteArray(px.size) { (px[it] ushr 24).toByte() }
+}
+
+/** The patches for one amount of gold, as a small picture which every layer shares. */
+private class GoldCut(val step: Int) {
+    val mask: Bitmap = run {
+        val threshold = step * CutStep * (1f + 1f / 8f) * 255f
+        val table = ByteArray(256) { (8f * (threshold - it)).coerceIn(0f, 255f).toInt().toByte() }
+        val source = wearBytes
+        val out = ByteArray(source.size) { table[source[it].toInt() and 255] }
+        Bitmap.createBitmap(CutSize, CutSize, Bitmap.Config.ALPHA_8).apply { copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(out)) }
+    }
+}
+
+private var cut: GoldCut? = null
+private val goldPaints = java.util.WeakHashMap<ImageBitmap, android.graphics.Paint>()
+
+/** The metal as a paint. The patches are drawn with it, so gold lands only where the silver has worn off. */
+private fun goldBrush(gold: ImageBitmap, amount: Float): android.graphics.Paint {
+    val step = (amount / CutStep).roundToInt()
+    if (cut?.step != step) cut = GoldCut(step)
+    return goldPaints.getOrPut(gold) {
+        val clamp = android.graphics.Shader.TileMode.CLAMP
+        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+            // the gold is laid out in the mask's own size, so both always line up
+            shader = android.graphics.BitmapShader(gold.asAndroidBitmap(), clamp, clamp).apply {
+                setLocalMatrix(android.graphics.Matrix().apply { setScale(CutSize / gold.width.toFloat(), CutSize / gold.height.toFloat()) })
+            }
+        }
+    }
+}
+
 /** Draws [silver], with patches of [gold] showing through; [amount] runs from 0 to 1. */
 fun DrawScope.goldReveal(
     silver: ImageBitmap, gold: ImageBitmap?, amount: Float,
@@ -1062,6 +1121,19 @@ fun DrawScope.goldReveal(
         return
     }
     draw(silver)
+    if (Build.VERSION.SDK_INT >= 28) {
+        // One pass straight onto the screen: no extra layer as big as the picture.
+        val native = drawContext.canvas.nativeCanvas
+        if (amount < CutStep / 2f) return      // the first seconds of a session: nothing to see yet
+        val brush = goldBrush(gold, amount)
+        brush.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        native.save()
+        native.translate(dstOffset.x.toFloat(), dstOffset.y.toFloat())
+        native.scale(dstSize.width / CutSize.toFloat(), dstSize.height / CutSize.toFloat())
+        cut?.let { native.drawBitmap(it.mask, 0f, 0f, brush) }
+        native.restore()
+        return
+    }
     val bounds = Rect(
         dstOffset.x.toFloat(), dstOffset.y.toFloat(),
         (dstOffset.x + dstSize.width).toFloat(), (dstOffset.y + dstSize.height).toFloat(),

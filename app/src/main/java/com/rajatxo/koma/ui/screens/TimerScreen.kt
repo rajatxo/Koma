@@ -1,5 +1,11 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.FloatState
+import androidx.compose.animation.core.Easing
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -162,19 +168,34 @@ var timerIsFullScreen by mutableStateOf(false)
     private set
 
 private const val FullScreenMillis = 1300     // same feel as the page opening
+private val FullScreenEase = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)
 private const val HeadFadeOutMillis = 160     // the full-screen words leave in a blink, not with the glide
+
+/** Glides to [target]. A slow frame makes it wait for a moment instead of jumping ahead. */
+@Composable
+private fun rememberGlide(target: Float, millis: Int, ease: Easing): FloatState {
+    val value = remember { mutableFloatStateOf(target) }
+    LaunchedEffect(target) {
+        val from = value.floatValue
+        if (from == target) return@LaunchedEffect
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) { value.floatValue = target; return@LaunchedEffect }
+        var gone = 0f
+        var last = withFrameNanos { it }
+        while (gone < millis) withFrameNanos { now ->
+            gone += ((now - last) / 1_000_000f).coerceIn(0f, 34f)
+            last = now
+            value.floatValue = from + (target - from) * ease.transform((gone / millis).coerceAtMost(1f))
+        }
+        value.floatValue = target
+    }
+    return value
+}
 
 @Composable
 fun TimerScreen() {
     val context = LocalContext.current
     val resources = context.resources
     val view = LocalView.current
-    // Decode off the main thread so launch draws the splash without waiting for the big PNG.
-    val watch by produceState<ImageBitmap?>(null, resources) {
-        value = withContext(Dispatchers.Default) {
-            BitmapFactory.decodeResource(resources, R.drawable.watch_silver).asImageBitmap()
-        }
-    }
     // A run that outlived this process (task swiped away, phone restarted) is read once, before
     // the first frame, so the page opens on the session instead of working its way back to it.
     // shortcut: a break in progress is not saved, so a run restored mid-break loses that pause
@@ -223,7 +244,7 @@ fun TimerScreen() {
     val elapsed = if (running) ((clock - startedAt) / 1000f * Speed).coerceIn(0f, total) else 0f
     val breakLeft = if (onBreak) ceil((breakEnd - now) / 1000f).toInt().coerceAtLeast(0) else 0
 
-    LaunchedEffect(startedAt) {
+    LaunchedEffect(startedAt, breakEnd) {
         while (startedAt > 0L) {
             now = SystemClock.elapsedRealtime()
             if (breakEnd > 0L) {
@@ -237,7 +258,9 @@ fun TimerScreen() {
                 done = true
                 startedAt = 0L
             }
-            delay(50)
+            // The page only changes when the second does, so it wakes up once a second, right on the second.
+            val turn = if (breakEnd > 0L) breakEnd - now else 1000L - (now - startedAt)
+            delay(if (Speed != 1f) 50L else turn.mod(1000L) + 4L)
         }
     }
 
@@ -277,6 +300,7 @@ fun TimerScreen() {
     }
     val chime = remember { DoneChime(context) }
     DisposableEffect(Unit) { onDispose { chime.release() } }
+    LaunchedEffect(running) { if (running) chime.load() }
     LaunchedEffect(done) {
         if (done) {
             musicOn = false      // the track is already silent: the note goes grey
@@ -314,14 +338,10 @@ fun TimerScreen() {
         }
     }
 
-    val progress = animateFloatAsState(
-        targetValue = if (full) 1f else 0f,
-        animationSpec = tween(FullScreenMillis, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)),
-        label = "fullScreen",
-    )
-    val showControls by remember { derivedStateOf { progress.value < 0.999f } }
+    val progress = rememberGlide(if (full) 1f else 0f, FullScreenMillis, FullScreenEase)
+    val showControls by remember { derivedStateOf { progress.floatValue < 0.999f } }
     // stays composed while the page fades back out, so the exit is the reverse of the entry
-    val fullUi by remember { derivedStateOf { full || progress.value > 0.001f } }
+    val fullUi by remember { derivedStateOf { full || progress.floatValue > 0.001f } }
     // the cross, name, music icon, quote and capsule: fade in with the page, out fast on the cross
     val headFade = remember { Animatable(0f) }
     LaunchedEffect(full) {
@@ -348,14 +368,6 @@ fun TimerScreen() {
         else -> 0f
     }
     val session = animateFloatAsState(progressNow, tween<Float>(if (running) 120 else 900), label = "session")
-    var watchGold by remember { mutableStateOf<ImageBitmap?>(null) }
-    // Pay the gold conversion cost off-screen, so the first full-screen animation stays smooth.
-    LaunchedEffect(watch) {
-        val source = watch ?: return@LaunchedEffect
-        if (watchGold == null) {
-            watchGold = withContext(Dispatchers.Default) { goldCopy(source.asAndroidBitmap()) }
-        }
-    }
     // the cross ends the focus and goes back to the timer page
     val leave = {
         runCatching { funTrack?.pause() }
@@ -392,13 +404,12 @@ fun TimerScreen() {
         }
     }
 
-    // Seconds left, as shown on the dial. It glides when a time is picked.
-    val shown by animateFloatAsState(
+    // Seconds left, as shown on the dial. It glides when a time is picked. Read only while drawing.
+    val shown = animateFloatAsState(
         targetValue = if (done) 0f else total - elapsed,
         animationSpec = if (running) snap<Float>() else tween<Float>(700),
         label = "remaining",
     )
-    val hourAngle by animateFloatAsState(-floor((shown + 0.5f) / 3600f) * 30f, label = "hour")
 
     // The words on the full screen page.
     val title = if (tag == TagPlaceholder || tag == "Others") "Focus Session" else "$tag Session"
@@ -417,15 +428,17 @@ fun TimerScreen() {
         )
 
         val chains by rememberChainScene(r)
+        // Painted once and kept, so coming back to the page finds it ready.
+        val watch by produceState(WatchStore.now(r), r) { if (value == null) value = WatchStore.request(resources, r).await() }
         // The watch, fog and chains appear as one picture. If any part is still loading,
         // hold the fog back rather than showing fog first and the clock arriving later.
         val ready = chains != null && watch != null
-        TimerBackground(animated = !reduceMotion, visible = ready)
-        var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
+        var goldChains by remember(chains) { mutableStateOf(chains?.goldNow()) }
         LaunchedEffect(chains) {
             val scene = chains ?: return@LaunchedEffect
             if (goldChains == null) {
-                goldChains = withContext(Dispatchers.Default) { scene.withGold() }
+                delay(1500)      // not while the watch is flying in
+                goldChains = withContext(Dispatchers.Default) { scene.goldOnce() }
             }
         }
         val shownChains = goldChains ?: chains
@@ -435,45 +448,43 @@ fun TimerScreen() {
         }
         // A session restored mid-run skips the opening camera move: re-entering the full screen
         // should not look like the watch is still settling.
-        val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
+        val still = reduceMotion || SceneQualityStore.get(context).label == "Very light"
+        val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !still)
+        // The fog holds its breath during the two big moves: nobody sees it, and the phone has its hands free.
+        Box(Modifier.fillMaxSize().zIndex(-1f)) {
+            TimerBackground(
+                animated = !still, visible = ready,
+                hold = { chainTime.floatValue < 1.3f || (progress.floatValue > 0f && progress.floatValue < 1f) },
+            )
+        }
 
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
             if (sceneIn.value <= 0.001f) return@Canvas
-            val watchBitmap = watch ?: return@Canvas
+            val watchArt = watch ?: return@Canvas
             val t = chainTime.floatValue
-            val m = progress.value
+            val m = progress.floatValue
             val gold = goldAmount(session.value)
             chainsBehind(shownChains, t, c, r, m, gold)
             fullMotion(c, m) { watchMotion(t, c) {
-                goldReveal(
-                    watchBitmap, watchGold, gold,
-                    dstOffset = IntOffset((c.x - r * 1.05f).roundToInt(), (c.y - r * 1.75f).roundToInt()),
-                    dstSize = IntSize((r * 2.1f).roundToInt(), (r * 2.8f).roundToInt()),
+                watch(
+                    watchArt, c, r, gold,
+                    FaceState(
+                        seconds = when {
+                            minutes >= 0 || done -> shown.value
+                            running -> floor(elapsed + 0.01f)          // endless counts up
+                            else -> -1f
+                        },
+                        word = when {
+                            done -> FaceWord.Done
+                            onBreak -> FaceWord.Break
+                            !running -> FaceWord.Ready
+                            minutes < 0 -> FaceWord.Endless
+                            shown.value > 3599f -> FaceWord.Hours
+                            else -> FaceWord.Minutes
+                        },
+                        done = done, running = running && !onBreak, music = musicOn,
+                    ),
                 )
-                val d = r * Dial
-
-                // Colour arcs are parked for now — plain ticks.
-                dial(c, d)
-                ticks(c, d) { null }
-                numbers(c, d)
-
-                hand(c, d, hourAngle, 0.52f, HourShape)
-                hand(c, d, -shown / 10f, 0.73f, MinuteShape)
-                rotate(if (running) -shown * 6f else 0f, c) {
-                    val base = c + Offset(0f, d * 0.18f)
-                    val tip = c - Offset(0f, d * 0.72f)
-                    drawLine(
-                        brush = Brush.linearGradient(listOf(Color(0xFF141618), FocusGold), start = base, end = tip),
-                        start = base, end = tip, strokeWidth = d * 0.008f, cap = StrokeCap.Round,
-                    )
-                }
-                drawCircle(Color(0xFF5A5E64), d * 0.045f, c)
-                drawCircle(Ink, d * 0.018f, c)
-                glass(c, r * Dial)
-                // polished edge of the case catching the light
-                crescent(c, r * 0.965f, 288f, 58f, r * 0.040f, 0.12f)
-                crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
-                crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             } }
             chainsFront(shownChains, t, c, r, m, gold)
             goldDust(t, session.value, r, m)
@@ -488,7 +499,7 @@ fun TimerScreen() {
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(maxHeight * 0.55f)
-                .graphicsLayer { alpha = 1f - progress.value }
+                .graphicsLayer { alpha = 1f - progress.floatValue }
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,      // 45% down
@@ -506,7 +517,7 @@ fun TimerScreen() {
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(maxHeight * 0.30f)
-                .graphicsLayer { alpha = progress.value }
+                .graphicsLayer { alpha = progress.floatValue }
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
@@ -545,8 +556,8 @@ fun TimerScreen() {
                         ),
                     )   // Start's bottom edge sits at 84.5% down on phones
                     .graphicsLayer {
-                        alpha = (1f - progress.value * 2f).coerceAtLeast(0f)
-                        translationY = progress.value * 48.dp.toPx()
+                        alpha = (1f - progress.floatValue * 2f).coerceAtLeast(0f)
+                        translationY = progress.floatValue * 48.dp.toPx()
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1646,173 +1657,6 @@ private fun rememberTicker(): () -> Unit {
 }
 
 
-/** Grey dial, over the PNG dial, so the watch stands off the dark page. */
-private fun DrawScope.dial(c: Offset, d: Float) {
-    drawCircle(
-        Brush.radialGradient(
-            listOf(Color(0xFF9DA1A7), Color(0xFF6E7278)),
-            center = c - Offset(0f, d * 0.25f), radius = d * 1.3f,
-        ),
-        d, c,
-    )
-}
-
-/** Sector from `from` to `to` seconds, anticlockwise from ∞. One turn is one hour. */
-private fun DrawScope.sector(c: Offset, d: Float, from: Float, to: Float, color: Color) {
-    if (to <= from) return
-    val radius = d * ColorRadius
-    drawArc(
-        color = color,
-        startAngle = -90f - from / 10f,
-        sweepAngle = -(to - from) / 10f,
-        useCenter = true,
-        topLeft = c - Offset(radius, radius),
-        size = Size(radius * 2, radius * 2),
-    )
-}
-
-/** Minute marks, inked dark on a light colour and light on a dark one. */
-private fun DrawScope.ticks(c: Offset, d: Float, under: (Float) -> Color?) {
-    for (m in 0 until 60) {
-        val major = m % 5 == 0
-        val a = Math.toRadians(m * 6.0)
-        fun at(radius: Float) = c - Offset(sin(a).toFloat(), cos(a).toFloat()) * (d * radius)
-
-        val color = when (val under = under(m * 60f)) {
-            null -> Tick.copy(alpha = if (major) 1f else 0.5f)
-            else -> {
-                val luma = 0.3f * under.red + 0.59f * under.green + 0.11f * under.blue
-                val ink = if (luma > 0.55f) Ink else Color(0xFFF4F6F8)
-                ink.copy(alpha = if (major) 0.9f else 0.55f)
-            }
-        }
-        drawLine(
-            color,
-            at(if (major) 0.64f else 0.67f), at(0.71f),
-            d * if (major) 0.014f else 0.006f, StrokeCap.Round,
-        )
-    }
-}
-
-/** Dark labels: ∞ at the top, then 5…55 running anticlockwise. */
-private fun DrawScope.numbers(c: Offset, d: Float) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
-        letterSpacing = -0.03f
-        color = 0xFF121417.toInt()
-    }
-    val bounds = android.graphics.Rect()
-    val canvas = drawContext.canvas.nativeCanvas
-    for (m in 0 until 60 step 5) {
-        val label = if (m == 0) "∞" else m.toString()
-        paint.textSize = d * if (m == 0) 0.23f else 0.135f
-        paint.getTextBounds(label, 0, label.length, bounds)
-        val a = Math.toRadians(m * 6.0)
-        canvas.drawText(
-            label,
-            c.x - sin(a).toFloat() * d * 0.845f,
-            c.y - cos(a).toFloat() * d * 0.845f - bounds.exactCenterY(),
-            paint,
-        )
-    }
-}
-
-// Hand outlines traced from the reference art, as (position, half-width) pairs.
-// Position 0 is the pivot and 1 is the tip; negative values are the tail.
-private val MinuteShape = floatArrayOf(
-    -0.341f, 0.017f, -0.334f, 0.029f, -0.320f, 0.043f, -0.303f, 0.051f,
-    -0.289f, 0.052f, -0.275f, 0.051f, -0.256f, 0.044f, -0.242f, 0.033f,
-    -0.233f, 0.021f, -0.221f, 0.016f, -0.211f, 0.016f, -0.200f, 0.019f,
-    -0.190f, 0.029f, -0.185f, 0.028f, -0.176f, 0.017f, -0.162f, 0.011f,
-    -0.079f, 0.009f, -0.070f, 0.010f, -0.058f, 0.015f, -0.049f, 0.027f,
-    -0.032f, 0.042f, -0.023f, 0.047f, -0.004f, 0.051f, 0.020f, 0.047f,
-    0.027f, 0.043f, 0.074f, 0.030f, 0.140f, 0.018f, 0.199f, 0.011f,
-    0.261f, 0.010f, 0.296f, 0.011f, 0.357f, 0.018f, 0.438f, 0.036f,
-    0.447f, 0.025f, 0.454f, 0.021f, 0.471f, 0.019f, 0.480f, 0.024f,
-    0.492f, 0.039f, 0.499f, 0.045f, 0.513f, 0.052f, 0.525f, 0.055f,
-    0.546f, 0.051f, 0.600f, 0.029f, 0.659f, 0.014f, 0.688f, 0.010f,
-    0.773f, 0.007f, 0.992f, 0.008f, 0.999f, 0.004f,
-)
-private val HourShape = floatArrayOf(
-    -0.481f, 0.018f, -0.471f, 0.041f, -0.454f, 0.058f, -0.434f, 0.069f,
-    -0.401f, 0.075f, -0.384f, 0.073f, -0.364f, 0.065f, -0.347f, 0.054f,
-    -0.327f, 0.031f, -0.314f, 0.024f, -0.290f, 0.023f, -0.280f, 0.027f,
-    -0.270f, 0.039f, -0.264f, 0.042f, -0.244f, 0.023f, -0.223f, 0.014f,
-    -0.120f, 0.013f, -0.100f, 0.018f, -0.067f, 0.061f, -0.050f, 0.074f,
-    -0.020f, 0.085f, 0.000f, 0.087f, 0.014f, 0.086f, 0.044f, 0.076f,
-    0.090f, 0.045f, 0.137f, 0.025f, 0.191f, 0.014f, 0.241f, 0.015f,
-    0.291f, 0.024f, 0.334f, 0.041f, 0.341f, 0.040f, 0.358f, 0.027f,
-    0.378f, 0.027f, 0.391f, 0.034f, 0.414f, 0.070f, 0.434f, 0.082f,
-    0.468f, 0.088f, 0.488f, 0.083f, 0.565f, 0.041f, 0.618f, 0.024f,
-    0.652f, 0.017f, 0.735f, 0.009f, 0.992f, 0.010f, 0.999f, 0.006f,
-)
-
-private fun DrawScope.hand(c: Offset, d: Float, angle: Float, len: Float, shape: FloatArray) {
-    val l = d * len
-    val path = Path().apply {
-        moveTo(c.x, c.y - shape[0] * l)
-        for (i in shape.indices step 2) lineTo(c.x + shape[i + 1] * l, c.y - shape[i] * l)
-        for (i in shape.size - 2 downTo 0 step 2) lineTo(c.x - shape[i + 1] * l, c.y - shape[i] * l)
-        close()
-    }
-    translate(-d * 0.018f, d * 0.03f) {
-        rotate(angle, c) { drawPath(path, Color.Black.copy(alpha = 0.22f)) }
-    }
-    rotate(angle, c) { drawPath(path, Ink) }
-}
-
-private fun DrawScope.glass(c: Offset, d: Float) {
-    drawCircle(
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.10f),
-            0.32f to Color.White.copy(alpha = 0.02f),
-            0.75f to Color.Transparent,
-            1f to Color.White.copy(alpha = 0.04f),
-            start = c + Offset(-d * 0.7f, -d * 0.7f),
-            end = c + Offset(d * 0.7f, d * 0.7f),
-        ),
-        d, c,
-    )
-    // reflections on the domed crystal: thin at both ends, like real glass
-    crescent(c, d * 0.90f, 196f, 78f, d * 0.070f, 0.08f)
-    crescent(c, d * 0.915f, 200f, 70f, d * 0.026f, 0.42f)
-    crescent(c, d * 0.915f, 28f, 46f, d * 0.014f, 0.18f)
-    drawCircle(Color.Black.copy(alpha = 0.18f), d * 0.975f, c, style = Stroke(d * 0.05f))
-}
-
-/** A curved streak of light that tapers to a point at both ends. Angles are in degrees. */
-private fun DrawScope.crescent(c: Offset, radius: Float, from: Float, sweep: Float, width: Float, alpha: Float) {
-    val steps = 40
-    fun point(i: Int, side: Float): Offset {
-        val k = i / steps.toFloat()
-        val a = (from + sweep * k) * PI.toFloat() / 180f
-        val rr = radius + side * width / 2f * sin(PI.toFloat() * k).coerceAtLeast(0f)
-        return Offset(c.x + rr * cos(a), c.y + rr * sin(a))
-    }
-    val shape = Path().apply {
-        val first = point(0, 1f)
-        moveTo(first.x, first.y)
-        for (i in 1..steps) point(i, 1f).let { lineTo(it.x, it.y) }
-        for (i in steps downTo 0) point(i, -1f).let { lineTo(it.x, it.y) }
-        close()
-    }
-    drawPath(shape, Color.White.copy(alpha = alpha))
-}
-
-private fun DrawScope.flare(at: Offset, size: Float, strength: Float) {
-    drawCircle(
-        Brush.radialGradient(
-            0f to Color.White.copy(alpha = strength),
-            0.18f to Color.White.copy(alpha = strength * 0.3f),
-            1f to Color.Transparent,
-            center = at, radius = size,
-        ),
-        size, at, blendMode = BlendMode.Screen,
-    )
-}
-
-
 // ───────────────────────── tap to focus ─────────────────────────
 
 private val HoldGreenTop = Color(0xFF3BD671)      // still used by Done
@@ -1911,25 +1755,31 @@ private fun FocusQuote(line: String, size: Dp) {
 private class FocusText(val stat: AnnotatedString, val line: String)
 
 /** The completion chime: loaded once, played the moment the session shows done. */
-private class DoneChime(context: Context) {
-    private val pool = SoundPool.Builder()
-        .setMaxStreams(1)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build(),
-        )
-        .build()
-    private val id = runCatching {
-        context.assets.openFd("sounds/done.mp3").use { pool.load(it, 1) }
-    }.getOrDefault(0)
+private class DoneChime(private val context: Context) {
+    private var pool: SoundPool? = null
+    private var id = 0
 
-    fun play() {
-        if (id != 0) runCatching { pool.play(id, 1f, 1f, 1, 0, 1f) }
+    /** Called when a session starts, so opening the page does not pay for it. */
+    fun load() {
+        if (pool != null) return
+        val made = SoundPool.Builder()
+            .setMaxStreams(1)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            .build()
+        pool = made
+        id = runCatching { context.assets.openFd("sounds/done.mp3").use { made.load(it, 1) } }.getOrDefault(0)
     }
 
-    fun release() = runCatching { pool.release() }
+    fun play() {
+        if (id != 0) runCatching { pool?.play(id, 1f, 1f, 1, 0, 1f) }
+    }
+
+    fun release() = runCatching { pool?.release() }
 }
 
 /** The session's track, played from the page when no service owns it (after done). */
