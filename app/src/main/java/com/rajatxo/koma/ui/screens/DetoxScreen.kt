@@ -385,14 +385,15 @@ private data class DetoxActivity(
     val duration: String,
     val meadow: Boolean = false, // a living meadow over the image, and Start opens it full screen
     val pets: Boolean = false,   // the Paws & Ginkgo garden, and Start opens it full screen
+    val garden: Boolean = false, // a living book among flowers, with two butterflies
 )
 
 private val DetoxActivities = listOf(
     DetoxActivity(R.drawable.detox_cover_sunbath, "Sunbath", "15m"),
     DetoxActivity(R.drawable.detox_cover_walk, "Walk", "30m"),
-    DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30m"),
     DetoxActivity(R.drawable.detox_cover_nature, "Nature", "1h", meadow = true),
     DetoxActivity(R.drawable.detox_cover_pets, "Paws & Ginkgo", "30m", pets = true),
+    DetoxActivity(R.drawable.detox_cover_reading, "Reading", "30m", garden = true),
 )
 
 // Decoded cover art, warmed during the splash so the carousel opens instantly.
@@ -900,8 +901,9 @@ private fun DetoxCoverPage(
     onStart: () -> Unit,
 ) {
     val activity = DetoxActivities[page % DetoxActivities.size]
-    val cover = if (activity.meadow || activity.pets) null else rememberDetoxCover(activity.cover)
     var meadowFailed by remember { mutableStateOf(false) }
+    var gardenFailed by remember { mutableStateOf(false) }
+    val cover = if (activity.meadow || activity.pets || (activity.garden && !gardenFailed)) null else rememberDetoxCover(activity.cover)
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
@@ -964,6 +966,15 @@ private fun DetoxCoverPage(
                     contentScale = ContentScale.Crop,
                     modifier = coverModifier,
                 )
+                activity.garden && !gardenFailed -> {
+                    Box(coverModifier.background(Color(0xFF0A1407)))
+                    ReadingCover(
+                        modifier = coverModifier,
+                        // Rests while it is swiped away, scrolled out of sight or covered by a full screen.
+                        active = { !inSession() && !pagerState.isScrollInProgress && abs(pageOffset()) < SWIPE_HIDDEN && scrollProgress() < COVER_FADE_TO },
+                        onFailed = { gardenFailed = true },
+                    )
+                }
                 cover != null -> Image(
                     bitmap = cover,
                     contentDescription = activity.title,
