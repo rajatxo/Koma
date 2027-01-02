@@ -4,7 +4,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import com.rajatxo.koma.ui.theme.CalSansFamily
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
-import android.os.Build
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
@@ -117,18 +115,9 @@ internal fun restingCover(quality: SceneQuality, ready: () -> Boolean, active: (
     return { run() && (quality.live || awake) }
 }
 
-/** Glass over a moving 3D picture. It looks again 30 times a second, on Light 15 times, on Very light it is a plain smoky plate. */
+/** Glass over a moving 3D picture. Kyant captures the live backdrop itself. */
 @Composable
-internal fun rememberLiveGlass(): GlassScene {
-    val scene = rememberGlassScene(); val quality = SceneQualityStore.get(LocalContext.current)
-    scene.simple = quality == SceneQuality.VERY_LIGHT
-    LaunchedEffect(scene, quality) {
-        if (scene.simple || Build.VERSION.SDK_INT < 31) return@LaunchedEffect
-        val wait = if (quality == SceneQuality.LIGHT) 60_000_000L else 30_000_000L; var last = 0L
-        while (true) withFrameNanos { now -> if (now - last >= wait) { last = now; scene.beat++ } }
-    }
-    return scene
-}
+internal fun rememberLiveGlass(): GlassScene = rememberGlassScene()
 
 /**
  * Watches how long pictures really take. When the phone cannot keep up, [ease] rises and the scene gets a little
@@ -192,7 +181,7 @@ internal fun SceneQualityCard(scene: GlassScene, top: Dp, end: Dp) {
         Column(
             Modifier.align(Alignment.TopEnd).padding(top = top, end = end)
                 .graphicsLayer { val k = grow.value; alpha = k.coerceIn(0f, 1f); scaleX = 0.80f + 0.20f * k; scaleY = scaleX; transformOrigin = TransformOrigin(1f, 0f) }
-                .width(246.dp).liquidGlass(scene, 28.dp, frost = 14.dp)
+                .width(246.dp).liquidGlass(scene, 28.dp, frost = 24.dp)
                 .pointerInput(Unit) { detectTapGestures { } }          // a tap between two lines does not close it
                 .padding(8.dp),
         ) {

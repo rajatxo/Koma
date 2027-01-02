@@ -560,8 +560,6 @@ fun BlockerScreen(
 
         // The page is only recorded for the glass while the graphics card is on it.
         val behindCard = rememberGlassScene()
-        behindCard.simple = SceneQualityStore.get(context) == SceneQuality.VERY_LIGHT
-        if (SceneQualityCard.shown) LaunchedEffect(behindCard) { while (true) { withFrameNanos { }; behindCard.beat++; withFrameNanos { } } }
 
         Box(if (SceneQualityCard.shown) Modifier.fillMaxSize().glassScene(behindCard) else Modifier.fillMaxSize()) {
             // Capture the live page so the fixed top frost can blur whatever
