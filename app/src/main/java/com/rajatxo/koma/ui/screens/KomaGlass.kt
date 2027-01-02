@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +69,7 @@ import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.vibrancy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -176,9 +178,8 @@ fun Modifier.liquidGlass(
                 go.launch { press.animateTo(0f, spring(0.38f, 320f)) }
             }
         }
-    this
-        .then(respond)
-        .then(glassSurface(scene, shape, dark, frost))
+    this.then(respond)
+        .glassSurface(scene, shape, dark, frost)
         .border(1.dp, if (dark) DarkGlassRim else LightGlassRim, shape)
 }
 
@@ -222,7 +223,7 @@ fun LiquidGlassBar(scene: GlassScene, tabs: List<GlassTab>, selected: Int, onSel
     LaunchedEffect(selected) { if (!held && pos.target != selected.toFloat()) { aim = selected; slide(selected.toFloat()); rest(60) } }
 
     Box(modifier.height(height)
-        .then(glassSurface(scene, shape, dark, 16.dp))
+        .glassSurface(scene, shape, dark, 16.dp)
         .border(1.dp, if (dark) DarkGlassRim else LightGlassRim, shape)
         .pointerInput(tabs.size) {
             val edge = 4.dp.toPx(); fun spot(x: Float) = ((x - edge) / ((size.width - 2f * edge) / (last + 1)) - 0.5f).coerceIn(0f, last.toFloat())
