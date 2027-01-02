@@ -39,6 +39,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -78,6 +79,7 @@ import androidx.core.view.WindowCompat
 import com.rajatxo.koma.R
 import com.rajatxo.koma.service.FocusService
 import com.rajatxo.koma.ui.theme.CalSansFamily
+import com.rajatxo.koma.ui.theme.PoppinsFamily
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -270,7 +272,7 @@ private object PawStage {
                     if (bake != null || now < carry) governor.reset()
                     else if (governor.tick(q, gap)) {
                         Log.i("KomaPets", "holding back: ${governor.ease}")
-                        app?.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)?.edit()?.putInt("cats_ease", governor.ease)?.apply(); if (governor.ease >= 4) app?.let { SceneQualityStore.tooSlow(it, q) }
+                        app?.getSharedPreferences("koma_prefs", Context.MODE_PRIVATE)?.edit()?.putInt("cats_ease", governor.ease)?.apply()
                         for (s in seats) s.resized = true
                     }
                     tick(gap / 1e9f)
@@ -612,11 +614,12 @@ fun preloadPets(context: Context) { PawStage.bind(context); PawStage.warm() }
 /** The quiet cover for the Detox pager. It sleeps while [active] is false. */
 @Composable
 fun PetsCover(modifier: Modifier = Modifier, active: () -> Boolean = { true }) {
-    var view by remember { mutableStateOf<PawView?>(null) }; var ready by remember { mutableStateOf(false) }
-    val quality = SceneQualityStore.get(LocalContext.current); val run by rememberUpdatedState(restingCover(quality, { ready }, active))
+    var view by remember { mutableStateOf<PawView?>(null) }; val run by rememberUpdatedState(active)
     LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake = it } }
     DisposableEffect(view) { val v = view; onDispose { v?.keep() } }
+    var ready by remember { mutableStateOf(false) }
     val still = remember { PawStage.still }
+    val quality = SceneQualityStore.get(LocalContext.current)
     LaunchedEffect(quality) { PawStage.quality(quality) }
     // the saved frame is the same picture, so it swaps at once; the drawable is only for a cold start
     val spec: AnimationSpec<Float> = if (still != null) snap() else tween(160)
@@ -712,8 +715,8 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
             }
         }
     }) {
-        val u = maxWidth / 392f; val glass = rememberLiveGlass()
-        Box(Modifier.fillMaxSize().glassScene(glass).graphicsLayer {
+        val u = maxWidth / 392f
+        Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = if (leaving && ready) 1f - melt else scene
             scaleX = 1f + 0.08f * melt; scaleY = scaleX
         }) {
@@ -725,7 +728,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         }
         Box(Modifier.fillMaxWidth().height(u * 190).graphicsLayer { alpha = words }.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.55f to Color.Black.copy(alpha = 0.30f), 1f to Color.Transparent)))
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = u * 18, vertical = u * 10).graphicsLayer { alpha = words }, verticalAlignment = Alignment.CenterVertically) {
-            PawButton(u, glass, "Close", { leaving = true }) {
+            PawButton(u, "Close", { leaving = true }) {
                 val r = size.width * 0.17f; val c = center; val w = size.width * 0.042f
                 drawLine(PawCream, Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r), w, StrokeCap.Round); drawLine(PawCream, Offset(c.x + r, c.y - r), Offset(c.x - r, c.y + r), w, StrokeCap.Round)
             }
@@ -733,9 +736,9 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
                 val big = with(LocalDensity.current) { (u * 23).toSp() }; val small = with(LocalDensity.current) { (u * 12.5f).toSp() }
                 Text(PETS_TITLE, color = PawCream, fontFamily = CalSansFamily, fontSize = big, maxLines = 1, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(u * 3))
-                Text(if (left > 0) "%d:%02d  ·  tap a cat to say hello".format(left / 60, left % 60) else "Time is up, stay as long as you like", color = PawCream.copy(alpha = 0.82f), fontFamily = CalSansFamily, fontSize = small, maxLines = 1, textAlign = TextAlign.Center)
+                Text(if (left > 0) "%d:%02d  ·  tap a cat to say hello".format(left / 60, left % 60) else "Time is up, stay as long as you like", color = PawCream.copy(alpha = 0.82f), fontFamily = PoppinsFamily, fontSize = small, maxLines = 1, textAlign = TextAlign.Center)
             }
-            PawButton(u, glass, if (music) "Turn music off" else "Turn music on", { if (!leaving) { music = !music; prefs.edit().putBoolean("pets_music", music).apply() } }) {
+            PawButton(u, if (music) "Turn music off" else "Turn music on", { if (!leaving) { music = !music; prefs.edit().putBoolean("pets_music", music).apply() } }) {
                 val s = size.width; val w = s * 0.042f; val c = PawCream.copy(alpha = if (music) 1f else 0.55f)
                 drawCircle(c, s * 0.066f, Offset(s * 0.385f, s * 0.645f)); drawCircle(c, s * 0.066f, Offset(s * 0.625f, s * 0.595f))
                 drawLine(c, Offset(s * 0.432f, s * 0.64f), Offset(s * 0.432f, s * 0.37f), w, StrokeCap.Round); drawLine(c, Offset(s * 0.672f, s * 0.59f), Offset(s * 0.672f, s * 0.32f), w, StrokeCap.Round); drawLine(c, Offset(s * 0.432f, s * 0.37f), Offset(s * 0.672f, s * 0.32f), w * 1.7f, StrokeCap.Round)
@@ -745,7 +748,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
         // the colour of the leaves
         val open by animateFloatAsState(if (palette) 1f else 0f, spring(0.78f, 420f), label = "palette")
         Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = u * 22).graphicsLayer { alpha = words }.height(u * 54).liquidGlass(glass, u * 27, react = true).padding(horizontal = u * 5),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = u * 22).graphicsLayer { alpha = words }.height(u * 54).clip(CircleShape).background(Color.Black.copy(alpha = 0.46f)).border(u * 0.8f, PawCream.copy(alpha = 0.16f), CircleShape).padding(horizontal = u * 5),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (i in PawTones.indices) {
@@ -758,7 +761,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
                         if (!palette) palette = true else { if (tone != i) { tone = i; prefs.edit().putInt("pets_leaf", i).apply() }; palette = false }
                     }) { smallLeaf(PawTones[i], size.height) }
             }
-            if (!palette) { Text("Leaves", color = PawCream, fontFamily = CalSansFamily, fontSize = with(LocalDensity.current) { (u * 13.5f).toSp() }, modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { if (!leaving) { here.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); palette = true } }.padding(start = u * 3, end = u * 15)) }
+            if (!palette) { Text("Leaves", color = PawCream, fontFamily = PoppinsFamily, fontSize = with(LocalDensity.current) { (u * 13.5f).toSp() }, modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { if (!leaving) { here.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); palette = true } }.padding(start = u * 3, end = u * 15)) }
         }
     }
 }
@@ -776,9 +779,9 @@ private fun DrawScope.smallLeaf(t: FloatArray, s: Float) {
 }
 
 @Composable
-private fun PawButton(u: Dp, glass: GlassScene, label: String, onClick: () -> Unit, icon: DrawScope.() -> Unit) {
+private fun PawButton(u: Dp, label: String, onClick: () -> Unit, icon: DrawScope.() -> Unit) {
     val here = LocalView.current; val touch = remember { MutableInteractionSource() }; val down by touch.collectIsPressedAsState(); val k by animateFloatAsState(if (down) 0.88f else 1f, spring(0.5f, 700f), label = "press")
-    Canvas(Modifier.size(u * 46).graphicsLayer { scaleX = k; scaleY = k }.liquidGlass(glass, u * 23)
+    Canvas(Modifier.size(u * 46).graphicsLayer { scaleX = k; scaleY = k }.clip(CircleShape).background(Color.Black.copy(alpha = 0.38f)).border(u * 0.8f, PawCream.copy(alpha = 0.16f), CircleShape)
         .clickable(touch, null, onClickLabel = label, role = Role.Button) { here.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); onClick() }) { icon() }
 }
 
@@ -1883,7 +1886,7 @@ private class PawRenderer(private val parts: PawParts, private val q: SceneQuali
     private var bedVbo = 0; private var bedCount = 0; private var looseVao = 0; private var looseVbo = 0; private var looseVersion = 0
     private var wool = 0; private var shadeMap = 0; private var shadeFbo = 0; private var bedShade = 0; private var bedShadeFbo = 0; private val map = q.shadow
     private val sunVP = FloatArray(16); private val sun = FloatArray(3); private val tones = FloatArray(24); private val spot = FloatArray(2)
-    private val leaf = if (q.ordinal <= SceneQuality.LOW.ordinal) parts.far else parts.leaf; private val small = if (q == SceneQuality.MAX) parts.leaf else parts.far
+    private val leaf = if (q == SceneQuality.LOW) parts.far else parts.leaf; private val small = if (q == SceneQuality.MAX) parts.leaf else parts.far
     /** Samples per pixel when the ground is painted. */
     var bakeSamples = if (q == SceneQuality.MAX) 4 else 2
     private var bakeFbo = 0; private val bakeBuffers = IntArray(2); private var bakeW = 0; private var bakeH = 0

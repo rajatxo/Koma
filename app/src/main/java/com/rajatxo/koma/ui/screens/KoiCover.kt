@@ -40,11 +40,11 @@ import kotlin.math.roundToInt
 @Composable
 internal fun KoiCover(modifier: Modifier = Modifier, active: () -> Boolean, onFailed: () -> Unit = {}) {
     val quality = SceneQualityStore.get(LocalContext.current)
+    val run by rememberUpdatedState(active)
     val fail by rememberUpdatedState(onFailed)
     key(quality) {
         var ready by remember { mutableStateOf(false) }
         var view by remember { mutableStateOf<PondView?>(null) }
-        val run by rememberUpdatedState(restingCover(quality, { ready }, active))
         val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420), label = "pond")
         LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
         Box(modifier) {
@@ -54,15 +54,13 @@ internal fun KoiCover(modifier: Modifier = Modifier, active: () -> Boolean, onFa
     }
 }
 
-/** What the choices mean here: how fine the world below the water is, how fine the waves are, and how many koi there are. */
+/** What the three choices mean here: how fine the world below the water is, how fine the waves are, and how many koi there are. */
 private fun pondDetail(q: SceneQuality) = when (q) {
-    SceneQuality.VERY_LIGHT -> PondDetail(under = 0.6f, waves = 48, koi = 7)
-    SceneQuality.LIGHT -> PondDetail(under = 0.72f, waves = 60, koi = 8)
     SceneQuality.LOW -> PondDetail(under = 0.85f, waves = 72, koi = 9)
     SceneQuality.HIGH -> PondDetail(under = 1f, waves = 96, koi = 10)
     SceneQuality.MAX -> PondDetail(under = 1f, waves = 128, koi = 11)
 }
-private fun pondWidth(q: SceneQuality) = when (q) { SceneQuality.VERY_LIGHT -> 480f; SceneQuality.LIGHT -> 600f; SceneQuality.LOW -> 720f; SceneQuality.HIGH -> 900f; SceneQuality.MAX -> 1080f }
+private fun pondWidth(q: SceneQuality) = when (q) { SceneQuality.LOW -> 720f; SceneQuality.HIGH -> 900f; SceneQuality.MAX -> 1080f }
 
 /** The eight pictures in drawable-nodpi. They stay in memory only as long as there is room, so the full screen opens fast. */
 internal object PondPictures {
@@ -123,7 +121,7 @@ internal class PondView(context: Context, private val full: Boolean, private val
 
     private inner class Painter(private val surface: SurfaceTexture, width: Int, height: Int) : Thread("KomaPond") {
         @Volatile var quit = false
-        private val pace = ReadingPace(!q.live)
+        private val pace = ReadingPace()
         @Volatile private var size = width.toLong() shl 32 or height.toLong()
         private var display = EGL14.EGL_NO_DISPLAY; private var egl = EGL14.EGL_NO_CONTEXT; private var window = EGL14.EGL_NO_SURFACE
 
@@ -181,7 +179,7 @@ internal class PondView(context: Context, private val full: Boolean, private val
                 while (shown) { val p = touches.poll() ?: break; if (p[2] > 0f) { pond.finger(p[0], p[1], p[2] < 1.5f); continue }; val man = pond.touch(p[0], p[1]); post { performHapticFeedback(if (man) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) } }
                 if (pond.frightened) { pond.frightened = false; post { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
                 val now = System.nanoTime()
-                if (shown && pace.tick(now - last)) { scaleSurface(); if (pace.ease >= 3) SceneQualityStore.tooSlow(context, q) }
+                if (shown && pace.tick(now - last)) scaleSurface()
                 val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 // the still part is prepared piece by piece, and slowly while another page is on the screen
                 if (!pond.frame(dt)) { sleep(if (resting) 40 else 4); last = System.nanoTime(); continue }

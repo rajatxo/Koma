@@ -1,16 +1,5 @@
 package com.rajatxo.koma.ui.screens
 
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.delay
-import com.rajatxo.koma.ui.theme.CalSansFamily
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.animation.core.tween
-import androidx.activity.compose.BackHandler
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
@@ -45,11 +34,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.rajatxo.koma.ui.theme.PoppinsFamily
 import kotlin.math.max
 import kotlin.math.min
 
@@ -62,31 +56,23 @@ import kotlin.math.min
 enum class SceneQuality(
     val label: String, val fullWidth: Float, val coverWidth: Float, val samples: Int,
     val catLayers: Int, val sheepLayers: Int, val leaves: Int, val grass: Int, val shadow: Int, val frameNs: Long,
-    val about: String,
 ) {
-    VERY_LIGHT("Very light", 480f, 440f, 0, 3, 3, 5000, 8, 512, 33_000_000L, "For older phones, covers stay still"),
-    LIGHT("Light", 600f, 540f, 0, 3, 3, 7000, 11, 768, 33_000_000L, "Saves battery, covers stay still"),
-    LOW("Standard", 720f, 620f, 2, 3, 3, 9000, 14, 768, 33_000_000L, "Moving covers, for most phones"),
-    HIGH("High", 900f, 760f, 2, 5, 4, 12000, 16, 1024, 33_000_000L, "More fur and leaves"),
-    MAX("Max", 1080f, 900f, 4, 8, 6, 16000, 18, 1536, 33_000_000L, "For fast phones only");
-
-    /** The covers on the Detox page keep moving. Otherwise they rest after a short moment. */
-    val live get() = ordinal >= LOW.ordinal
+    LOW("Smooth", 720f, 620f, 2, 3, 3, 9000, 14, 768, 33_000_000L),
+    HIGH("High", 900f, 760f, 2, 5, 4, 12000, 16, 1024, 33_000_000L),
+    MAX("Max", 1080f, 900f, 4, 8, 6, 16000, 18, 1536, 33_000_000L),
 }
 
-/** The one place which knows the chosen quality: Standard, until the user picks another one in [SceneQualityCard]. KOMA never changes it. */
+/** The one place which knows the chosen quality. The card which changes it is [SceneQualityCard]. */
 object SceneQualityStore {
     private const val PREFS = "koma_prefs"
-    private const val KEY = "scene_graphics"
+    private const val KEY = "scene_graphics"      // a new name, so that everybody starts with Smooth
     private var loaded = false
     private var state by mutableStateOf(SceneQuality.LOW)
-
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun get(context: Context): SceneQuality {
         if (!loaded) {
             loaded = true
-            val saved = prefs(context).getString(KEY, null)
+            val saved = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
             SceneQuality.values().firstOrNull { it.name == saved }?.let { if (it != state) state = it }
         }
         return state
@@ -96,28 +82,10 @@ object SceneQualityStore {
         loaded = true
         state = quality
         // a fresh choice also forgets what was held back for the old one
-        prefs(context).edit().putString(KEY, quality.name).remove("cats_ease").remove("flock_ease").apply()
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY, quality.name).remove("cats_ease").remove("flock_ease").apply()
     }
-
-    /** The scenes report here when they cannot keep up. Does nothing on purpose: only the user changes the level. */
-    @Suppress("UNUSED_PARAMETER")
-    internal fun tooSlow(context: Context, at: SceneQuality) {}
 }
-
-/** On the light levels a cover shows itself, moves for a moment and then rests, which costs nothing. */
-@Composable
-internal fun restingCover(quality: SceneQuality, ready: () -> Boolean, active: () -> Boolean): () -> Boolean {
-    val run by rememberUpdatedState(active); val seen by rememberUpdatedState(ready)
-    var awake by remember { mutableStateOf(true) }
-    LaunchedEffect(quality) {
-        if (!quality.live) snapshotFlow { run() to seen() }.collectLatest { (on, there) -> if (on) { awake = true; if (there) { delay(450); awake = false } } }
-    }
-    return { run() && (quality.live || awake) }
-}
-
-/** Glass over a moving 3D picture. Kyant captures the live backdrop itself. */
-@Composable
-internal fun rememberLiveGlass(): GlassScene = rememberGlassScene()
 
 /**
  * Watches how long pictures really take. When the phone cannot keep up, [ease] rises and the scene gets a little
@@ -139,7 +107,7 @@ internal class SceneGovernor(var ease: Int = 0) {
         return true
     }
     fun frameNs(q: SceneQuality) = if (ease >= 1) max(q.frameNs, 33_000_000L) else q.frameNs
-    fun layers(n: Int) = if (ease >= 4) min(n, max(2, n * 50 / 100)) else if (ease >= 2) min(n, max(3, n * 72 / 100)) else n
+    fun layers(n: Int) = if (ease >= 4) max(2, n * 50 / 100) else if (ease >= 2) max(3, n * 72 / 100) else n
     fun pixels() = if (ease >= 5) 0.66f else if (ease >= 3) 0.82f else 1f
 
     companion object { const val MOST = 5 }
@@ -155,7 +123,7 @@ internal fun wholeScreen(context: Context): IntArray {
 }
 
 /**
- * The small glass card with the five levels. It lives on the Detox page; whatever button should open it only calls
+ * The small card with Smooth, High and Max. It lives on the Detox page; whatever button should open it only calls
  * `SceneQualityCard.open()`, for example the three dots in HomeScreen.
  */
 object SceneQualityCard {
@@ -166,42 +134,37 @@ object SceneQualityCard {
 
 private val CardInk = Color(0xFFF4F1E8)
 
-/** [scene] is the page behind the card. The card must lie next to that page, not inside it. */
 @Composable
-internal fun SceneQualityCard(scene: GlassScene, top: Dp, end: Dp) {
+internal fun SceneQualityCard(top: Dp, end: Dp) {
+    if (!SceneQualityCard.shown) return
     DisposableEffect(Unit) { onDispose { SceneQualityCard.close() } }
-    val grow = remember { Animatable(0f) }; val want = SceneQualityCard.shown
-    LaunchedEffect(want) { if (want) grow.animateTo(1f, spring(0.74f, 480f)) else grow.animateTo(0f, tween(140)) }
-    val there by remember { derivedStateOf { grow.value > 0.001f } }
-    if (!want && !there) return
-    val context = LocalContext.current; val view = LocalView.current
-    BackHandler(want) { SceneQualityCard.close() }
-    Box(Modifier.fillMaxSize().then(if (want) Modifier.pointerInput(Unit) { detectTapGestures { SceneQualityCard.close() } } else Modifier)) {
-        val now = SceneQualityStore.get(context)
+    val density = LocalDensity.current; val context = LocalContext.current; val view = LocalView.current
+    val place = with(density) { IntOffset(-end.roundToPx(), top.roundToPx()) }
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, spring(0.78f, 520f)) }
+    Popup(alignment = Alignment.TopEnd, offset = place, onDismissRequest = { SceneQualityCard.close() }, properties = PopupProperties(focusable = true)) {
+        val now = SceneQualityStore.get(context); val shape = RoundedCornerShape(22.dp)
         Column(
-            Modifier.align(Alignment.TopEnd).padding(top = top, end = end)
-                .graphicsLayer { val k = grow.value; alpha = k.coerceIn(0f, 1f); scaleX = 0.80f + 0.20f * k; scaleY = scaleX; transformOrigin = TransformOrigin(1f, 0f) }
-                .width(246.dp).liquidGlass(scene, 28.dp, frost = 24.dp)
-                .pointerInput(Unit) { detectTapGestures { } }          // a tap between two lines does not close it
-                .padding(8.dp),
+            Modifier.graphicsLayer { val k = grow.value; alpha = k.coerceIn(0f, 1f); scaleX = 0.86f + 0.14f * k; scaleY = 0.86f + 0.14f * k; transformOrigin = TransformOrigin(1f, 0f) }
+                .width(232.dp).clip(shape).background(Color(0xF2171A16)).border(1.dp, CardInk.copy(alpha = 0.12f), shape).padding(8.dp),
         ) {
-            Text("Graphics", color = CardInk, fontFamily = CalSansFamily, fontSize = 17.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 6.dp))
+            Text("Graphics", color = CardInk.copy(alpha = 0.60f), fontFamily = PoppinsFamily, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp))
             for (q in SceneQuality.values()) {
                 val on = q == now
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = if (on) 0.16f else 0f))
-                        .clickable(enabled = want, onClickLabel = q.label, role = Role.RadioButton) {
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(CardInk.copy(alpha = if (on) 0.13f else 0f))
+                        .clickable(onClickLabel = q.label, role = Role.RadioButton) {
                             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                             if (!on) SceneQualityStore.set(context, q)
                             SceneQualityCard.close()
-                        }.padding(horizontal = 14.dp, vertical = 9.dp),
+                        }.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(q.label, color = CardInk, fontFamily = CalSansFamily, fontSize = 15.sp)
-                        Text(q.about, color = CardInk.copy(alpha = 0.66f), fontFamily = CalSansFamily, fontSize = 11.sp)
+                        Text(q.label, color = CardInk, fontFamily = PoppinsFamily, fontSize = 15.sp)
+                        Text(when (q) { SceneQuality.LOW -> "Lightest, best for most phones"; SceneQuality.HIGH -> "More fur and leaves"; SceneQuality.MAX -> "For fast phones only" }, color = CardInk.copy(alpha = 0.55f), fontFamily = PoppinsFamily, fontSize = 11.sp)
                     }
-                    Box(Modifier.size(18.dp).border(1.5.dp, CardInk.copy(alpha = if (on) 1f else 0.40f), CircleShape), contentAlignment = Alignment.Center) { if (on) Box(Modifier.size(9.dp).background(CardInk, CircleShape)) }
+                    Box(Modifier.size(18.dp).border(1.5.dp, CardInk.copy(alpha = if (on) 1f else 0.35f), CircleShape), contentAlignment = Alignment.Center) { if (on) Box(Modifier.size(9.dp).background(CardInk, CircleShape)) }
                 }
             }
         }

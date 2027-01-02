@@ -34,6 +34,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -404,6 +406,37 @@ private val DetoxActivities = listOf(
 // Decoded cover art, warmed during the splash so the carousel opens instantly.
 private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
 
+/**
+ * How the page glides after a flick. It leaves the finger at the finger's own speed, sheds only the excess of a very
+ * hard flick in the first moments, and then always coasts out on the same long, soft curve of about [reach] pixels at most.
+ */
+@Composable
+private fun rememberCalmFling(reach: Float): FlingBehavior = remember(reach) {
+    object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+            val speed = abs(initialVelocity)
+            if (speed < 40f || reach < 1f) return initialVelocity
+            val ratio = speed * GLIDE_TIME / reach
+            val coast = initialVelocity / Math.cbrt(1.0 + ratio * ratio * ratio).toFloat()
+            val extra = initialVelocity - coast
+            var left = initialVelocity; var last = 0f
+            val start = withFrameNanos { it }
+            while (abs(left) > 14f) {
+                val t = (withFrameNanos { it } - start) / 1e9f
+                val slow = exp(-t / GLIDE_TIME); val quick = exp(-t / SHED_TIME)
+                val at = coast * GLIDE_TIME * (1f - slow) + extra * SHED_TIME * (1f - quick)
+                left = coast * slow + extra * quick
+                val step = at - last; last = at
+                if (abs(step - scrollBy(step)) > 0.5f) return left                 // the end of the page
+            }
+            return 0f
+        }
+    }
+}
+private const val FLICK_REACH = 0.92f // how far a hard flick glides, in screen heights: higher is faster
+private const val GLIDE_TIME = 0.38f  // how long the page coasts: higher is softer and longer
+private const val SHED_TIME = 0.03f
+
 /** Builds the meadow geometry off the main thread when the Detox tab opens. */
 internal fun warmDetoxMeadow() { meadowParts }
 
@@ -558,10 +591,10 @@ fun BlockerScreen(
         }
         val pageLayer = rememberGraphicsLayer()
 
-        // The page is only recorded for the glass while the graphics card is on it.
-        val behindCard = rememberGlassScene()
+        // opened by the three dots in HomeScreen: SceneQualityCard.open()
+        SceneQualityCard(top = statusBarTop + uiW * 0.17f, end = uiW * 0.05f)
 
-        Box(if (SceneQualityCard.shown) Modifier.fillMaxSize().glassScene(behindCard) else Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             // Capture the live page so the fixed top frost can blur whatever
             // is scrolling behind the header, not just the cover image.
             Box(
@@ -584,6 +617,7 @@ fun BlockerScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    flingBehavior = rememberCalmFling(with(density) { screenH.toPx() } * FLICK_REACH),
                 ) {
                     item(key = "cover") {
                         // The cover stays alive while the page is scrolled far down, so it is simply there on the way back.
@@ -779,9 +813,6 @@ fun BlockerScreen(
                 }
             }
         }
-
-        // opened by the three dots in HomeScreen: SceneQualityCard.open()
-        SceneQualityCard(behindCard, top = statusBarTop + uiW * 0.17f, end = uiW * 0.05f)
     }
 }
 
@@ -3924,7 +3955,7 @@ private class MeadowView(
                 while (true) renderer.touches.add(touches.poll() ?: break)
                 renderer.layers = governor.layers(q.sheepLayers)
                 val now = System.nanoTime()
-                if (governor.tick(q, now - last)) { prefs.edit().putInt("flock_ease", governor.ease).apply(); scaleSurface(); if (governor.ease >= 4) SceneQualityStore.tooSlow(context, q) }
+                if (governor.tick(q, now - last)) { prefs.edit().putInt("flock_ease", governor.ease).apply(); scaleSurface() }
                 val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 renderer.frame(dt)
                 if (!EGL14.eglSwapBuffers(display, window)) return
@@ -3953,10 +3984,10 @@ private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean, on
     var ready by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
     val shown by animateFloatAsState(if (ready) 1f else 0f, tween(280), label = "meadow")
-    val quality = SceneQualityStore.get(LocalContext.current)
-    val run by rememberUpdatedState(restingCover(quality, { ready }, active))
+    val run by rememberUpdatedState(active)
     val fail by rememberUpdatedState(onFailed)
     LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
+    val quality = SceneQualityStore.get(LocalContext.current)
     key(quality) { Box(modifier) {
         if (shown < 1f) CoverStillImage(CoverStill.key("nature", quality))
         AndroidView(
@@ -4085,12 +4116,11 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                 },
         ) {
             val u = maxWidth / 390f
-            val glass = rememberLiveGlass()
             val picture = Modifier.fillMaxSize().graphicsLayer {
                 alpha = shown * (1f - exit.value)
                 scaleX = 1f + 0.08f * exit.value; scaleY = scaleX
             }
-            Box(Modifier.fillMaxSize().glassScene(glass)) { if (pond) AndroidView(
+            if (pond) AndroidView(
                 factory = { c -> PondView(c, true, quality, onReady = { ready = true }, onFail = { leaving = true }).also { it.coverPart = coverPart; water = it } },
                 modifier = picture,
                 update = { it.flee = leaving },
@@ -4107,7 +4137,7 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                 },
                 update = { it.flee = leaving },
                 modifier = picture,
-            ) }
+            )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words; translationY = exit.value * 14.dp.toPx() }) {
                 Box(
                     Modifier
@@ -4122,11 +4152,11 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                             .padding(start = u * 20f)
                             .size(u * 43f)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
                             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox") {
                                 here.hapticTap(); MeadowSound.play(Sfx.CLICK); leaving = true
                             },
                     ) {
+                        drawCircle(Color.White.copy(alpha = 0.10f))
                         val a = size.width * 0.36f
                         val b = size.width * 0.64f
                         drawLine(Color.White, Offset(a, a), Offset(b, b), size.width * 0.045f, StrokeCap.Round)
@@ -4150,9 +4180,7 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = u * 20f)
-                            .size(u * 43f)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -4161,8 +4189,7 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                                 here.hapticTap()
                                 soundOn = !soundOn
                                 MeadowSound.enable(soundOn)
-                            }
-                            .padding(u * 7f),
+                            },
                     )
                 }
                 Crossfade(
@@ -4189,7 +4216,8 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                         .align(Alignment.BottomCenter)
                         .padding(bottom = u * 44 + navBottom)
                         .height(u * 46)
-                        .liquidGlass(glass, u * 23, react = true)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.34f))
                         .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox", role = Role.Button) { here.hapticTap(); MeadowSound.play(Sfx.CLICK); leaving = true }
                         .padding(horizontal = u * 20),
                     verticalAlignment = Alignment.CenterVertically,

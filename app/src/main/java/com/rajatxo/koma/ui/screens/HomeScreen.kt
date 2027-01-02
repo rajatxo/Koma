@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,7 +59,7 @@ import com.rajatxo.koma.ui.components.MetallicPocketWatch
 import com.rajatxo.koma.ui.components.glowBackground
 import com.rajatxo.koma.ui.components.rememberCurrentHandAngles
 import com.rajatxo.koma.ui.foundation.KomaTab
-import com.rajatxo.koma.ui.foundation.komaIconPainter
+import com.rajatxo.koma.ui.foundation.KomaTabCapsule
 import com.rajatxo.koma.ui.komaDesignWidth
 import com.rajatxo.koma.ui.komaIsLandscape
 import com.rajatxo.koma.ui.theme.CalSansFamily
@@ -96,9 +96,6 @@ fun HomeScreen() {
         val width = komaDesignWidth(maxWidth, maxHeight)
         val height = maxHeight
         val landscape = komaIsLandscape(maxWidth, maxHeight)
-        val scene = rememberGlassScene()
-        val tabs = remember { KomaTab.entries.map { GlassTab(komaIconPainter(it), it.label) } }
-        val sidePad = if (landscape) maxWidth * 0.52f else 24.dp
         // a session still on the clock is where the app opens: the focus page, full screen
         var activeTab by rememberSaveable {
             // TEMP: open on the timer page to watch the background loading.
@@ -117,191 +114,189 @@ fun HomeScreen() {
             warmChains(watchR, context.cacheDir)
         }
 
-        Box(Modifier.fillMaxSize()) {
-            // Everything the liquid glass looks through sits inside this scene.
-            Box(Modifier.fillMaxSize().glassScene(scene)) {
-                Box(Modifier.fillMaxSize().background(KomaColors.Canvas))
+        // Top glow on every page except Timer, which lights its own clock instead.
+        if (activeTab != KomaTab.Timer) Box(Modifier.fillMaxSize().glowBackground())
 
-                // Top glow on every page except Timer, which lights its own clock instead.
-                if (activeTab != KomaTab.Timer) Box(Modifier.fillMaxSize().glowBackground())
+        Crossfade(
+            targetState = activeTab,
+            animationSpec = tween(durationMillis = 220),
+            label = "tabPage",
+        ) { tab ->
+            when (tab) {
+                KomaTab.Home -> HomePage(homeStage)
+                KomaTab.Tasks -> TasksScreen(width = width)
+                KomaTab.Timer -> TimerScreen()
+                KomaTab.Blocker -> BlockerScreen()
+            }
+        }
 
-                Crossfade(
-                    targetState = activeTab,
-                    animationSpec = tween(durationMillis = 220),
-                    label = "tabPage",
-                ) { tab ->
-                    when (tab) {
-                        KomaTab.Home -> HomePage(homeStage)
-                        KomaTab.Tasks -> TasksScreen(width = width)
-                        KomaTab.Timer -> TimerScreen()
-                        KomaTab.Blocker -> BlockerScreen()
-                    }
-                }
+        // Wordmark and profile sit above the fog on Home; other tabs own their own top.
+        // It fades as the black floor comes up, and leaves in full screen.
+        val headerGone = with(LocalDensity.current) { (height * 0.16f).toPx() }
+        val headerShown by remember(headerGone) { derivedStateOf { homeStage.scroll.value < headerGone } }
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Home && !homeFull && headerShown,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+        ) {
+            Box(Modifier.graphicsLayer { alpha = 1f - (homeStage.scroll.value / headerGone).coerceIn(0f, 1f) }) {
+                Header(width = width, height = height, onProfile = { profileOpen = true })
+            }
+        }
 
-                // Wordmark and profile sit above the fog on Home; other tabs own their own top.
-                // It fades as the black floor comes up, and leaves in full screen.
-                val headerGone = with(LocalDensity.current) { (height * 0.16f).toPx() }
-                val headerShown by remember(headerGone) { derivedStateOf { homeStage.scroll.value < headerGone } }
-                AnimatedVisibility(
-                    visible = activeTab == KomaTab.Home && !homeFull && headerShown,
-                    enter = fadeIn(tween(260)),
-                    exit = fadeOut(tween(160)),
-                ) {
-                    Box(Modifier.graphicsLayer { alpha = 1f - (homeStage.scroll.value / headerGone).coerceIn(0f, 1f) }) {
-                        Header(width = width, height = height, onProfile = { profileOpen = true })
-                    }
-                }
+        // Timer has no header, just its page title top-left.
+        val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Timer && !watchFull,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    start = width * 0.065f,
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                        height * 0.012f,
+                ),
+        ) {
+            Text(
+                text = "Focus",
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
 
-                // Timer has no header, just its page title top-left.
-                val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
-                AnimatedVisibility(
-                    visible = activeTab == KomaTab.Timer && !watchFull,
-                    enter = fadeIn(tween(260)),
-                    exit = fadeOut(tween(160)),
+        // Desk has no header either; its page title sits top-left like Focus.
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Tasks,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    start = width * 0.065f,
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                        height * 0.012f,
+                ),
+        ) {
+            Text(
+                text = "Desk",
+                color = KomaColors.Cream,
+                fontFamily = CalSansFamily,
+                fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+
+        // Detox has no header either; its page title sits top-left like Focus,
+        // with the long borderless fade-black search capsule beside it.
+        AnimatedVisibility(
+            visible = activeTab == KomaTab.Blocker,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .padding(
+                    start = width * 0.065f,
+                    end = width * 0.065f,
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                        height * 0.012f,
+                ),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DetoxMorphTitle(
+                    fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
+                    modifier = Modifier.weight(1f),
+                )
+                // Transparent glass pill like the cover Start button: search | three-dot menu.
+                val pill = RoundedCornerShape(50)
+                Row(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(
-                            start = width * 0.065f,
-                            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
-                                height * 0.012f,
-                        ),
+                        .width(width * 0.205f)
+                        .height(width * 0.095f)
+                        .background(Color.White.copy(alpha = 0.18f), pill),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Focus",
-                        color = KomaColors.Cream,
-                        fontFamily = CalSansFamily,
-                        fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                }
-
-                // Desk has no header either; its page title sits top-left like Focus.
-                AnimatedVisibility(
-                    visible = activeTab == KomaTab.Tasks,
-                    enter = fadeIn(tween(260)),
-                    exit = fadeOut(tween(160)),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(
-                            start = width * 0.065f,
-                            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
-                                height * 0.012f,
-                        ),
-                ) {
-                    Text(
-                        text = "Desk",
-                        color = KomaColors.Cream,
-                        fontFamily = CalSansFamily,
-                        fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                }
-
-                // Detox has no header either; its page title sits top-left like Focus,
-                // with the long borderless fade-black search capsule beside it.
-                AnimatedVisibility(
-                    visible = activeTab == KomaTab.Blocker,
-                    enter = fadeIn(tween(260)),
-                    exit = fadeOut(tween(160)),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .padding(
-                            start = width * 0.065f,
-                            end = width * 0.065f,
-                            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
-                                height * 0.012f,
-                        ),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        DetoxMorphTitle(
-                            fontSize = with(LocalDensity.current) { (width * 0.085f).toSp() },
-                            modifier = Modifier.weight(1f),
+                        DetoxSearchGlyph(
+                            size = width * 0.045f,
+                            tint = KomaColors.Cream.copy(alpha = 0.92f),
                         )
-                        // Transparent glass pill like the cover Start button: search | three-dot menu.
-                        val pill = RoundedCornerShape(50)
-                        Row(
-                            modifier = Modifier
-                                .width(width * 0.205f)
-                                .height(width * 0.095f)
-                                .background(Color.White.copy(alpha = 0.18f), pill),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DetoxSearchGlyph(
-                                    size = width * 0.045f,
-                                    tint = KomaColors.Cream.copy(alpha = 0.92f),
-                                )
-                            }
-                            Box(
-                                Modifier
-                                    .width(1.dp)
-                                    .height(width * 0.095f * 0.55f)
-                                    .background(KomaColors.Cream.copy(alpha = 0.26f)),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clickable(onClickLabel = "Graphics") { SceneQualityCard.open() },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                DetoxMoreGlyph(
-                                    size = width * 0.045f,
-                                    tint = KomaColors.Cream.copy(alpha = 0.92f),
-                                )
-                            }
-                        }
+                    }
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(width * 0.095f * 0.55f)
+                            .background(KomaColors.Cream.copy(alpha = 0.26f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(onClickLabel = "Graphics") { SceneQualityCard.open() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DetoxMoreGlyph(
+                            size = width * 0.045f,
+                            tint = KomaColors.Cream.copy(alpha = 0.92f),
+                        )
                     }
                 }
             }
+        }
 
-            // Liquid glass nav sits above the scene, never inside it.
-            val watchFull = activeTab == KomaTab.Timer && timerIsFullScreen
-            AnimatedVisibility(
-                visible = !watchFull && !homeFull,
-                enter = fadeIn(tween(260)),
-                exit = fadeOut(tween(160)),
-                modifier = Modifier.align(Alignment.BottomCenter),
+        // White nav capsule, centred at the bottom, nav inset owned here.
+        AnimatedVisibility(
+            visible = !watchFull && !homeFull,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    start = if (landscape) maxWidth * 0.52f else 0.dp,
+                    bottom = WindowInsets.navigationBars
+                        .asPaddingValues()
+                        .calculateBottomPadding() + height * 0.012f,
+                ),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                LiquidGlassBar(
-                    scene = scene,
-                    tabs = tabs,
-                    selected = KomaTab.entries.indexOf(activeTab),
-                    onSelect = { activeTab = KomaTab.entries[it] },
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(start = sidePad, end = 24.dp, top = 12.dp, bottom = 12.dp)
-                        .fillMaxWidth(),
+                KomaTabCapsule(
+                    tabs = KomaTab.entries.toList(),
+                    activeTab = activeTab,
+                    onTabSelected = { activeTab = it },
                 )
             }
-
-            // Profile opens over everything, nav capsule included.
-            AnimatedVisibility(
-                visible = profileOpen,
-                enter = fadeIn(tween(220)),
-                exit = fadeOut(tween(160)),
-            ) {
-                ProfileScreen(onClose = { profileOpen = false }, onSettings = { settingsOpen = true })
-            }
-            AnimatedVisibility(
-                visible = settingsOpen,
-                enter = fadeIn(tween(220)),
-                exit = fadeOut(tween(160)),
-            ) {
-                SettingsScreen(onClose = { settingsOpen = false })
-            }
+        }
+        // Profile opens over everything, nav capsule included.
+        AnimatedVisibility(
+            visible = profileOpen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(160)),
+        ) {
+            ProfileScreen(onClose = { profileOpen = false }, onSettings = { settingsOpen = true })
+        }
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(160)),
+        ) {
+            SettingsScreen(onClose = { settingsOpen = false })
         }
     }
 }

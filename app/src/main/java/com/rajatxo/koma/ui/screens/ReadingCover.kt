@@ -53,11 +53,11 @@ import kotlin.math.sqrt
 @Composable
 internal fun ReadingCover(modifier: Modifier = Modifier, active: () -> Boolean, onFailed: () -> Unit = {}) {
     val quality = SceneQualityStore.get(LocalContext.current)
+    val run by rememberUpdatedState(active)
     val fail by rememberUpdatedState(onFailed)
     key(quality) {
         var ready by remember { mutableStateOf(false) }
         var view by remember { mutableStateOf<ReadingView?>(null) }
-        val run by rememberUpdatedState(restingCover(quality, { ready }, active))
         val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420), label = "reading")
         LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
         Box(modifier) {
@@ -67,20 +67,17 @@ internal fun ReadingCover(modifier: Modifier = Modifier, active: () -> Boolean, 
     }
 }
 
-/** What the choices mean here. Only the flowers, the butterflies and the light cost anything while it runs. */
+/** What the three choices mean here. Only the flowers, the butterflies and the light cost anything while it runs. */
 private fun detailOf(q: SceneQuality) = when (q) {
-    SceneQuality.VERY_LIGHT -> GardenDetail(blades = 60_000, tiles = 2, shadow = 640, petal = 3)
-    SceneQuality.LIGHT -> GardenDetail(blades = 90_000, tiles = 2, shadow = 768, petal = 3)
     SceneQuality.LOW -> GardenDetail(blades = 120_000, tiles = 2, shadow = 1024, petal = 4)
     SceneQuality.HIGH -> GardenDetail(blades = 180_000, tiles = 2, shadow = 1280, petal = 5)
     SceneQuality.MAX -> GardenDetail(blades = 230_000, tiles = 2, shadow = 1536, petal = 7)
 }
-private fun widthOf(q: SceneQuality) = when (q) { SceneQuality.VERY_LIGHT -> 480f; SceneQuality.LIGHT -> 600f; SceneQuality.LOW -> 720f; SceneQuality.HIGH -> 900f; SceneQuality.MAX -> 1080f }
+private fun widthOf(q: SceneQuality) = when (q) { SceneQuality.LOW -> 720f; SceneQuality.HIGH -> 900f; SceneQuality.MAX -> 1080f }
 
 /** Starts with 60 pictures a second. A phone which cannot keep up gets 30, and then fewer pixels. */
-/** [calm]: 30 pictures a second from the start. */
-internal class ReadingPace(calm: Boolean = false) {
-    var ease = if (calm) 1 else 0; private set
+internal class ReadingPace {
+    var ease = 0; private set
     private var slow = 0; private var seen = 0
     val frameNs get() = if (ease == 0) 16_600_000L else 33_000_000L
     val pixels get() = if (ease >= 3) 0.66f else if (ease == 2) 0.82f else 1f
@@ -136,7 +133,7 @@ internal class ReadingView(context: Context, private val full: Boolean, private 
 
     private inner class Painter(private val surface: SurfaceTexture, width: Int, height: Int) : Thread("KomaReading") {
         @Volatile var quit = false
-        private val pace = ReadingPace(!q.live)
+        private val pace = ReadingPace()
         @Volatile private var size = width.toLong() shl 32 or height.toLong()
         private var display = EGL14.EGL_NO_DISPLAY; private var egl = EGL14.EGL_NO_CONTEXT; private var window = EGL14.EGL_NO_SURFACE
 
@@ -194,7 +191,7 @@ internal class ReadingView(context: Context, private val full: Boolean, private 
                 while (shown) { val p = touches.poll() ?: break; if (p[2] > 0f) { garden.finger(p[0], p[1], p[2] < 1.5f); continue }; val book = garden.touch(p[0], p[1]); post { performHapticFeedback(if (book) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) } }
                 if (garden.frightened) { garden.frightened = false; post { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
                 val now = System.nanoTime()
-                if (shown && pace.tick(now - last)) { scaleSurface(); if (pace.ease >= 3) SceneQualityStore.tooSlow(context, q) }
+                if (shown && pace.tick(now - last)) scaleSurface()
                 val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 // the still part is prepared piece by piece, and slowly while another page is on the screen
                 if (!garden.frame(dt)) { sleep(if (resting) 40 else 4); last = System.nanoTime(); continue }
