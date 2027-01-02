@@ -17,6 +17,8 @@ import android.view.TextureView
 import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +60,10 @@ internal fun ReadingCover(modifier: Modifier = Modifier, active: () -> Boolean, 
         var view by remember { mutableStateOf<ReadingView?>(null) }
         val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420), label = "reading")
         LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
-        AndroidView(factory = { c -> ReadingView(c, false, quality, { ready = true }, { fail() }).also { view = it } }, modifier = modifier.graphicsLayer { alpha = shown })
+        Box(modifier) {
+            if (shown < 1f) CoverStillImage(CoverStill.key("reading", quality))
+            AndroidView(factory = { c -> ReadingView(c, false, quality, { ready = true }, { fail() }).also { view = it } }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown })
+        }
     }
 }
 
@@ -174,10 +179,12 @@ internal class ReadingView(context: Context, private val full: Boolean, private 
             val garden = ReadingGarden(ReadingArt.all, detailOf(q), full, coverPart)
             if (quit) return
             garden.create()
-            val real = IntArray(2); var seen = size; var last = System.nanoTime(); var shown = false
+            val real = IntArray(2); var seen = size; var last = System.nanoTime(); var shown = false; var kept = false
+            val still = CoverStill.key("reading", q)
+            fun keep() { kept = true; if (!full && garden.frame(0.001f)) CoverStill.take(context, still, real[0], real[1]) }
             while (!quit) {
                 val resting = !awake || !windowShown || !viewShown || !focused
-                if (shown && resting) { sleep(120); last = System.nanoTime(); pace.reset(); continue }
+                if (shown && resting) { if (!kept && CoverStill.due(still)) keep(); kept = true; sleep(120); last = System.nanoTime(); pace.reset(); continue }
                 if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
                 garden.size(real[0], real[1]); garden.flee = flee
@@ -189,10 +196,12 @@ internal class ReadingView(context: Context, private val full: Boolean, private 
                 // the still part is prepared piece by piece, and slowly while another page is on the screen
                 if (!garden.frame(dt)) { sleep(if (resting) 40 else 4); last = System.nanoTime(); continue }
                 if (!EGL14.eglSwapBuffers(display, window)) return
+                kept = false
                 if (!shown) { shown = true; pace.reset(); post { onReady() } }
                 val left = (pace.frameNs - (System.nanoTime() - now)) / 1_000_000L
                 if (left > 0) sleep(left)
             }
+            if (shown && !kept) keep()
         }
 
         private fun close() {

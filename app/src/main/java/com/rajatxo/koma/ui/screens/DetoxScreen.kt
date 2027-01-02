@@ -24,9 +24,6 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationState
-import androidx.compose.animation.core.animateDecay
-import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -142,6 +139,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -407,8 +405,8 @@ private val DetoxActivities = listOf(
 private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
 
 /**
- * How the page glides after a flick. It leaves the finger at exactly the finger's speed, so nothing jumps, and then
- * slows down the sooner the harder the flick was: a soft flick glides freely, a hard one goes about [reach] pixels at most.
+ * How the page glides after a flick. It leaves the finger at the finger's own speed, sheds only the excess of a very
+ * hard flick in the first moments, and then always coasts out on the same long, soft curve of about [reach] pixels at most.
  */
 @Composable
 private fun rememberCalmFling(reach: Float): FlingBehavior = remember(reach) {
@@ -416,19 +414,26 @@ private fun rememberCalmFling(reach: Float): FlingBehavior = remember(reach) {
         override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
             val speed = abs(initialVelocity)
             if (speed < 40f || reach < 1f) return initialVelocity
-            val way = reach * (1f - exp(-speed / (GLIDE * reach)))
+            val ratio = speed * GLIDE_TIME / reach
+            val coast = initialVelocity / Math.cbrt(1.0 + ratio * ratio * ratio).toFloat()
+            val extra = initialVelocity - coast
             var left = initialVelocity; var last = 0f
-            AnimationState(initialValue = 0f, initialVelocity = initialVelocity)
-                .animateDecay(exponentialDecay(frictionMultiplier = speed / way / 4.2f, absVelocityThreshold = 14f)) {
-                    val step = value - last; val took = scrollBy(step); last = value; left = velocity
-                    if (abs(step - took) > 0.5f) cancelAnimation()                 // the end of the page
-                }
-            return left
+            val start = withFrameNanos { it }
+            while (abs(left) > 14f) {
+                val t = (withFrameNanos { it } - start) / 1e9f
+                val slow = exp(-t / GLIDE_TIME); val quick = exp(-t / SHED_TIME)
+                val at = coast * GLIDE_TIME * (1f - slow) + extra * SHED_TIME * (1f - quick)
+                left = coast * slow + extra * quick
+                val step = at - last; last = at
+                if (abs(step - scrollBy(step)) > 0.5f) return left                 // the end of the page
+            }
+            return 0f
         }
     }
 }
-private const val GLIDE = 2.7f        // smaller: a soft flick glides further
-private const val FLICK_REACH = 0.72f // the longest glide after one flick, in screen heights
+private const val FLICK_REACH = 0.92f // how far a hard flick glides, in screen heights: higher is faster
+private const val GLIDE_TIME = 0.38f  // how long the page coasts: higher is softer and longer
+private const val SHED_TIME = 0.03f
 
 /** Builds the meadow geometry off the main thread when the Detox tab opens. */
 internal fun warmDetoxMeadow() { meadowParts }
@@ -488,6 +493,7 @@ fun BlockerScreen(
     ) {
         val context = LocalContext.current
         LaunchedEffect(Unit) {
+            withContext(Dispatchers.IO) { CoverStill.preload(context) }
             withContext(Dispatchers.Default) { warmDetoxMeadow() }
             preloadPets(context)
         }
@@ -612,6 +618,9 @@ fun BlockerScreen(
                     flingBehavior = rememberCalmFling(with(density) { screenH.toPx() } * FLICK_REACH),
                 ) {
                     item(key = "cover") {
+                        // The cover stays alive while the page is scrolled far down, so it is simply there on the way back.
+                        val pin = LocalPinnableContainer.current
+                        DisposableEffect(pin) { val held = pin?.pin(); onDispose { held?.release() } }
                         DetoxCoverCarousel(
                             pagerState = pagerState,
                             width = uiW,
@@ -3921,10 +3930,12 @@ private class MeadowView(
             renderer.create()
             renderer.onTouch = { sheep -> post { performHapticFeedback(if (sheep) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) } }
             val real = IntArray(2)
-            var seen = size; var last = System.nanoTime(); var frames = 0
+            var seen = size; var last = System.nanoTime(); var frames = 0; var kept = false
+            val still = CoverStill.key("nature", q)
+            fun keep() { kept = true; if (!full) { renderer.frame(0.001f); CoverStill.take(context, still, real[0], real[1]) } }
             while (!quit) {
                 // a cover which nobody has seen yet draws one picture, so that a swipe never meets an empty page
-                if ((frames > 0 || full) && (!awake || !windowShown || !viewShown || !focused)) { sleep(120); last = System.nanoTime(); governor.reset(); continue }
+                if ((frames > 0 || full) && (!awake || !windowShown || !viewShown || !focused)) { if (frames > 0 && !kept && CoverStill.due(still)) keep(); kept = true; sleep(120); last = System.nanoTime(); governor.reset(); continue }
                 if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
                 renderer.size(real[0], real[1]); renderer.coverPart = coverPart; renderer.flee = flee
@@ -3935,11 +3946,13 @@ private class MeadowView(
                 val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
                 renderer.frame(dt)
                 if (!EGL14.eglSwapBuffers(display, window)) return
+                kept = false
                 if (++frames == 1) post { onReady() }
                 val took = (System.nanoTime() - now) / 1e6f
                 val frameMs = governor.frameNs(q) / 1e6f
                 if (took < frameMs) sleep((frameMs - took).toLong().coerceAtLeast(1L))
             }
+            if (frames > 0 && !kept) keep()
         }
 
         private fun close() {
@@ -3962,10 +3975,13 @@ private fun MeadowCover(modifier: Modifier = Modifier, active: () -> Boolean, on
     val fail by rememberUpdatedState(onFailed)
     LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
     val quality = SceneQualityStore.get(LocalContext.current)
-    key(quality) { AndroidView(
-        factory = { c -> MeadowView(c, false, quality, onReady = { ready = true }, onFail = { fail() }).also { view = it } },
-        modifier = modifier.graphicsLayer { alpha = shown },
-    ) }
+    key(quality) { Box(modifier) {
+        if (shown < 1f) CoverStillImage(CoverStill.key("nature", quality))
+        AndroidView(
+            factory = { c -> MeadowView(c, false, quality, onReady = { ready = true }, onFail = { fail() }).also { view = it } },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
+        )
+    } }
 }
 
 private fun minutesOf(duration: String): Int = duration.filter { it.isDigit() }.toIntOrNull()?.let { if (duration.endsWith("h")) it * 60 else it } ?: 30
