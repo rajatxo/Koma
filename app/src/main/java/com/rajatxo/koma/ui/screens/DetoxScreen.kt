@@ -34,6 +34,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -385,7 +387,7 @@ private data class DetoxActivity(
     val duration: String,
     val meadow: Boolean = false, // a living meadow over the image, and Start opens it full screen
     val pets: Boolean = false,   // the Paws & Ginkgo garden, and Start opens it full screen
-    val garden: Boolean = false, // a living book among flowers, with two butterflies
+    val garden: Boolean = false, // a living book among flowers, with two butterflies; Start opens it full screen
 )
 
 private val DetoxActivities = listOf(
@@ -783,10 +785,12 @@ private fun DetoxCoverCarousel(
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     var session by rememberSaveable { mutableStateOf(false) }
     var pets by rememberSaveable { mutableStateOf(false) }
+    var reading by rememberSaveable { mutableStateOf(false) }
     if (session) {
         MeadowSession(DetoxActivities.first { it.meadow }.duration, COVER_HEIGHT_FRACTION) { session = false }
     }
     if (pets) PetsSession(30) { pets = false }
+    if (reading) MeadowSession(DetoxActivities.first { it.garden }.duration, COVER_HEIGHT_FRACTION, garden = true) { reading = false }
     // Curved while the finger is dragging/flinging, flattening as it settles.
     val swipeCurve by animateFloatAsState(
         targetValue = if (pagerState.isScrollInProgress) 1f else 0f,
@@ -861,9 +865,10 @@ private fun DetoxCoverCarousel(
                     scrollProgress = scrollProgress,
                     width = width,
                     height = height,
-                    inSession = { session || pets },
+                    inSession = { session || pets || reading },
                     onStart = {
-                        if (DetoxActivities[page % DetoxActivities.size].pets) pets = true else session = true
+                        val it = DetoxActivities[page % DetoxActivities.size]
+                        if (it.pets) pets = true else if (it.garden) reading = true else session = true
                     },
                 )
             }
@@ -1001,7 +1006,7 @@ private fun DetoxCoverPage(
                 activity = activity,
                 width = width,
                 height = height,
-                onStart = if (activity.meadow || activity.pets) onStart else null,
+                onStart = if (activity.meadow || activity.pets || activity.garden) onStart else null,
                 // only from its normal place: the full page grows out of the cover, and a moved or blurred cover would stretch it
                 resting = { scrollProgress() < 0.004f && !pagerState.isScrollInProgress && abs(pageOffset()) <= SWIPE_SETTLED },
             )
@@ -3937,7 +3942,8 @@ private fun minutesOf(duration: String): Int = duration.filter { it.isDigit() }.
 
 /** The whole screen, the whole flock, until the time is over or the user leaves. */
 @Composable
-private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Unit) {
+private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = false, onClosed: () -> Unit) {
+    val calm = if (garden) ReadingLines else CalmLines
     val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
@@ -3945,12 +3951,12 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     var calmLine by remember { mutableIntStateOf(0) }
     val soundOnNow by rememberUpdatedState(soundOn)
     val quality = SceneQualityStore.get(context)
-    LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % CalmLines.size } }
+    LaunchedEffect(Unit) { while (true) { delay(18_000); calmLine = (calmLine + 1) % calm.size } }
     val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420, easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f)), label = "session")
     val words by animateFloatAsState(if (ready && !leaving) 1f else 0f, tween(if (leaving) 140 else 460, delayMillis = if (leaving) 0 else 220), label = "words")
     val exit = remember { Animatable(0f) }
     // A renderer that never starts should not leave the dialog hanging.
-    LaunchedEffect(Unit) { delay(5000); if (!ready) leaving = true }
+    LaunchedEffect(Unit) { delay(if (garden) 12_000 else 5_000); if (!ready) leaving = true }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { MeadowSound.open(context.applicationContext) } }
         MeadowSound.enable(soundOnNow)
@@ -3960,6 +3966,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
     val end = rememberSaveable { android.os.SystemClock.elapsedRealtime() + minutesOf(duration) * 60_000L }
     var left by remember { mutableStateOf((end - android.os.SystemClock.elapsedRealtime()) / 1000) }
     var view by remember { mutableStateOf<MeadowView?>(null) }
+    var pages by remember { mutableStateOf<ReadingView?>(null) }
     val closed by rememberUpdatedState(onClosed)
 
     Dialog(
@@ -4027,10 +4034,37 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) { detectTapGestures { p -> view?.touch(p.x / size.width, p.y / size.height) } },
+                .pointerInput(Unit) {
+                    if (!garden) detectTapGestures { p -> view?.touch(p.x / size.width, p.y / size.height) }
+                    // the meadow with the book feels the finger all the time: it scares the butterflies and drags the air along
+                    else awaitEachGesture {
+                        val down = awaitFirstDown(); var at = down.position; var moved = 0f; var tap = false
+                        pages?.finger(at.x / size.width, at.y / size.height, true)
+                        try {
+                            while (true) {
+                                val p = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                moved = maxOf(moved, (p.position - down.position).getDistance()); at = p.position
+                                if (!p.pressed) { tap = moved <= viewConfiguration.touchSlop; break }
+                                if (p.isConsumed) break
+                                pages?.finger(at.x / size.width, at.y / size.height, true); p.consume()
+                            }
+                        } finally {
+                            if (tap && !leaving) pages?.touch(at.x / size.width, at.y / size.height)
+                            pages?.finger(at.x / size.width, at.y / size.height, false)
+                        }
+                    }
+                },
         ) {
             val u = maxWidth / 390f
-            AndroidView(
+            val picture = Modifier.fillMaxSize().graphicsLayer {
+                alpha = shown * (1f - exit.value)
+                scaleX = 1f + 0.08f * exit.value; scaleY = scaleX
+            }
+            if (garden) AndroidView(
+                factory = { c -> ReadingView(c, true, quality, onReady = { ready = true }, onFail = { leaving = true }).also { it.coverPart = coverPart; pages = it } },
+                modifier = picture,
+                update = { it.flee = leaving },
+            ) else AndroidView(
                 factory = { c ->
                     MeadowView(c, true, quality, onReady = { ready = true }, onFail = { leaving = true }).also {
                         it.coverPart = coverPart
@@ -4038,10 +4072,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                     }
                 },
                 update = { it.flee = leaving },
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    alpha = shown * (1f - exit.value)
-                    scaleX = 1f + 0.08f * exit.value; scaleY = scaleX
-                },
+                modifier = picture,
             )
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (leaving) shown * (1f - exit.value) else words; translationY = exit.value * 14.dp.toPx() }) {
                 Box(
@@ -4068,7 +4099,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                         drawLine(Color.White, Offset(b, a), Offset(a, b), size.width * 0.045f, StrokeCap.Round)
                     }
                     Text(
-                        text = "Relaxing",
+                        text = if (garden) "Reading" else "Relaxing",
                         modifier = Modifier.align(Alignment.Center),
                         color = KomaColors.Cream,
                         fontFamily = CalSansFamily,
@@ -4106,7 +4137,7 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
                     label = "calmLine",
                 ) { i ->
                     Text(
-                        text = CalmLines[i],
+                        text = calm[i],
                         color = KomaColors.Cream.copy(alpha = 0.86f),
                         fontFamily = CalSansFamily,
                         fontSize = with(density) { (u * 13f).toSp() },
@@ -4139,6 +4170,15 @@ private fun MeadowSession(duration: String, coverPart: Float, onClosed: () -> Un
 }
 
 private fun android.view.View.hapticDone() { performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS) }
+
+private val ReadingLines = listOf(
+    "Let your shoulders drop. Nothing needs you for a moment.",
+    "One page at a time. There is no hurry.",
+    "Breathe in slowly, and breathe out a little longer.",
+    "Put the phone down, and pick up a book you love.",
+    "Let the wind turn the pages. You can just rest.",
+    "Quiet is a place, and you are already in it.",
+)
 
 private val CalmLines = listOf(
     "Let your shoulders drop. Nothing needs you for a moment.",

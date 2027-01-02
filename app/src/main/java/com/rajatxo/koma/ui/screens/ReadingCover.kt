@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLExt
+import android.view.HapticFeedbackConstants
 import android.view.TextureView
 import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
@@ -57,7 +58,7 @@ internal fun ReadingCover(modifier: Modifier = Modifier, active: () -> Boolean, 
         var view by remember { mutableStateOf<ReadingView?>(null) }
         val shown by animateFloatAsState(if (ready) 1f else 0f, tween(420), label = "reading")
         LaunchedEffect(view) { snapshotFlow { run() }.collect { view?.awake(it) } }
-        AndroidView(factory = { c -> ReadingView(c, quality, { ready = true }, { fail() }).also { view = it } }, modifier = modifier.graphicsLayer { alpha = shown })
+        AndroidView(factory = { c -> ReadingView(c, false, quality, { ready = true }, { fail() }).also { view = it } }, modifier = modifier.graphicsLayer { alpha = shown })
     }
 }
 
@@ -87,7 +88,7 @@ private class ReadingPace {
 }
 
 /** A picture that draws itself on its own thread. */
-private class ReadingView(context: Context, private val q: SceneQuality, private val onReady: () -> Unit, private val onFail: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
+internal class ReadingView(context: Context, private val full: Boolean, private val q: SceneQuality, private val onReady: () -> Unit, private val onFail: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     private var painter: Painter? = null
     @Volatile private var awake = true
     @Volatile private var windowShown = true
@@ -96,7 +97,18 @@ private class ReadingView(context: Context, private val q: SceneQuality, private
 
     init { surfaceTextureListener = this; isOpaque = true }
 
+    /** Height of the cover as a part of the screen: the whole screen starts exactly there. */
+    @Volatile var coverPart = COVER_HEIGHT_FRACTION
+    /** Set while the session closes: the butterflies dart off. */
+    @Volatile var flee = false
+    private val touches = java.util.concurrent.ConcurrentLinkedQueue<FloatArray>()
+
     fun awake(on: Boolean) { awake = on }
+
+    /** A finger at (x, y), both 0..1 from the top left. */
+    fun touch(x: Float, y: Float) { touches.add(floatArrayOf(x * 2f - 1f, 1f - y * 2f, 0f)) }
+    /** The same finger while it is down, slides, and ([down] = false) leaves. */
+    fun finger(x: Float, y: Float, down: Boolean) { touches.add(floatArrayOf(x * 2f - 1f, 1f - y * 2f, if (down) 1f else 2f)) }
 
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); windowShown = visibility == VISIBLE }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); focused = hasWindowFocus }
@@ -159,7 +171,7 @@ private class ReadingView(context: Context, private val q: SceneQuality, private
         }
 
         private fun loop() {
-            val garden = ReadingGarden(ReadingArt.all, detailOf(q))
+            val garden = ReadingGarden(ReadingArt.all, detailOf(q), full, coverPart)
             if (quit) return
             garden.create()
             val real = IntArray(2); var seen = size; var last = System.nanoTime(); var shown = false
@@ -168,7 +180,9 @@ private class ReadingView(context: Context, private val q: SceneQuality, private
                 if (shown && resting) { sleep(120); last = System.nanoTime(); pace.reset(); continue }
                 if (seen != size) { seen = size; scaleSurface() }
                 EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, real, 1)
-                garden.size(real[0], real[1])
+                garden.size(real[0], real[1]); garden.flee = flee
+                while (shown) { val p = touches.poll() ?: break; if (p[2] > 0f) { garden.finger(p[0], p[1], p[2] < 1.5f); continue }; val book = garden.touch(p[0], p[1]); post { performHapticFeedback(if (book) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP) } }
+                if (garden.frightened) { garden.frightened = false; post { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
                 val now = System.nanoTime()
                 if (shown && pace.tick(now - last)) scaleSurface()
                 val dt = ((now - last) / 1e9f).coerceIn(0.001f, 0.05f); last = now
@@ -194,9 +208,9 @@ private class ReadingView(context: Context, private val q: SceneQuality, private
 // ---------------------------------------------------------------- what the phone paints once
 
 internal object ReadingArt {
-    const val UNIT = 150f; const val ROOT_X = 20f; const val ROOT_Y = 154f            // size of a wing, and where it is joined to the body
-    private const val WING_W = 184; private const val WING_H = 288; private const val BODY_W = 80
-    private const val PRINT_W = 1536; private const val PRINT_H = 1088
+    const val UNIT = 220f; const val ROOT_X = 24f; const val ROOT_Y = 236f            // size of a wing, and where it is joined to the body
+    private const val WING_W = 288; private const val WING_H = 472; private const val BODY_W = 120
+    private const val PRINT_W = 1536; private const val PAGE_H = 1088; private const val PRINT_H = 3 * PAGE_H
     private const val TURN = (2 * PI).toFloat()
     private val SIDES = intArrayOf(-1, 1)
     private fun soften(from: Float, to: Float, x: Float): Float { val t = ((x - from) / (to - from)).coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
@@ -213,20 +227,26 @@ internal object ReadingArt {
         b.recycle(); return o
     }
 
-    /** Both pages, side by side: white print on black, set in even lines like in a real book. */
+    /** Three times two pages, one pair below the other: white print on black, set in even lines like in a real book. */
     private fun print(): ByteBuffer {
         val b = Bitmap.createBitmap(PRINT_W, PRINT_H, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(Color.BLACK)
-        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.SERIF; textSize = 22f }; val words = STORY.split(' '); val half = PRINT_W / 2; val wide = 592f; var k = 0
-        for (page in 0..1) {
-            val x0 = page * half + (if (page == 0) 96f else 80f); var y = 103f
-            for (row in 0 until 36) {
-                val indent = if (row % 9 == 0) 34f else 0f; val end = row % 9 == 8; val line = ArrayList<String>(); var full = 0f; val space = 5f
-                while (true) { val w = words[k % words.size]; val l = ink.measureText(w); if (indent + full + l + space * line.size > wide * (if (end) 0.66f else 1f)) break; line.add(w); full += l; k++ }
+        fun pen(size: Float, style: Int = Typeface.NORMAL) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.create(Typeface.SERIF, style); textSize = size }
+        val ink = pen(23f); val small = pen(17f, Typeface.ITALIC); val title = pen(40f); val great = pen(92f); val words = STORY.split(' '); val half = PRINT_W / 2; val wide = 592f; var k = 0
+        for (page in 0..5) {
+            val x0 = (page % 2) * half + (if (page % 2 == 0) 96f else 80f); val top = (page / 2) * PAGE_H.toFloat(); val first = page == 0 || page == 3; var y = top + 112f
+            fun middle(s: String, p: Paint, at: Float) = c.drawText(s, x0 + (wide - p.measureText(s)) / 2f, top + at, p)
+            if (first) { middle(if (page == 0) "FOUR" else "FIVE", small, 130f); middle(if (page == 0) "The Quiet Meadow" else "Two Wings of Light", title, 186f); c.drawRect(x0 + wide / 2f - 44f, top + 214f, x0 + wide / 2f + 44f, top + 215.5f, ink); y = top + 292f; k = if (page == 0) 0 else 61 }
+            else middle(if (page % 2 == 0) "The Quiet Meadow" else "Reading Outside", small, 66f)
+            var row = 0
+            while (y < top + 1000f) {
+                val drop = first && row < 3; val indent = if (drop) 78f else if (row % 8 == 0 && row > 0) 34f else 0f; val end = row % 8 == 7; val line = ArrayList<String>(); var full = 0f; val space = 5f
+                if (first && row == 0) { c.drawText(words[k % words.size].take(1), x0, y + 56f, great) }
+                while (true) { val raw = words[k % words.size]; val w = if (first && row == 0 && line.isEmpty()) raw.drop(1).uppercase() else raw; val l = ink.measureText(w); if (indent + full + l + space * line.size > wide * (if (end) 0.62f else 1f)) break; line.add(w); full += l; k++ }
                 val gap = if (end) 6f else (wide - indent - full) / max(1, line.size - 1); var x = x0 + indent
                 for (w in line) { c.drawText(w, x, y, ink); x += ink.measureText(w) + gap }
-                y += 25.5f
+                y += 28.5f; row++
             }
-            c.drawText((46 + page).toString(), page * half + 372f, 1036f, ink)
+            middle((46 + page).toString(), ink, 1044f)
         }
         val p = IntArray(PRINT_W * PRINT_H); b.getPixels(p, 0, PRINT_W, 0, 0, PRINT_W, PRINT_H); b.recycle()
         val o = ByteBuffer.allocateDirect(p.size).order(ByteOrder.nativeOrder()); for (v in p) o.put(v.toByte()); return o
@@ -241,8 +261,8 @@ internal object ReadingArt {
         "chapter ended."
 
     // The wings' outlines, in hundredths of a wing; the body lies on x = 0 and looks up.
-    private val fore = Path().apply { moveTo(2f, -13f); cubicTo(18f, -46f, 52f, -83f, 88f, -88f); cubicTo(99f, -89f, 103f, -80f, 101f, -69f); cubicTo(98f, -52f, 92f, -36f, 85f, -20f); cubicTo(80f, -7f, 66f, -1f, 48f, 2f); cubicTo(30f, 4f, 14f, 4f, 2f, 3f); close() }
-    private val hind = Path().apply { moveTo(2f, -4f); cubicTo(26f, -9f, 58f, -8f, 74f, 8f); cubicTo(83f, 20f, 82f, 36f, 76f, 49f); cubicTo(69f, 63f, 56f, 74f, 43f, 74f); cubicTo(29f, 73f, 17f, 58f, 10f, 40f); cubicTo(6f, 29f, 3f, 20f, 2f, 12f); close() }
+    private val fore = Path().apply { moveTo(2f, -13f); cubicTo(16f, -46f, 50f, -90f, 90f, -93f); cubicTo(101f, -93f, 105f, -84f, 101f, -72f); cubicTo(95f, -55f, 94f, -42f, 91f, -27f); cubicTo(87f, -10f, 70f, -2f, 50f, 1f); cubicTo(30f, 4f, 14f, 4f, 2f, 3f); close() }
+    private val hind = Path().apply { moveTo(2f, -4f); cubicTo(28f, -10f, 60f, -8f, 76f, 10f); cubicTo(86f, 22f, 85f, 35f, 79f, 46f); cubicTo(76f, 53f, 69f, 58f, 66f, 66f); cubicTo(64f, 76f, 65f, 88f, 58f, 92f); cubicTo(51f, 93f, 52f, 82f, 49f, 75f); cubicTo(40f, 75f, 22f, 62f, 12f, 40f); cubicTo(7f, 28f, 3f, 20f, 2f, 12f); close() }
     private val foreVeins = arrayOf(
         floatArrayOf(3f, -11f, 22f, -40f, 50f, -62f), floatArrayOf(3f, -7f, 26f, -24f, 52f, -38f), floatArrayOf(50f, -62f, 55f, -51f, 52f, -38f),          // the cell
         floatArrayOf(36f, -51f, 60f, -73f, 86f, -87f), floatArrayOf(50f, -62f, 74f, -77f, 97f, -87f), floatArrayOf(54f, -56f, 78f, -68f, 102f, -75f), floatArrayOf(54f, -48f, 76f, -55f, 100f, -61f),
@@ -263,7 +283,7 @@ internal object ReadingArt {
         val a = dot(ix, iy) + (dot(ix + 1, iy) - dot(ix, iy)) * fx; val b = dot(ix, iy + 1) + (dot(ix + 1, iy + 1) - dot(ix, iy + 1)) * fx; return a + (b - a) * fy
     }
 
-    /** One wing, pixel by pixel: powdery scales, veins standing out of the sheet, grey dust at the root and the tip, thin see-through edges. */
+    /** One wing, pixel by pixel. No colours yet: red is the powder of the scales and the relief, green how far out a point lies, blue the dark veins and the border. */
     private fun paintWing(): Bitmap {
         val w = WING_W; val h = WING_H
         fun layer(f: (Canvas) -> Unit): IntArray { val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b); onRoot(c); f(c); return IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h); b.recycle() } }
@@ -273,36 +293,31 @@ internal object ReadingArt {
         }
         val out = IntArray(w * h)
         for (part in 0..1) {                                                                     // the front wing lies over the rear one
-            val shape = if (part == 0) hind else fore; val veins = if (part == 0) hindVeins else foreVeins
-            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+            val shape = if (part == 0) hind else fore; val veins = if (part == 0) hindVeins else foreVeins; val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
             val mask = layer { it.drawPath(shape, fill) }
-            val inner = layer { c -> c.drawPath(shape, Paint(fill).apply { maskFilter = BlurMaskFilter(6f, BlurMaskFilter.Blur.NORMAL) }) }
-            val thin = layer { lines(it, veins, 0.75f, 0f) }; val wide = layer { lines(it, veins, 2.6f, 2.6f) }
+            val inner = layer { c -> c.drawPath(shape, Paint(fill).apply { maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL) }) }
+            val thin = layer { lines(it, veins, 0.95f, 0f) }; val wide = layer { lines(it, veins, 3.0f, 3.0f) }
             val under = if (part == 0) layer { c -> c.drawPath(fore, Paint(fill).apply { maskFilter = BlurMaskFilter(5f, BlurMaskFilter.Blur.NORMAL) }) } else null
             for (y in 0 until h) for (x in 0 until w) {
                 val n = y * w + x; val m = (mask[n] ushr 24) / 255f; if (m <= 0f) continue
                 val ux = (x - ROOT_X) / UNIT * 100f; val uy = (y - ROOT_Y) / UNIT * 100f; val far = hypot(ux, uy); val way = atan2(uy, ux)
-                val deep = ((inner[n] ushr 24) / 255f - 0.5f) * 2f                                   // 0 at the edge, 1 inside
-                val line = (thin[n] ushr 24) / 255f; val ridge = (wide[n] ushr 24) / 255f
-                val right = if (x + 1 < w) (wide[n + 1] ushr 24) / 255f else 0f; val below = if (y + 1 < h) (wide[n + w] ushr 24) / 255f else 0f
-                val relief = (ridge - right) * 1.1f - (ridge - below) * 1.1f                          // light from the top right on the veins
-                val scales = noise(far * 1.1f, way * 70f) * 0.55f + noise(ux * 1.7f, uy * 1.7f) * 0.45f; val cloud = noise(ux * 0.07f + 9f, uy * 0.07f + part * 7f)
-                var l = 0.925f + 0.065f * scales + 0.035f * cloud + 0.35f * relief - 0.05f * (1f - ridge) * soften(0f, 1f, deep)
-                l *= 1f - 0.36f * line * (1f - 0.35f * far / 130f)
-                val root = exp(-far / 15f) * (0.55f + 0.6f * noise(far * 0.5f, way * 26f))
-                val tip = if (part == 1) soften(104f, 134f, far + 9f * noise(ux * 0.22f, uy * 0.22f)) * (0.35f + 0.35f * scales) else 0f
-                val rim = (1f - soften(0f, 0.22f, deep)) * (0.16f + 0.18f * scales)
-                val dust = (root * 0.85f + tip * 0.55f + rim).coerceIn(0f, 0.85f)
-                var r = 1.0f * l; var g = 0.984f * l; var b = 0.968f * l
-                r += (0.36f - r) * dust; g += (0.43f - g) * dust; b += (0.41f - b) * dust
-                if (under != null) { val k = 1f - 0.30f * (under[n] ushr 24) / 255f; r *= k; g *= k; b *= k }
-                val a = m * (0.90f + 0.10f * soften(0f, 0.5f, deep)) * (1f - 0.07f * scales)
-                val old = out[n]; val oa = (old ushr 24) / 255f * (1f - a); val sum = a + oa
+                val deep = ((inner[n] ushr 24) / 255f - 0.5f) * 2f; val outer = soften(34f, 70f, far)                   // 0 at the edge, 1 inside
+                val line = (thin[n] ushr 24) / 255f; val ridge = (wide[n] ushr 24) / 255f; val right = if (x + 2 < w) (wide[n + 2] ushr 24) / 255f else 0f; val below = if (y + 2 < h) (wide[n + 2 * w] ushr 24) / 255f else 0f
+                val relief = ((ridge - right) - (ridge - below)) * 0.9f
+                // rows of scales, like tiles on a roof, and a silky shine along the cells
+                val rows = 0.5f + 0.5f * sin(far * 5.2f + 1.4f * noise(ux * 0.5f, uy * 0.5f)); val scales = noise(far * 1.3f, way * 90f) * 0.45f + noise(ux * 2.1f, uy * 2.1f) * 0.35f + rows * 0.20f; val silk = noise(way * 16f + part * 9f, far * 0.035f)
+                val powder = (0.52f + 0.20f * scales + 0.24f * silk + 0.55f * relief + 0.10f * (1f - ridge) * soften(0f, 1f, deep)).coerceIn(0f, 1f)
+                val reach = (far / (if (part == 0) 92f else 124f) + 0.10f * (noise(ux * 0.06f + 3f, uy * 0.06f + part * 5f) - 0.5f)).coerceIn(0f, 1f)
+                // a fine dark border, with a row of light moons in it
+                val border = (1f - soften(0.10f, 0.58f + 0.12f * scales, deep)) * outer; val moons = soften(0.52f, 0.80f, 0.5f + 0.5f * sin(way * (if (part == 0) 27f else 34f) + 0.8f)) * soften(0.10f, 0.24f, deep) * (1f - soften(0.34f, 0.56f, deep))
+                val root = exp(-far / 11f) * 0.55f * (0.6f + 0.6f * noise(far * 0.5f, way * 26f)); var dark = max(max(border * (1f - 0.92f * moons) * 0.92f, line * (0.80f - 0.25f * soften(20f, 110f, far))), root).coerceIn(0f, 1f)
+                if (under != null) dark = max(dark, 0.30f * (under[n] ushr 24) / 255f)
+                val a = m * (0.90f + 0.10f * soften(0f, 0.5f, deep)); val old = out[n]; val oa = (old ushr 24) / 255f * (1f - a); val sum = a + oa
                 fun mix(v: Float, s: Int) = ((v.coerceIn(0f, 1f) * 255f * a + (old shr s and 255) * oa) / sum).toInt().coerceIn(0, 255)
-                out[n] = ((sum * 255f).toInt().coerceIn(0, 255) shl 24) or (mix(r, 16) shl 16) or (mix(g, 8) shl 8) or mix(b, 0)
+                out[n] = ((sum * 255f).toInt().coerceIn(0, 255) shl 24) or (mix(powder, 16) shl 16) or (mix(reach, 8) shl 8) or mix(dark, 0)
             }
         }
-        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888).also { it.setHasMipMap(true) }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
     /** Head, furry chest and ringed rear, hair by hair, with a hint of teal. */
