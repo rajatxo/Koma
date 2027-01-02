@@ -195,6 +195,12 @@ private const val HEAD = """#version 300 es
 precision highp float; precision highp sampler2D;
 uniform vec4 uView; uniform float uTime;
 vec3 lin(vec3 c) { return c * c; }
+// 1.0 = the colours as they were painted, more = richer
+const float RICH = 1.22;
+// 1.0 = soft stones, more = deeper cracks and brighter edges
+const float ROCKS = 1.32;
+vec3 crisp(vec3 c, float k) { float l = max(dot(c, vec3(0.30, 0.59, 0.11)), 1e-4); return c * pow(l / 0.15, k - 1.0); }
+vec3 rich(vec3 c) { return max(mix(vec3(dot(c, vec3(0.30, 0.59, 0.11))), c, RICH), 0.0); }
 float h2(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
 // the shade of a tree above: 1 in the sun
@@ -217,7 +223,7 @@ in vec2 vP; in vec2 vS; out vec4 o; uniform sampler2D uFloor, uDepth, uLight;
 float net(vec2 p, float n) { p = fract(p) * 0.984 + 0.008; float x = mod(n, 6.0), y = floor(n / 6.0); return textureLod(uLight, (p + vec2(x, y)) / vec2(6.0, 4.0), 0.0).r; }
 float caustic(vec2 p, float t) { float f = fract(t) * 24.0, a = floor(f); return mix(net(p, a), net(p, mod(a + 1.0, 24.0)), f - a); }
 void main() {
-  vec2 s = still(vP); vec3 c = lin(texture(uFloor, s).rgb); float d = texture(uDepth, s).r * 1.5;
+  vec2 s = still(vP); vec3 c = crisp(lin(texture(uFloor, s).rgb), 1.0 + (ROCKS - 1.0) * 0.5); float d = texture(uDepth, s).r * 1.5;
   float sun = smoothstep(0.02, 0.30, dot(c, vec3(0.4))) * mix(0.30, 1.0, dapple(vP));
   float k = caustic(vP * 0.37 + vec2(uTime * 0.006, 0.0), uTime / 5.6) * 0.62 + caustic(vP.yx * 0.29 + vec2(0.37, 0.11), uTime / 7.3 + 0.4) * 0.48; k = k * k * 3.1;
   c *= mix(0.62, 1.0, dapple(vP)) * (0.72 + sun * smoothstep(0.02, 0.45, d) * k * 1.55 * vec3(1.0, 0.98, 0.84)); o = vec4(sqrt(c), 0.0);
@@ -250,18 +256,18 @@ void main() {
   vec2 g = slope(vP); float d = texture(uDepth, still(vP)).r * 1.5; vec2 bend = -g / (1.0 + 2.2 * length(g)) * min(d + 0.12, 1.0) * 0.55;
   vec2 q = vS + bend * uView.xy * 0.5; d = texture(uDepth, still(vP + bend)).r * 1.5; vec4 seen = texture(uUnder, q); vec3 c = lin(seen.rgb); float deep = d; d = mix(d, min(d, 0.20), seen.a);
   float shade = dapple(vP);
-  vec3 tint = exp(-vec3(1.02, 0.40, 0.50) * (d * 1.20 + 0.06)); c = c * tint + vec3(0.008, 0.056, 0.058) * (1.0 - exp(-d * 1.5)) * mix(0.55, 1.0, shade);
+  vec3 tint = exp(-vec3(1.06, 0.44, 0.30) * (d * 1.20 + 0.06)); c = c * tint + vec3(0.006, 0.052, 0.078) * (1.0 - exp(-d * 1.5)) * mix(0.55, 1.0, shade);
   vec3 n = normalize(vec3(-g, 1.0)); vec3 v = normalize(vec3(vP * 0.16, -2.7)); vec3 r = reflect(v, n); float f = 0.022 + 0.42 * pow(clamp(1.0 - dot(-v, n), 0.0, 1.0), 3.0);
   // above there are branches, and holes of bright sky between them
   vec2 w = vP * 0.34 + r.xy * 2.6; float sky = smoothstep(0.38, 0.72, vn(w * 1.3 + 2.0) * 0.6 + vn(w * 3.1) * 0.4);
   c += (mix(vec3(0.03, 0.09, 0.07), vec3(0.62, 0.86, 1.0), sky)) * (f + min(dot(g, g) * 0.8, 0.16) + 0.012 * sky) * 1.25;
   float glint = pow(max(dot(normalize(vec3(-g * 2.6, 1.0)), normalize(vec3(0.262, 0.212, 1.0))), 0.0), 500.0) * 0.45 / (1.0 + 9.0 * dot(g, g)); c += vec3(1.0, 0.90, 0.68) * glint * shade;
-  o = vec4(sqrt(c), 1.0);
+  o = vec4(sqrt(rich(c)), 1.0);
 }
 """
 private const val FloatF = HEAD + """
 in vec2 vU; in vec4 vC; in vec2 vP; out vec4 o; uniform sampler2D uPic;
-void main() { vec4 t = texture(uPic, vU); vec3 c = t.a > 0.0 ? lin(t.rgb / t.a) : vec3(0); c *= mix(vec3(0.42, 0.47, 0.50), vec3(1.06, 1.0, 0.92), dapple(vP)) * vC.r; o = vec4(sqrt(c), 1.0) * t.a * vC.a; }
+void main() { vec4 t = texture(uPic, vU); vec3 c = t.a > 0.0 ? lin(t.rgb / t.a) : vec3(0); c *= mix(vec3(0.42, 0.47, 0.50), vec3(1.06, 1.0, 0.92), dapple(vP)) * vC.r; o = vec4(sqrt(rich(c)), 1.0) * t.a * vC.a; }
 """
 private const val OverF = HEAD + MAPS + """
 in vec2 vP; in vec2 vS; out vec4 o; uniform sampler2D uOver, uMan; uniform vec4 uBox; uniform vec3 uPose; uniform vec2 uGrid;
@@ -269,7 +275,7 @@ vec4 man(vec2 q, float n) { return textureLod(uMan, (clamp(q, 0.004, 0.996) + ve
 void main() {
   vec2 s = still(vP); vec4 t = texture(uOver, s); vec2 q = (s - uBox.xy) / uBox.zw; vec2 e = min(q, 1.0 - q); float k = smoothstep(0.0, 0.03, min(e.x, e.y));
   if (k > 0.0) t = mix(t, mix(man(q, uPose.x), man(q, uPose.y), uPose.z), k);
-  if (t.a < 0.003) discard; vec3 c = lin(t.rgb / t.a); c *= mix(vec3(0.44, 0.49, 0.53), vec3(1.05, 1.0, 0.93), dapple(vP)); o = vec4(sqrt(c) * t.a, t.a);
+  if (t.a < 0.003) discard; vec3 c = crisp(lin(t.rgb / t.a), ROCKS); c *= mix(vec3(0.44, 0.49, 0.53), vec3(1.05, 1.0, 0.93), dapple(vP)); o = vec4(sqrt(rich(c)) * t.a, t.a);
 }
 """
 /** Rod, line, float and crumbs: simple shapes with soft edges. u: 0 flat, 1 round like a stick, 2 a ball. */
@@ -279,7 +285,7 @@ void main() {
   float k = floor(vU.x * 0.1); vec2 p = vec2(vU.x - k * 10.0 - 5.0, vU.y); vec3 c = vC.rgb; float a;
   if (k < 1.5) { float w = fwidth(p.y) + 1e-4; a = smoothstep(1.0, 1.0 - 1.6 * w, abs(p.y)); if (k > 0.5) { float z = sqrt(max(0.0, 1.0 - p.y * p.y)); c *= 0.45 + 0.60 * max(0.0, p.y * 0.55 + z * 0.84); c += 0.30 * pow(max(0.0, p.y * 0.34 + z * 0.94), 30.0); } }
   else { float r = length(p), w = fwidth(r) + 1e-4; a = smoothstep(1.0, 1.0 - 1.8 * w, r); vec3 n = vec3(p, sqrt(max(0.0, 1.0 - r * r))); if (k > 2.5) c = mix(vec3(0.78, 0.05, 0.02), vec3(0.95, 0.92, 0.85), smoothstep(0.50, 0.58, r)); if (k > 2.5) c = mix(vec3(0.03), c, smoothstep(0.10, 0.17, r)); float d = max(0.0, dot(n, normalize(vec3(0.62, 0.5, 1.0)))); c = c * (0.35 + 0.75 * d) + 0.5 * pow(max(0.0, dot(n, normalize(vec3(0.33, 0.27, 1.0)))), 60.0); }
-  c *= mix(0.55, 1.0, dapple(vP)); a *= vC.a; o = vec4(sqrt(c) * a, a);
+  c *= mix(0.55, 1.0, dapple(vP)); a *= vC.a; o = vec4(sqrt(rich(c)) * a, a);
 }
 """
 private const val AirF = HEAD + """
