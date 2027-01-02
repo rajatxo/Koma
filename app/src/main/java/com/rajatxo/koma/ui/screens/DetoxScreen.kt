@@ -2874,7 +2874,7 @@ private class MeadowFlock {
         for (k in 0..11) {
             val a = s.heading + (s.rnd.nextFloat() - 0.5f) * (if (k < 6) 2.6f else TAU); val d = far * (0.5f + 0.6f * s.rnd.nextFloat())
             s.tx = s.x + cos(a) * d; s.tz = s.z + sin(a) * d
-            if (s.tx in minX..maxX && s.tz in minZ..maxZ && all.none { it !== s && hypot(it.x - s.tx, it.z - s.tz) < 0.95f }) return
+            if (s.tx in minX..maxX && s.tz in minZ..maxZ && all.none { it !== s && hypot(it.x - s.tx, it.z - s.tz) < 0.95f } && pegX.indices.none { hypot(pegX[it] - s.tx, pegZ[it] - s.tz) < 0.60f }) return
         }
         s.tx = mMix(minX, maxX, s.rnd.nextFloat()); s.tz = mMix(minZ, maxZ, s.rnd.nextFloat())
     }
@@ -2934,7 +2934,7 @@ private class MeadowFlock {
             }
         }
         for (i in 0 until seen) if (playing) think(all[i], dt) else rest(all[i], dt)
-        if (playing && !fleeing) apart()
+        if (playing) { if (!fleeing) apart(); aside() }
         for (i in 0 until seen) { move(all[i], dt); pose(all[i]) }
     }
 
@@ -2957,6 +2957,10 @@ private class MeadowFlock {
             val ox = s.x - o.x; val oz = s.z - o.z; val q = hypot(ox, oz) + 1e-4f
             val room = 0.80f + 0.18f * s.speed
             if (q < room && (o !== s.friend || q < 0.55f)) { val p = (1f - q / room) * 1.7f; gx += ox / q * p - oz / q * p * 0.5f; gz += oz / q * p + ox / q * p * 0.5f }
+        }
+        for (i in pegX.indices) {
+            val ox = s.x - pegX[i]; val oz = s.z - pegZ[i]; val q = hypot(ox, oz) + 1e-4f; val room = 0.62f + 0.16f * s.speed
+            if (q < room && ox * dx + oz * dz < 0f) { val p = (1f - q / room) * 2.0f; val side = if (dx * oz - dz * ox < 0f) -1f else 1f; gx += ox / q * p * 0.5f - dz / d * p * side; gz += oz / q * p * 0.5f + dx / d * p * side }
         }
         val e = mWrap(atan2(gz, gx) - s.heading)
         val rate = (1.5f + 1.1f * s.speed) * (if (s.lamb) 1.35f else 1f)
@@ -3039,6 +3043,15 @@ private class MeadowFlock {
                 val d = hypot(ax - bx, az - bz) + 1e-4f; val r = 0.225f * (a.size + b.size)
                 if (d < r) { val k = (r - d) * 0.22f / d; a.x += (ax - bx) * k; a.z += (az - bz) * k; b.x -= (ax - bx) * k; b.z -= (az - bz) * k }
             }
+        }
+    }
+
+    /** Nobody walks through a peg: rump, chest and head are kept beside it. */
+    private fun aside() {
+        for (s in all) for (i in pegX.indices) for (k in 0..2) {
+            val o = (if (k == 0) -0.20f else if (k == 1) 0.20f else 0.50f) * s.size; val r = (if (k == 2) 0.14f else 0.27f) * s.size + 0.05f
+            val dx = s.x + cos(s.heading) * o - pegX[i]; val dz = s.z + sin(s.heading) * o - pegZ[i]; val d = hypot(dx, dz) + 1e-4f
+            if (d < r) { val f = (r - d) * 0.35f / d; s.x += dx * f; s.z += dz * f }
         }
     }
 
@@ -3399,14 +3412,18 @@ private class MeadowCamera {
 
 // ---------------------------------------------------------------- pegs and ropes
 
-/** On the cover each of the three sheep is tied to a wooden peg, by a loop of rope around its neck. Full screen sets them free. */
+/** Where the pegs stand. */
+private val pegX = floatArrayOf(-0.38f, 1.16f, -1.12f)
+private val pegZ = floatArrayOf(-1.62f, 0.52f, -0.22f)
+
+/** On the cover each of the three sheep is tied to a wooden peg, by a loop of rope around its neck. Full screen sets them free: the ropes go, the pegs stay. */
 private class MeadowTether(private val flock: MeadowFlock) {
-    private val pegX = floatArrayOf(-0.38f, 1.16f, -1.12f); private val pegZ = floatArrayOf(-1.62f, 0.52f, -0.22f)
     private val ropes = Array(3) { FloatArray(LINKS * 3) }; private val before = Array(3) { FloatArray(LINKS * 3) }
     private val neck = FloatArray(3); private val loop = FloatArray(12); private val line = FloatArray(41 * 3)
     private val data = FloatArray(3 * (STILL + MOVING) * 9); private var at = 0
     val bytes: ByteBuffer = direct(data.size * 4); private val floats = bytes.asFloatBuffer()
-    val count: Int; val indices: ByteBuffer
+    /** Indices of everything, and of the stakes alone: they come first. */
+    val count: Int; val wood: Int; val indices: ByteBuffer
 
     init {
         val list = ArrayList<Int>(); var base = 0
@@ -3414,10 +3431,13 @@ private class MeadowTether(private val flock: MeadowFlock) {
             for (i in 0 until rings - 1) for (k in 0 until sides) { val a = base + i * (sides + 1) + k; val b = a + sides + 1; list.add(a); list.add(b); list.add(a + 1); list.add(a + 1); list.add(b); list.add(b + 1) }
             base += rings * (sides + 1)
         }
-        for (i in 0..2) { tube(6, 12); for (k in 1..12) { list.add(base); list.add(base + k); list.add(base + k + 1) }; base += 14; tube(41, SIDES) }
+        for (i in 0..2) { tube(6, 12); for (k in 1..12) { list.add(base); list.add(base + k); list.add(base + k + 1) }; base += 14 }
+        wood = list.size
+        for (i in 0..2) tube(41, SIDES)
         for (i in 0..2) { tube(LINKS, SIDES); tube(33, SIDES) }
         count = list.size; indices = direct(count * 2); for (v in list) indices.putShort(v.toShort()); indices.at(0)
         for (i in 0..2) peg(i)
+        for (i in 0..2) turns(i)
         for (i in 0..2) {
             hold(i); val p = ropes[i]
             for (n in 0 until LINKS) { val t = n / (LINKS - 1f); val side = 0.22f * sin(t * PI.toFloat()); p[n * 3] = mMix(pegX[i], neck[0], t) + side; p[n * 3 + 1] = mMix(0.22f, neck[1], t); p[n * 3 + 2] = mMix(pegZ[i], neck[2], t) + side }
@@ -3466,13 +3486,18 @@ private class MeadowTether(private val flock: MeadowFlock) {
         }
     }
 
-    /** The stake, its cut top, and two turns of rope around it. They never move. */
+    /** The stake and its cut top. */
     private fun peg(i: Int) {
         val h = 0.30f + 0.02f * i; val lx = 0.035f * (i - 1); val lz = 0.03f; val y = floatArrayOf(-0.02f, 0.10f, 0.20f, h - 0.025f, h - 0.008f, h)
         for (k in 0..5) { line[k * 3] = pegX[i] + lx * y[k] / h; line[k * 3 + 1] = y[k]; line[k * 3 + 2] = pegZ[i] + lz * y[k] / h }
         tube(line, 6, 12, 0f, 0f, floatArrayOf(0.040f, 0.041f, 0.040f, 0.039f, 0.036f, 0.030f))
         put(pegX[i] + lx, h, pegZ[i] + lz, 0f, 1f, 0f, 1f, 0f, 0f)
         for (k in 0..12) { val w = k * TAU / 12; put(pegX[i] + lx + cos(w) * 0.030f, h, pegZ[i] + lz + sin(w) * 0.030f, 0f, 1f, 0f, 1f, 1f, 0f) }
+    }
+
+    /** Two turns of rope around the stake. */
+    private fun turns(i: Int) {
+        val h = 0.30f + 0.02f * i; val lx = 0.035f * (i - 1); val lz = 0.03f
         for (k in 0..40) { val w = k * TAU / 20f; line[k * 3] = pegX[i] + lx * 0.7f + cos(w) * 0.047f; line[k * 3 + 1] = 0.205f + 0.022f * k / 20f; line[k * 3 + 2] = pegZ[i] + lz * 0.7f + sin(w) * 0.047f }
         tube(line, 41, SIDES, 2f, 0.0105f)
     }
@@ -3501,22 +3526,28 @@ private class MeadowTether(private val flock: MeadowFlock) {
 
 private val TetherV = LIGHT + """
 layout(location = 0) in vec3 aPos; layout(location = 1) in vec3 aNor; layout(location = 2) in vec3 aKind;
-uniform mat4 uVP; out vec3 vP, vN, vK;
-void main() { vP = aPos; vN = aNor; vK = aKind; gl_Position = uVP * vec4(aPos, 1.0); }
+uniform mat4 uVP; uniform float uThere; out vec3 vP, vN, vK;
+// a rope that goes swells a little, and its edge gets soft: it looks out of focus, without any blur pass
+void main() { vP = aPos + aNor * (aKind.x > 1.5 ? 0.017 * (1.0 - uThere) : 0.0); vN = aNor; vK = aKind; gl_Position = uVP * vec4(vP, 1.0); }
 """
-private val TetherShadeV = LIGHT + "layout(location = 0) in vec3 aPos; void main() { gl_Position = uSunVP * vec4(aPos, 1.0); }"
+private val TetherShadeV = LIGHT + """
+layout(location = 0) in vec3 aPos; layout(location = 1) in vec3 aNor; layout(location = 2) in vec3 aKind; uniform float uThere;
+// the shadow of a rope gets thinner until nothing is left
+void main() { gl_Position = uSunVP * vec4(aPos - aNor * (aKind.x > 1.5 ? 0.0115 * (1.0 - uThere) : 0.0), 1.0); }
+"""
 private val TetherF = LIGHT + """
 in vec3 vP, vN, vK; uniform float uThere; out vec4 o;
 void main() {
   vec3 N = normalize(vN), V = normalize(uEye - vP); vec3 a; float bump = 1.0;
   if (vK.x < 0.5) { float g = vnoise(vec2(vK.y * 38.0, vK.z * 9.0)) * 0.6 + vnoise(vec2(vK.y * 90.0, vK.z * 22.0)) * 0.4; a = mix(vec3(0.115, 0.062, 0.030), vec3(0.36, 0.225, 0.125), g); bump = 0.75 + 0.35 * g; }
   else if (vK.x < 1.5) { float r = vK.y; a = mix(vec3(0.62, 0.44, 0.26), vec3(0.40, 0.26, 0.14), 0.5 + 0.5 * sin(r * 34.0 + vnoise(vP.xz * 90.0) * 2.0)); a *= mix(1.0, 0.6, smoothstep(0.85, 1.0, r)); }
-  else { float s = fract(vK.y * 3.0 + vK.z * 26.0); float ridge = 1.0 - abs(s * 2.0 - 1.0); a = mix(vec3(0.26, 0.17, 0.085), vec3(0.70, 0.53, 0.32), smoothstep(0.0, 0.7, ridge)); bump = 0.6 + 0.5 * ridge; }
+  else { float s = fract(vK.y * 3.0 + vK.z * 26.0); float ridge = mix(0.5, 1.0 - abs(s * 2.0 - 1.0), uThere); a = mix(vec3(0.26, 0.17, 0.085), vec3(0.70, 0.53, 0.32), smoothstep(0.0, 0.7, ridge)); bump = 0.6 + 0.5 * ridge; }
   vec3 q = inSun(vP + N * 0.006);
   float sh = soft(uFlockShade, q, 1.2, 0.0010) * mix(0.35, 1.0, soft(uGrassShade, q, 1.2, 0.0016));
   float low = mix(0.35, 1.0, smoothstep(0.0, 0.20, vP.y));
   vec3 c = a * bump * (SUN * sh * max(dot(N, uSun), 0.0) + (SKY * (0.55 + 0.45 * N.y) + LAWN * 0.4) * low);
-  o = vec4(film(c), uThere);
+  float soften = vK.x > 1.5 ? mix(smoothstep(0.05, 1.0, abs(dot(N, V))), 1.0, uThere * uThere) * uThere : 1.0;
+  o = vec4(film(c), soften);
 }
 """
 
@@ -3539,8 +3570,8 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private var w = 1; private var h = 1; private var time = 0f; private var arrive = 0f
     private lateinit var grass: MeadowProgram; private lateinit var ground: MeadowProgram; private lateinit var sheep: MeadowProgram; private lateinit var air: MeadowProgram
     private lateinit var sheepShade: MeadowProgram; private lateinit var grassShade: MeadowProgram
-    // the ropes: always on the cover; in full screen they are there at the start and fade as the flock is set free
-    private var tether: MeadowTether? = null; private lateinit var rope: MeadowProgram; private lateinit var ropeShade: MeadowProgram; private var ropeVao = 0; private var ropeVbo = 0
+    // pegs and ropes: always on the cover; in full screen the pegs stay and all the rope melts away at once
+    private var tether: MeadowTether? = null; private lateinit var rope: MeadowProgram; private lateinit var ropeShade: MeadowProgram; private var ropeVao = 0; private var ropeVbo = 0; private var ropeAll = 0; private var ropeWood = 0
     private val tied get() = if (full) 1f - mStep(0.15f, 0.95f, arrive) else 1f
     private var quad = 0; private var sheepVao = 0; private val lawnVao = IntArray(FIELD_X * FIELD_Z)
     private var wool = 0; private var flockMap = 0; private var flockFbo = 0; private var grassMap = 0; private var grassFbo = 0
@@ -3579,7 +3610,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
 
         rope = MeadowProgram(TetherV, TetherF); ropeShade = MeadowProgram(TetherShadeV, ShadeF)
         flock.step(0.001f)
-        val t = MeadowTether(flock); tether = t
+        val t = MeadowTether(flock); tether = t; ropeAll = t.count; ropeWood = t.wood
         ropeVao = gen(GL::glGenVertexArrays); ropeVbo = gen(GL::glGenBuffers); GL.glBindVertexArray(ropeVao); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, ropeVbo)
         GL.glBufferData(GL.GL_ARRAY_BUFFER, t.bytes.capacity(), null, GL.GL_DYNAMIC_DRAW)
         GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, gen(GL::glGenBuffers)); GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, t.indices.capacity(), t.indices, GL.GL_STATIC_DRAW)
@@ -3675,7 +3706,8 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
         GL.glUseProgram(sheepShade.id); GL.glUniformMatrix4fv(sheepShade["uSunVP"], 1, false, sunVP, 0)
         GL.glBindVertexArray(sheepVao)
         for (i in 0 until flock.seen) { GL.glUniform4fv(sheepShade["uBones"], BONES * 3, flock.all[i].bones, 0); GL.glDrawElements(GL.GL_TRIANGLES, parts.sheep.count, GL.GL_UNSIGNED_SHORT, 0) }
-        if (ties != null && there > 0.5f) { GL.glUseProgram(ropeShade.id); GL.glUniformMatrix4fv(ropeShade["uSunVP"], 1, false, sunVP, 0); GL.glBindVertexArray(ropeVao); GL.glDrawElements(GL.GL_TRIANGLES, ties.count, GL.GL_UNSIGNED_SHORT, 0) }
+        GL.glUseProgram(ropeShade.id); GL.glUniformMatrix4fv(ropeShade["uSunVP"], 1, false, sunVP, 0); GL.glUniform1f(ropeShade["uThere"], there); GL.glBindVertexArray(ropeVao)
+        GL.glDrawElements(GL.GL_TRIANGLES, if (there > 0f) ropeAll else ropeWood, GL.GL_UNSIGNED_SHORT, 0)
 
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target); GL.glViewport(0, 0, w, h)
         GL.glColorMask(true, true, true, true); GL.glClearColor(0.05f, 0.12f, 0.03f, 1f); GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
@@ -3713,11 +3745,8 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
         }
         light(ground); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
 
-        if (ties != null && there > 0f) {
-            light(rope); GL.glUniform1f(rope["uThere"], there); GL.glBindVertexArray(ropeVao)
-            if (there < 1f) { GL.glEnable(GL.GL_BLEND); GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ZERO, GL.GL_ONE) }
-            GL.glDrawElements(GL.GL_TRIANGLES, ties.count, GL.GL_UNSIGNED_SHORT, 0); GL.glDisable(GL.GL_BLEND)
-        }
+        light(rope); GL.glUniform1f(rope["uThere"], there); GL.glBindVertexArray(ropeVao)
+        GL.glDrawElements(GL.GL_TRIANGLES, ropeWood, GL.GL_UNSIGNED_SHORT, 0)
 
         // wool: the same skin again and again, a little further out each time
         GL.glColorMask(true, true, true, false); GL.glEnable(GL.GL_CULL_FACE); GL.glEnable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
@@ -3728,6 +3757,16 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             for (l in 1..shells) { GL.glUniform1f(sheep["uShell"], l / shells.toFloat()); GL.glDrawElements(GL.GL_TRIANGLES, parts.sheep.count, GL.GL_UNSIGNED_SHORT, 0) }
         }
         GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE); GL.glDisable(GL.GL_CULL_FACE)
+
+        // the ropes come after the wool, so that a fading loop shows the neck behind it. Depth first: then no part is blended twice, and all of it goes at the same pace
+        if (there > 0f) {
+            light(rope); GL.glUniform1f(rope["uThere"], there); GL.glBindVertexArray(ropeVao)
+            if (there < 1f) {
+                GL.glColorMask(false, false, false, false); GL.glDrawElements(GL.GL_TRIANGLES, ropeAll - ropeWood, GL.GL_UNSIGNED_SHORT, ropeWood * 2); GL.glColorMask(true, true, true, false)
+                GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+            }
+            GL.glDrawElements(GL.GL_TRIANGLES, ropeAll - ropeWood, GL.GL_UNSIGNED_SHORT, ropeWood * 2); GL.glDisable(GL.GL_BLEND)
+        }
 
         // the air
         GL.glDisable(GL.GL_DEPTH_TEST); GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
