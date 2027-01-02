@@ -253,7 +253,8 @@ fun HomeScreen() {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight(),
+                                    .fillMaxHeight()
+                                    .clickable(onClickLabel = "Graphics") { SceneQualityCard.open() },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 DetoxMoreGlyph(
