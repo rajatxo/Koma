@@ -1,5 +1,6 @@
 package com.rajatxo.koma.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
@@ -111,7 +112,13 @@ private val ROOM = 26.dp
 private const val SMALL = 0.5f
 
 @Stable
-class GlassScene internal constructor(internal val layer: GraphicsLayer) { internal var origin by mutableStateOf(Offset.Zero) }
+class GlassScene internal constructor(internal val layer: GraphicsLayer) {
+    internal var origin by mutableStateOf(Offset.Zero)
+    /** Goes up when a moving 3D picture behind the glass has changed, so that the glass looks again. */
+    internal var beat by mutableIntStateOf(0)
+    /** No blur at all, only a smoky plate: for very slow phones. */
+    var simple by mutableStateOf(false)
+}
 
 @Composable
 fun rememberGlassScene(): GlassScene { val layer = rememberGraphicsLayer(); return remember(layer) { GlassScene(layer) } }
@@ -123,23 +130,24 @@ fun Modifier.glassScene(scene: GlassScene): Modifier = onGloballyPositioned { sc
 /** The moving drop, in pixels from the top left of the glass. */
 private class Drop(val x: Float, val y: Float, val halfW: Float, val halfH: Float, val lift: Float)
 
-private data class Sight(val scene: GlassScene, val at: Offset, val size: Size, val density: Float, val dark: Boolean)
+private data class Sight(val scene: GlassScene, val at: Offset, val size: Size, val density: Float, val dark: Boolean, val beat: Int)
 
-private class GlassPane(private val small: GraphicsLayer, private val lens: GraphicsLayer) {
+private class GlassPane(private val small: GraphicsLayer, private val lens: GraphicsLayer, private val soft: Dp) {
     var origin by mutableStateOf(Offset.Zero)
     private val optics: Optics? = if (Build.VERSION.SDK_INT >= 33) Optics() else null
     private val path = Path(); private var frost = -1f; private var seen: Sight? = null
 
     fun draw(d: DrawScope, scene: GlassScene, radius: Float, dark: Boolean, swell: Float, touch: Offset, glow: Float, drop: Drop?, face: (DrawScope.() -> Unit)?) = with(d) {
         val tint = if (dark) Color(0xFF17171A).copy(alpha = 0.46f) else Color.White.copy(alpha = 0.50f)
+        if (scene.simple) { plate(radius, tint.copy(alpha = 0.62f), dark, drop) { }; face?.invoke(this); return@with }
         if (Build.VERSION.SDK_INT < 31 || scene.layer.size == IntSize.Zero) {
             plate(radius, tint.copy(alpha = 0.90f), dark, drop) { }; face?.invoke(this); return@with
         }
         val plain = Density(density, fontScale); val room = ROOM.toPx(); val at = scene.origin - origin
         val w = size.width + 2f * room; val h = size.height + 2f * room
-        if (frost != FROST.toPx()) { frost = FROST.toPx(); small.renderEffect = frosted(frost * SMALL).asComposeRenderEffect() }
+        if (frost != soft.toPx()) { frost = soft.toPx(); small.renderEffect = frosted(frost * SMALL).asComposeRenderEffect() }
         // the blurred picture is drawn again only if the glass moves; changes of the page itself go through by themselves
-        val key = Sight(scene, at, size, density, dark)
+        val key = Sight(scene, at, size, density, dark, scene.beat)
         if (key != seen) { seen = key; small.record(plain, layoutDirection, IntSize(ceil(w * SMALL).toInt(), ceil(h * SMALL).toInt())) {
             drawRect(if (dark) Color.Black else Color.White)
             scale(SMALL, SMALL, Offset.Zero) { translate(room + at.x, room + at.y) { drawLayer(scene.layer) } }
@@ -235,11 +243,11 @@ half4 main(float2 xy) {
 """
 
 @Composable
-private fun rememberPane(): GlassPane { val a = rememberGraphicsLayer(); val b = rememberGraphicsLayer(); return remember(a, b) { GlassPane(a, b) } }
+private fun rememberPane(soft: Dp = FROST): GlassPane { val a = rememberGraphicsLayer(); val b = rememberGraphicsLayer(); return remember(a, b, soft) { GlassPane(a, b, soft) } }
 
-/** Glass for anything: cards, chips, buttons. With [react] it swells and lights up under the finger. */
-fun Modifier.liquidGlass(scene: GlassScene, radius: Dp = 28.dp, dark: Boolean = true, react: Boolean = false): Modifier = composed {
-    val pane = rememberPane(); val press = remember { Animatable(0f) }; var touch by remember { mutableStateOf(Offset.Zero) }; val go = rememberCoroutineScope()
+/** Glass for anything: cards, chips, buttons. With [react] it swells and lights up under the finger. [frost] = strength of the blur. */
+fun Modifier.liquidGlass(scene: GlassScene, radius: Dp = 28.dp, dark: Boolean = true, react: Boolean = false, frost: Dp = FROST): Modifier = composed {
+    val pane = rememberPane(frost); val press = remember { Animatable(0f) }; var touch by remember { mutableStateOf(Offset.Zero) }; val go = rememberCoroutineScope()
     val finger = if (!react) Modifier else Modifier.pointerInput(Unit) {
         awaitEachGesture {
             touch = awaitFirstDown(requireUnconsumed = false).position; go.launch { press.animateTo(1f, spring(0.62f, 700f)) }
