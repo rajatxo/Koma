@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -28,16 +29,21 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -58,19 +64,19 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.sqrt
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /*
  * =============================================================================
@@ -276,63 +282,53 @@ private fun KomaCapsule(
     val sidePadPx = with(density) { metrics.sidePad.toPx() }
     val slotPx = with(density) { metrics.slotWidth.toPx() }
     val insetPx = with(density) { metrics.pillInsetH.toPx() }
-    val pillHeightPx = with(density) { metrics.pillHeight.roundToPx() }
+    val pillHeightPx = with(density) { metrics.pillHeight.toPx() }
+    val lastIndex = (tabs.size - 1).coerceAtLeast(0)
 
-    // Latest values for the long-lived drag detector below.
+    // Latest values for the long-lived drag detector and the pill's frame loop.
     val latestSelect by rememberUpdatedState(onSelect)
     val latestTabs by rememberUpdatedState(tabs)
     val latestActive by rememberUpdatedState(activeTab)
 
-    // Finger x (in bar pixels) while dragging, null otherwise.
-    var dragX by remember { mutableStateOf<Float?>(null) }
-    // Tab picked on release, held until activeTab catches up so the pill never flickers back.
+    // Finger x (in bar pixels) while dragging, null otherwise. Never read this directly in
+    // composition: it changes on every touch event and would rebuild the whole bar.
+    val dragX = remember { mutableStateOf<Float?>(null) }
+    // Tab just picked, held until activeTab catches up so the pill never flickers back.
     var pendingTab by remember { mutableStateOf<KomaTab?>(null) }
-    LaunchedEffect(activeTab) { pendingTab = null }
-
-    val dragging = dragX != null
-    val lastIndex = (tabs.size - 1).coerceAtLeast(0)
-
-    // Which slot the pill is over right now (finger while dragging, else the chosen tab).
-    val shownIndex = dragX
-        ?.let { ((it - sidePadPx) / slotPx).toInt().coerceIn(0, lastIndex) }
-        ?: tabs.indexOf(pendingTab ?: activeTab).coerceAtLeast(0)
-    val shownTab = tabs.getOrNull(shownIndex) ?: activeTab
-
-    // Pill edges. Resting: exactly on the slot. Dragging: centred on the finger, clamped to the bar.
-    val pillWidthPx = slotPx - 2f * insetPx
-    val minCenter = sidePadPx + slotPx / 2f
-    val maxCenter = sidePadPx + (lastIndex + 0.5f) * slotPx
-    val targetLeft = dragX
-        ?.let { it.coerceIn(minCenter, maxCenter) - pillWidthPx / 2f }
-        ?: (sidePadPx + shownIndex * slotPx + insetPx)
-    val targetRight = targetLeft + pillWidthPx
-
-    // Pill edges, animated separately so the pill stretches while it travels.
-    val pillLeft = remember { Animatable(targetLeft) }
-    val pillRight = remember { Animatable(targetRight) }
-    LaunchedEffect(targetLeft, targetRight, dragging) {
-        val goingRight = targetLeft > pillLeft.value
-        // Leading edge is stiffer (arrives first), trailing edge catches up.
-        val leadK = if (dragging) 1100f else 700f
-        val trailK = if (dragging) 650f else 420f
-        coroutineScope {
-            launch {
-                pillLeft.animateTo(
-                    targetLeft,
-                    spring(dampingRatio = 0.80f, stiffness = if (goingRight) trailK else leadK),
-                )
-            }
-            launch {
-                pillRight.animateTo(
-                    targetRight,
-                    spring(dampingRatio = 0.80f, stiffness = if (goingRight) leadK else trailK),
-                )
-            }
+    LaunchedEffect(activeTab, pendingTab) {
+        if (pendingTab != null) {
+            // If the caller refuses the tab, the pill goes home again.
+            if (pendingTab != activeTab) delay(700)
+            pendingTab = null
         }
     }
 
+    // These only change when the finger starts / stops or crosses into another slot.
+    val dragging by remember { derivedStateOf { dragX.value != null } }
+    val shownIndex by remember(sidePadPx, slotPx, lastIndex) {
+        derivedStateOf {
+            dragX.value
+                ?.let { ((it - sidePadPx) / slotPx).toInt().coerceIn(0, lastIndex) }
+                ?: latestTabs.indexOf(pendingTab ?: latestActive).coerceAtLeast(0)
+        }
+    }
+    val shownTab = tabs.getOrNull(shownIndex) ?: activeTab
+
+    // Left edge the pill wants. Resting: exactly on the slot. Dragging: centred on the finger.
+    val pillWidthPx = slotPx - 2f * insetPx
+    val targetLeft: () -> Float = {
+        val x = dragX.value
+        if (x != null) {
+            x.coerceIn(sidePadPx + slotPx / 2f, sidePadPx + (lastIndex + 0.5f) * slotPx) - pillWidthPx / 2f
+        } else {
+            sidePadPx + shownIndex * slotPx + insetPx
+        }
+    }
+    val pill = remember(sidePadPx, slotPx, insetPx, lastIndex) { PillMotion(targetLeft(), pillWidthPx) }
+    LaunchedEffect(pill) { pill.run(targetLeft) { dragX.value != null } }
+
     // The pill lifts a little while it is being dragged.
-    val pillScale by animateFloatAsState(
+    val pillScale = animateFloatAsState(
         targetValue = if (dragging) 1.08f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
         label = "navPillLift",
@@ -365,67 +361,67 @@ private fun KomaCapsule(
                     val slop = viewConfiguration.touchSlop
                     var dragStarted = false
 
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
 
-                        if (!dragStarted && abs(change.position.x - startX) > slop) {
-                            dragStarted = true
-                        }
+                            if (!dragStarted && abs(change.position.x - startX) > slop) {
+                                dragStarted = true
+                            }
 
-                        if (change.changedToUpIgnoreConsumed()) {
-                            if (dragStarted) {
-                                change.consume() // not a tap
-                                val x = dragX
-                                val list = latestTabs
-                                dragX = null
-                                if (x != null && list.isNotEmpty()) {
-                                    val i = ((x - sidePadPx) / slotPx).toInt().coerceIn(0, list.lastIndex)
-                                    val tab = list[i]
-                                    // Lifted over a different tab: open it.
-                                    if (tab != latestActive) {
-                                        pendingTab = tab
-                                        latestSelect(tab)
+                            if (change.changedToUpIgnoreConsumed()) {
+                                if (dragStarted) {
+                                    change.consume() // not a tap
+                                    val x = dragX.value
+                                    val list = latestTabs
+                                    if (x != null && list.isNotEmpty()) {
+                                        val i = ((x - sidePadPx) / slotPx).toInt().coerceIn(0, list.lastIndex)
+                                        val tab = list[i]
+                                        // Lifted over a different tab: open it.
+                                        if (tab != latestActive) {
+                                            pendingTab = tab
+                                            latestSelect(tab)
+                                        }
                                     }
                                 }
+                                break
                             }
-                            break
-                        }
 
-                        if (dragStarted) {
-                            change.consume()
-                            dragX = change.position.x
+                            if (dragStarted) {
+                                change.consume()
+                                dragX.value = change.position.x
+                            }
                         }
+                    } finally {
+                        // Gesture ended or was cancelled: never leave the pill stuck mid-drag.
+                        dragX.value = null
                     }
-                    // Gesture ended or was cancelled: never leave the pill stuck mid-drag.
-                    dragX = null
                 }
             },
     ) {
         // ---- Lit pill (behind the icons) -------------------------------------
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .layout { measurable, constraints ->
-                        val l = pillLeft.value
-                        val r = pillRight.value
-                        val w = (r - l).roundToInt().coerceAtLeast(0)
-                        val placeable = measurable.measure(Constraints.fixed(w, pillHeightPx))
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place(
-                                l.roundToInt(),
-                                (constraints.maxHeight - pillHeightPx) / 2,
-                            )
+        // Its own layer: while it moves, only this is drawn again. No measuring, no
+        // rounding to whole pixels, and the bar and icons are left alone.
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .drawWithCache {
+                    val paint = NavPillPaint(pillHeightPx, 0.85.dp.toPx())
+                    onDrawBehind {
+                        val left = pill.left.floatValue
+                        val width = pill.right.floatValue - left
+                        if (width > 1f) {
+                            val lift = pillScale.value
+                            withTransform({
+                                translate(left, (size.height - pillHeightPx) / 2f)
+                                scale(lift, lift, Offset(width / 2f, pillHeightPx / 2f))
+                            }) { drawNavPill(paint, width) }
                         }
                     }
-                    .graphicsLayer {
-                        scaleX = pillScale
-                        scaleY = pillScale
-                    }
-                    .clip(CircleShape)
-                    .drawBehind { drawNavPill() },
-            )
-        }
+                },
+        )
 
         // ---- Tabs ------------------------------------------------------------
         Row(
@@ -441,11 +437,90 @@ private fun KomaCapsule(
                         // Lights up as the pill passes over it.
                         isActive = tab == shownTab,
                         metrics = metrics,
-                        onClick = { onSelect(tab) },
+                        onClick = {
+                            if (tab != latestActive) pendingTab = tab
+                            latestSelect(tab)
+                        },
                     )
                 }
             }
         }
+    }
+}
+
+// ------------------------------- motion --------------------------------------
+
+/**
+ * The pill's two edges on springs, moved by ONE loop that never restarts. A new finger
+ * position only changes where the edges are heading, so speed is always kept.
+ * The leading edge is stiffer, so the pill stretches while it travels.
+ */
+private class PillMotion(start: Float, private val pillWidth: Float) {
+    val left = mutableFloatStateOf(start)
+    val right = mutableFloatStateOf(start + pillWidth)
+    private var leftSpeed = 0f
+    private var rightSpeed = 0f
+
+    suspend fun run(target: () -> Float, dragging: () -> Boolean) {
+        val instant = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
+        while (true) {
+            // Sleeps here (no frames, no battery) until the pill has somewhere to go.
+            snapshotFlow { target() }.first { it != left.floatValue || it + pillWidth != right.floatValue }
+            var last = 0L
+            var moving = true
+            while (moving) {
+                withFrameNanos { now ->
+                    // A slow frame (a page opening) must not make the pill jump: it pauses and glides on.
+                    val dt = if (last == 0L) 1f / 120f else ((now - last) / 1e9f).coerceIn(0f, MaxStep)
+                    last = now
+                    moving = if (instant) settle(target()) else step(target(), dragging(), dt)
+                }
+            }
+        }
+    }
+
+    private fun settle(to: Float): Boolean {
+        left.floatValue = to
+        right.floatValue = to + pillWidth
+        leftSpeed = 0f
+        rightSpeed = 0f
+        return false
+    }
+
+    private fun step(to: Float, dragging: Boolean, dt: Float): Boolean {
+        var l = left.floatValue
+        var r = right.floatValue
+        val goingRight = to + to + pillWidth > l + r
+        val lead = if (dragging) DragLead else TapLead
+        val trail = if (dragging) DragTrail else TapTrail
+        val damping = if (dragging) 1.9f else 1.6f // 2 x damping ratio
+        val kl = if (goingRight) trail else lead
+        val kr = if (goingRight) lead else trail
+        val cl = damping * sqrt(kl)
+        val cr = damping * sqrt(kr)
+        val parts = ceil(dt / 0.002f).toInt().coerceAtLeast(1)
+        val h = dt / parts
+        repeat(parts) {
+            leftSpeed += ((to - l) * kl - leftSpeed * cl) * h
+            rightSpeed += ((to + pillWidth - r) * kr - rightSpeed * cr) * h
+            l += leftSpeed * h
+            r += rightSpeed * h
+        }
+        val still = abs(to - l) < 0.1f && abs(to + pillWidth - r) < 0.1f &&
+            abs(leftSpeed) < 4f && abs(rightSpeed) < 4f
+        if (still) return settle(to)
+        left.floatValue = l
+        right.floatValue = r
+        return true
+    }
+
+    private companion object {
+        /** Spring strength. Higher = quicker. */
+        const val TapLead = 700f
+        const val TapTrail = 420f
+        const val DragLead = 4200f
+        const val DragTrail = 2200f
+        const val MaxStep = 0.034f
     }
 }
 
@@ -505,50 +580,67 @@ private fun DrawScope.softGlow(center: Offset, radiusX: Float, radiusY: Float, a
     }
 }
 
+/** The pill's brushes, made once. Only its width changes while it moves. */
+private class NavPillPaint(val height: Float, val stroke: Float) {
+    val body = Brush.verticalGradient(
+        0.00f to NavPillTop,
+        0.55f to NavPillMid,
+        1.00f to NavPillBottom,
+        startY = 0f,
+        endY = height,
+    )
+    val glow = Brush.radialGradient(
+        0f to Color.White.copy(alpha = PillBottomGlowAlpha),
+        1f to Color.Transparent,
+        center = Offset.Zero,
+        radius = 100f,
+    )
+    val rim = Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = PillRimOtherAlpha),
+        0.45f to Color.White.copy(alpha = PillRimOtherAlpha * 0.5f),
+        0.75f to Color.White.copy(alpha = PillRimOtherAlpha * 1.2f),
+        1.00f to Color.White.copy(alpha = PillRimBottomAlpha),
+        startY = 0f,
+        endY = height,
+    )
+    val rimStyle = Stroke(width = stroke)
+}
+
 /**
- * The selected pill, drawn in its own (stretching) bounds: a dark button that is
- * only lit along the bottom. Top and sides stay dark.
+ * The selected pill, [w] wide, from (0, 0): a dark button that is only lit along the
+ * bottom. Top and sides stay dark.
  */
-private fun DrawScope.drawNavPill() {
-    val w = size.width
-    val h = size.height
-    if (w <= 0f || h <= 0f) return
+private fun DrawScope.drawNavPill(paint: NavPillPaint, w: Float) {
+    val h = paint.height
+    val round = minOf(w, h) / 2f
 
     // Dark body, lifting only at the very bottom.
-    drawRect(
-        brush = Brush.verticalGradient(
-            0.00f to NavPillTop,
-            0.55f to NavPillMid,
-            1.00f to NavPillBottom,
-            startY = 0f,
-            endY = h,
-        ),
-    )
+    drawRoundRect(brush = paint.body, size = Size(w, h), cornerRadius = CornerRadius(round))
 
-    // Soft glow rising from the bottom centre.
-    softGlow(
-        center = Offset(w / 2f, h),
-        radiusX = w * 0.50f,
-        radiusY = h * 0.60f,
-        alpha = PillBottomGlowAlpha,
-    )
+    // Soft glow rising from the bottom centre. Drawn as the same pill shape in stretched
+    // space, so it needs no clipping.
+    val sx = w * 0.50f / 100f
+    val sy = h * 0.60f / 100f
+    withTransform({
+        translate(w / 2f, h)
+        scale(sx, sy, Offset.Zero)
+    }) {
+        drawRoundRect(
+            brush = paint.glow,
+            topLeft = Offset(-w / 2f / sx, -h / sy),
+            size = Size(w / sx, h / sy),
+            cornerRadius = CornerRadius(round / sx, round / sy),
+        )
+    }
 
     // Hairline rim: dim all round, bright only along the bottom.
-    val stroke = 0.85.dp.toPx()
-    val rimSize = Size(w - stroke, h - stroke)
+    val stroke = paint.stroke
     drawRoundRect(
-        brush = Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = PillRimOtherAlpha),
-            0.45f to Color.White.copy(alpha = PillRimOtherAlpha * 0.5f),
-            0.75f to Color.White.copy(alpha = PillRimOtherAlpha * 1.2f),
-            1.00f to Color.White.copy(alpha = PillRimBottomAlpha),
-            startY = 0f,
-            endY = h,
-        ),
+        brush = paint.rim,
         topLeft = Offset(stroke / 2f, stroke / 2f),
-        size = rimSize,
-        cornerRadius = CornerRadius(rimSize.height / 2f),
-        style = Stroke(width = stroke),
+        size = Size(w - stroke, h - stroke),
+        cornerRadius = CornerRadius(round - stroke / 2f),
+        style = paint.rimStyle,
     )
 }
 
@@ -631,12 +723,12 @@ private fun KomaNavItem(
     }
 
     // Icon ink glides between idle grey and selected silver.
-    val inkTop by animateColorAsState(
+    val inkTop = animateColorAsState(
         targetValue = if (isActive) NavIconActiveTop else NavIconIdleTop,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "navIconTop",
     )
-    val inkBottom by animateColorAsState(
+    val inkBottom = animateColorAsState(
         targetValue = if (isActive) NavIconActiveBottom else NavIconIdleBottom,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "navIconBottom",
@@ -681,8 +773,8 @@ private fun KomaNavItem(
                 drawPath(
                     path = iconPath,
                     brush = Brush.verticalGradient(
-                        0f to inkTop,
-                        1f to inkBottom,
+                        0f to inkTop.value,
+                        1f to inkBottom.value,
                         startY = 0f,
                         endY = 24f,
                     ),

@@ -22,6 +22,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlin.math.sqrt
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -251,6 +256,25 @@ fun LiquidGlassButton(scene: GlassScene, onClick: () -> Unit, modifier: Modifier
     Box(modifier.liquidGlass(scene, radius, dark, react = true).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick), Alignment.Center, content = content)
 }
 
+/** Moves the drop. One loop that never restarts: a new finger position only changes the goal, so the speed is kept. */
+private class Slider(start: Float) {
+    var value by mutableFloatStateOf(start); var target by mutableFloatStateOf(start); var velocity = 0f; private var damp = 0.68f; private var stiff = 330f
+    fun go(to: Float, d: Float, k: Float) { damp = d; stiff = k; target = to }
+    suspend fun run() {
+        while (true) {
+            snapshotFlow { target }.first { it != value }; var last = 0L
+            while (value != target || velocity != 0f) withFrameNanos { now ->
+                // after a slow frame it glides on instead of jumping
+                val dt = if (last == 0L) 1f / 120f else ((now - last) / 1e9f).coerceIn(0f, 0.034f); last = now
+                val n = ceil(dt / 0.002f).toInt().coerceAtLeast(1); val h = dt / n; var x = value
+                repeat(n) { velocity += ((target - x) * stiff - velocity * 2f * damp * sqrt(stiff)) * h; x += velocity * h }
+                if (abs(target - x) < 0.0008f && abs(velocity) < 0.02f) { x = target; velocity = 0f }
+                value = x
+            }
+        }
+    }
+}
+
 class GlassTab(val icon: Painter, val label: String)
 
 /** The bottom bar. Tap a tab, or hold the drop and slide it. */
@@ -259,15 +283,16 @@ fun LiquidGlassBar(scene: GlassScene, tabs: List<GlassTab>, selected: Int, onSel
                    accent: Color = if (dark) Color(0xFF6FB7FF) else Color(0xFF0A7AFF), quiet: Color = if (dark) Color(0xFFF2F2F5) else Color(0xFF1C1C1E)) {
     if (tabs.isEmpty()) return
     val pane = rememberPane(); val go = rememberCoroutineScope(); val buzz = LocalHapticFeedback.current; val last = tabs.size - 1
-    val pos = remember { Animatable(selected.toFloat()) }; val lift = remember { Animatable(0f) }; var aim by remember { mutableStateOf(selected) }; var held by remember { mutableStateOf(false) }
+    val pos = remember { Slider(selected.toFloat()) }; val lift = remember { Animatable(0f) }; var aim by remember { mutableStateOf(selected) }; var held by remember { mutableStateOf(false) }
     val now by rememberUpdatedState(selected); val pick by rememberUpdatedState(onSelect); val jobs = remember { arrayOfNulls<Job>(2) }
     val write = rememberTextMeasurer(); val words = remember(tabs) { tabs.map { write.measure(it.label, TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium), maxLines = 1) } }
 
-    fun slide(to: Float) { jobs[0]?.cancel(); jobs[0] = go.launch { pos.animateTo(to, spring(0.68f, 330f)) } }
-    fun follow(to: Float) { jobs[0]?.cancel(); jobs[0] = go.launch { pos.animateTo(to, spring(0.92f, 2600f)) } }
+    LaunchedEffect(pos) { pos.run() }
+    fun slide(to: Float) = pos.go(to, 0.68f, 330f)
+    fun follow(to: Float) = pos.go(to, 0.95f, 4200f)
     fun raise() { jobs[1]?.cancel(); jobs[1] = go.launch { lift.animateTo(1f, spring(0.70f, 620f)) } }
     fun rest(wait: Long) { jobs[1]?.cancel(); jobs[1] = go.launch { if (lift.value < 0.9f) lift.animateTo(1f, spring(0.80f, 900f)); delay(wait); lift.animateTo(0f, spring(0.72f, 260f)) } }
-    LaunchedEffect(selected) { if (!held && pos.targetValue != selected.toFloat()) { aim = selected; slide(selected.toFloat()); rest(60) } }
+    LaunchedEffect(selected) { if (!held && pos.target != selected.toFloat()) { aim = selected; slide(selected.toFloat()); rest(60) } }
 
     Box(modifier.height(height).onGloballyPositioned { pane.origin = it.positionInRoot() }
         .pointerInput(tabs.size) {
