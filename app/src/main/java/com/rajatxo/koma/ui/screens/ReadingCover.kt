@@ -76,7 +76,7 @@ private fun detailOf(q: SceneQuality) = when (q) {
 private fun widthOf(q: SceneQuality) = when (q) { SceneQuality.LOW -> 720f; SceneQuality.HIGH -> 900f; SceneQuality.MAX -> 1080f }
 
 /** Starts with 60 pictures a second. A phone which cannot keep up gets 30, and then fewer pixels. */
-private class ReadingPace {
+internal class ReadingPace {
     var ease = 0; private set
     private var slow = 0; private var seen = 0
     val frameNs get() = if (ease == 0) 16_600_000L else 33_000_000L

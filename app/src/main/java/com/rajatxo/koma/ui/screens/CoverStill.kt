@@ -47,7 +47,7 @@ internal object CoverStill {
         val f = file(context, key); if (!f.exists()) null else BitmapFactory.decodeFile(f.path)
     }.getOrNull()?.also { pictures.putIfAbsent(key, it) }
 
-    fun preload(context: Context) { val q = SceneQualityStore.get(context); for (s in listOf("reading", "nature")) load(context, key(s, q)) }
+    fun preload(context: Context) { val q = SceneQualityStore.get(context); for (s in listOf("reading", "nature", "pond")) load(context, key(s, q)) }
 
     /** True when the last picture is so old that a new one is worth it. */
     fun due(key: String): Boolean { val at = taken[key] ?: return true; return SystemClock.elapsedRealtime() - at > 20_000L }
