@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -724,6 +725,20 @@ private fun komaIconPath(tab: KomaTab): Path = when (tab) {
     }
     KomaTab.Timer -> svgPath(TimerIconPath, evenOdd = true)
     KomaTab.Blocker -> svgPath(BlockerIconPath)
+}
+
+/** A tab icon as a Painter, for the liquid glass bar. */
+fun komaIconPainter(tab: KomaTab): Painter = KomaIconPainter(tab)
+
+private class KomaIconPainter(private val tab: KomaTab) : Painter() {
+    private val path by lazy { komaIconPath(tab) }
+    override val intrinsicSize = Size(24f, 24f)
+    override fun DrawScope.onDraw() {
+        val s = size.minDimension / 24f
+        withTransform({ scale(scaleX = s, scaleY = s, pivot = Offset.Zero) }) {
+            drawPath(path, Color.White)
+        }
+    }
 }
 
 private fun svgPath(data: String, evenOdd: Boolean = false): Path =

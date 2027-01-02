@@ -956,6 +956,7 @@ private fun DetoxCoverPage(
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val swipeBlurPx = with(LocalDensity.current) { SwipeBlur.toPx() }
     val pageLayer = rememberGraphicsLayer()
+    val coverScene = rememberGlassScene()
     val real = remember { FloatArray(2) }      // the page in pixels
     val pageOffset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction }
 
@@ -985,6 +986,7 @@ private fun DetoxCoverPage(
                 // the art is a little larger than the page while it moves; nothing of it may pass the black edge
                 .clipToBounds(),
         ) {
+            Box(Modifier.fillMaxSize().glassScene(coverScene)) {
             val coverModifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -1054,10 +1056,12 @@ private fun DetoxCoverPage(
                         onDrawBehind { drawRect(brush) }
                     },
             )
+            }
             DetoxCoverOverlay(
                 activity = activity,
                 width = width,
                 height = height,
+                scene = coverScene,
                 onStart = if (activity.meadow || activity.pets || activity.garden || activity.pond) onStart else null,
                 // only from its normal place: the full page grows out of the cover, and a moved or blurred cover would stretch it
                 resting = { scrollProgress() < 0.004f && !pagerState.isScrollInProgress && abs(pageOffset()) <= SWIPE_SETTLED },
@@ -1120,6 +1124,7 @@ private fun DetoxCoverOverlay(
     activity: DetoxActivity,
     width: Dp,
     height: Dp,
+    scene: GlassScene,
     onStart: (() -> Unit)?,
     resting: () -> Boolean,
 ) {
@@ -1197,14 +1202,25 @@ private fun DetoxCoverOverlay(
                 )
             }
             Spacer(Modifier.height(height * 0.045f))
+            val pillHeight = width * 0.112f
             Row(
                 modifier = Modifier
-                    .height(width * 0.112f)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f))
+                    .height(pillHeight)
+                    .liquidGlass(
+                        scene = scene,
+                        radius = pillHeight / 2f,
+                        dark = true,
+                        react = onStart != null,
+                    )
                     .then(
                         if (onStart == null) Modifier
-                        else Modifier.clickable(enabled = canStart, onClickLabel = "Start ${activity.title}", role = Role.Button) {
+                        else Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = canStart,
+                            onClickLabel = "Start ${activity.title}",
+                            role = Role.Button,
+                        ) {
                             if (resting()) {
                                 view.hapticTap()
                                 onStart()
