@@ -24,6 +24,9 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -34,6 +37,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -401,6 +406,30 @@ private val DetoxActivities = listOf(
 // Decoded cover art, warmed during the splash so the carousel opens instantly.
 private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
 
+/**
+ * How the page glides after a flick. It leaves the finger at exactly the finger's speed, so nothing jumps, and then
+ * slows down the sooner the harder the flick was: a soft flick glides freely, a hard one goes about [reach] pixels at most.
+ */
+@Composable
+private fun rememberCalmFling(reach: Float): FlingBehavior = remember(reach) {
+    object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+            val speed = abs(initialVelocity)
+            if (speed < 40f || reach < 1f) return initialVelocity
+            val way = reach * (1f - exp(-speed / (GLIDE * reach)))
+            var left = initialVelocity; var last = 0f
+            AnimationState(initialValue = 0f, initialVelocity = initialVelocity)
+                .animateDecay(exponentialDecay(frictionMultiplier = speed / way / 4.2f, absVelocityThreshold = 14f)) {
+                    val step = value - last; val took = scrollBy(step); last = value; left = velocity
+                    if (abs(step - took) > 0.5f) cancelAnimation()                 // the end of the page
+                }
+            return left
+        }
+    }
+}
+private const val GLIDE = 2.7f        // smaller: a soft flick glides further
+private const val FLICK_REACH = 0.72f // the longest glide after one flick, in screen heights
+
 /** Builds the meadow geometry off the main thread when the Detox tab opens. */
 internal fun warmDetoxMeadow() { meadowParts }
 
@@ -580,6 +609,7 @@ fun BlockerScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    flingBehavior = rememberCalmFling(with(density) { screenH.toPx() } * FLICK_REACH),
                 ) {
                     item(key = "cover") {
                         DetoxCoverCarousel(
