@@ -34,8 +34,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.FlingBehavior
-import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -406,37 +404,6 @@ private val DetoxActivities = listOf(
 // Decoded cover art, warmed during the splash so the carousel opens instantly.
 private val DetoxCoverCache = java.util.concurrent.ConcurrentHashMap<Int, ImageBitmap>()
 
-/**
- * How the page glides after a flick. It leaves the finger at the finger's own speed, sheds only the excess of a very
- * hard flick in the first moments, and then always coasts out on the same long, soft curve of about [reach] pixels at most.
- */
-@Composable
-private fun rememberCalmFling(reach: Float): FlingBehavior = remember(reach) {
-    object : FlingBehavior {
-        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
-            val speed = abs(initialVelocity)
-            if (speed < 40f || reach < 1f) return initialVelocity
-            val ratio = speed * GLIDE_TIME / reach
-            val coast = initialVelocity / Math.cbrt(1.0 + ratio * ratio * ratio).toFloat()
-            val extra = initialVelocity - coast
-            var left = initialVelocity; var last = 0f
-            val start = withFrameNanos { it }
-            while (abs(left) > 14f) {
-                val t = (withFrameNanos { it } - start) / 1e9f
-                val slow = exp(-t / GLIDE_TIME); val quick = exp(-t / SHED_TIME)
-                val at = coast * GLIDE_TIME * (1f - slow) + extra * SHED_TIME * (1f - quick)
-                left = coast * slow + extra * quick
-                val step = at - last; last = at
-                if (abs(step - scrollBy(step)) > 0.5f) return left                 // the end of the page
-            }
-            return 0f
-        }
-    }
-}
-private const val FLICK_REACH = 0.92f // how far a hard flick glides, in screen heights: higher is faster
-private const val GLIDE_TIME = 0.38f  // how long the page coasts: higher is softer and longer
-private const val SHED_TIME = 0.03f
-
 /** Builds the meadow geometry off the main thread when the Detox tab opens. */
 internal fun warmDetoxMeadow() { meadowParts }
 
@@ -619,7 +586,6 @@ fun BlockerScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    flingBehavior = rememberCalmFling(with(density) { screenH.toPx() } * FLICK_REACH),
                 ) {
                     item(key = "cover") {
                         // The cover stays alive while the page is scrolled far down, so it is simply there on the way back.
@@ -4157,7 +4123,8 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                             .align(Alignment.CenterStart)
                             .padding(start = u * 20f)
                             .size(u * 43f)
-                            .liquidGlass(glass, u * 21.5f, react = true)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
                             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "End detox") {
                                 here.hapticTap(); MeadowSound.play(Sfx.CLICK); leaving = true
                             },
@@ -4186,7 +4153,8 @@ private fun MeadowSession(duration: String, coverPart: Float, garden: Boolean = 
                             .align(Alignment.CenterEnd)
                             .padding(end = u * 20f)
                             .size(u * 43f)
-                            .liquidGlass(glass, u * 21.5f, react = true)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
 import android.os.Build
-import android.app.ActivityManager
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
@@ -77,61 +76,34 @@ enum class SceneQuality(
     val live get() = ordinal >= LOW.ordinal
 }
 
-/**
- * The one place which knows the chosen quality. The card which changes it is [SceneQualityCard].
- * Until the user chooses, KOMA picks one which suits the phone, and goes one down if the scenes still run too slowly.
- */
+/** The one place which knows the chosen quality: Standard, until the user picks another one in [SceneQualityCard]. KOMA never changes it. */
 object SceneQualityStore {
     private const val PREFS = "koma_prefs"
-    private const val KEY = "scene_graphics"           // what the user chose
-    private const val AUTO = "scene_graphics_auto"     // what KOMA chose
+    private const val KEY = "scene_graphics"
     private var loaded = false
     private var state by mutableStateOf(SceneQuality.LOW)
-    /** False while KOMA itself picks. */
-    internal var chosen by mutableStateOf(false)
-        private set
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private fun named(name: String?) = SceneQuality.values().firstOrNull { it.name == name }
 
     fun get(context: Context): SceneQuality {
         if (!loaded) {
             loaded = true
-            val p = prefs(context); val mine = named(p.getString(KEY, null))
-            val now = mine ?: named(p.getString(AUTO, null)) ?: guess(context).also { p.edit().putString(AUTO, it.name).apply() }
-            chosen = mine != null
-            if (now != state) state = now
+            val saved = prefs(context).getString(KEY, null)
+            SceneQuality.values().firstOrNull { it.name == saved }?.let { if (it != state) state = it }
         }
         return state
     }
 
     fun set(context: Context, quality: SceneQuality) {
-        loaded = true; chosen = true
+        loaded = true
         state = quality
         // a fresh choice also forgets what was held back for the old one
         prefs(context).edit().putString(KEY, quality.name).remove("cats_ease").remove("flock_ease").apply()
     }
 
-    /** A scene could not keep up although it already held back. Counts from the next start, and never against the user's choice. */
-    internal fun tooSlow(context: Context, at: SceneQuality) {
-        val p = prefs(context)
-        if (p.contains(KEY) || at.ordinal == 0) return
-        p.edit().putString(AUTO, SceneQuality.values()[at.ordinal - 1].name).remove("cats_ease").remove("flock_ease").apply()
-    }
-
-    /** The first guess: the fastest core, the memory and the age of the system. */
-    private fun guess(context: Context): SceneQuality {
-        val ghz = (0 until Runtime.getRuntime().availableProcessors()).maxOfOrNull { i ->
-            runCatching { java.io.File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toFloat() / 1e6f }.getOrDefault(0f)
-        } ?: 0f
-        val info = ActivityManager.MemoryInfo(); val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        am?.getMemoryInfo(info); val gb = info.totalMem / 1e9f
-        return when {
-            am?.isLowRamDevice == true || Build.VERSION.SDK_INT < 29 || gb in 0.1f..2.6f || ghz in 0.1f..1.85f -> SceneQuality.VERY_LIGHT
-            gb in 0.1f..3.9f || ghz in 0.1f..2.25f -> SceneQuality.LIGHT
-            else -> SceneQuality.LOW
-        }
-    }
+    /** The scenes report here when they cannot keep up. Does nothing on purpose: only the user changes the level. */
+    @Suppress("UNUSED_PARAMETER")
+    internal fun tooSlow(context: Context, at: SceneQuality) {}
 }
 
 /** On the light levels a cover shows itself, moves for a moment and then rests, which costs nothing. */
@@ -224,17 +196,14 @@ internal fun SceneQualityCard(scene: GlassScene, top: Dp, end: Dp) {
                 .pointerInput(Unit) { detectTapGestures { } }          // a tap between two lines does not close it
                 .padding(8.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Graphics", color = CardInk, fontFamily = CalSansFamily, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                if (!SceneQualityStore.chosen) Text("Picked for you", color = CardInk.copy(alpha = 0.62f), fontFamily = CalSansFamily, fontSize = 11.sp)
-            }
+            Text("Graphics", color = CardInk, fontFamily = CalSansFamily, fontSize = 17.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 6.dp))
             for (q in SceneQuality.values()) {
                 val on = q == now
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = if (on) 0.16f else 0f))
                         .clickable(enabled = want, onClickLabel = q.label, role = Role.RadioButton) {
                             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            if (!on || !SceneQualityStore.chosen) SceneQualityStore.set(context, q)
+                            if (!on) SceneQualityStore.set(context, q)
                             SceneQualityCard.close()
                         }.padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
