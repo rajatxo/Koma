@@ -34,6 +34,7 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -182,9 +183,6 @@ private object PawStage {
     private val governor = SceneGovernor()
     private var emptySince = System.nanoTime()
     private var refreshed = false
-    private var homeAt = 0L
-    private var copied = false                                         // the full picture of this moment is there as a texture
-    private var coverTop = 0f; private var coverTall = COVER_HEIGHT_FRACTION   // the cover within the full screen, 0..1 from the top
     private var carry = 0L                                             // until then the cover plays on, although its window has no focus yet
     private var recovered = false
 
@@ -241,9 +239,14 @@ private object PawStage {
     }
     /** A new full-screen session. A surface which is only rebuilt in the middle of one keeps its place. */
     fun enter() = post { trying(true); land().enter(); refreshed = false; carry = 0L; bake = null; touches.clear() }
-    fun end() = post { trying(false); world?.let { if (!it.home) it.end() }; bake = null }
+    fun end() = post { trying(false); world?.let { if (!it.leaving) it.end() }; bake = null }
     fun begin() = post { world?.begin() }
-    fun leave() = post { world?.leave() }
+    /** From now on only the cover is drawn. The full page keeps its last picture, which grows a little and fades on its own. */
+    fun leave() = post {
+        world?.leave(); bake = null; touches.clear(); carry = System.nanoTime() + 1_500_000_000L
+        if (seats.none { !it.view.full }) arrived()                    // nobody waits behind
+    }
+    private fun arrived() { if (refreshed) return; refreshed = true; seats.lastOrNull { it.view.full }?.view?.let { v -> v.post { v.onHome?.invoke() } } }
 
     private fun screen(): IntArray = app?.let { wholeScreen(it) } ?: Resources.getSystem().displayMetrics.let { m -> intArrayOf(min(m.widthPixels, m.heightPixels), max(m.widthPixels, m.heightPixels)) }
     private fun land(): PawWorld = world ?: screen().let { PawWorld(it[0] / it[1].toFloat()) }.also { world = it }
@@ -251,8 +254,8 @@ private object PawStage {
     private fun live(s: PawSeat) = if (s.view.full) s.view.showing || !s.drawn else s.view.showing || !s.drawn || System.nanoTime() < carry
     private fun drawable(): List<PawSeat> {
         val full = seats.lastOrNull { it.view.full }
-        // while the full screen is there, the cover behind it does not draw
-        return if (full != null) (if (live(full)) listOf(full) else emptyList()) else seats.filter { live(it) }
+        // never both at once: the cover sleeps behind the full screen, and on the way out the full screen stands still
+        return if (full != null && world?.leaving != true) (if (live(full)) listOf(full) else emptyList()) else seats.filter { !it.view.full && live(it) }
     }
 
     private fun loop() {
@@ -363,45 +366,21 @@ private object PawStage {
         w.cats.play(full != null && !w.leaving && w.zoom > 0f)
         if (full != null) w.advance(real.coerceAtMost(0.1f), full.view.tone) { r.fullGround.slot(it) >= 0 }
         w.step(real.coerceIn(0.001f, 0.05f))
-        if (full == null) {
+        if (full == null || w.leaving) {
+            if (full != null) carry = System.nanoTime() + 1_500_000_000L
             for (s in draw) if (renderer === r) cover(r, s)
+            if (full != null) { if (draw.any { it.drawn }) arrived() }
             // while the cover is calm, the full page gets ready behind it, so that Start has nothing left to do
-            if (renderer === r && r.coverGround.tone[0] == 0 && draw.all { it.drawn }) fullGround(r, 1)
+            else if (renderer === r && r.coverGround.tone[0] == 0 && draw.all { it.drawn }) fullGround(r, 1)
         }
-        else {
-            drawFull(r, full)
-            // on the way back the cover behind shows the very same picture, so that the page can melt away over it
-            if (w.leaving && renderer === r) {
-                val now = System.nanoTime(); carry = now + 1_500_000_000L
-                if (w.home && !refreshed) { refreshed = true; homeAt = now; full.view.post { full.view.onHome?.invoke() } }
-                for (s in seats.toList()) if (!s.view.full && renderer === r) {
-                    // arrived: its own picture takes over softly
-                    if (w.home) cover(r, s, if (copied) 1f - pawCl((now - homeAt) / 2.5e8f) else 0f) else mirror(r, s)
-                }
-            }
-        }
+        else drawFull(r, full)
     }
 
-    /** The part of the full picture which lies over the cover. Copying it costs next to nothing; if a phone cannot, it is drawn again. */
-    private fun mirror(r: PawRenderer, s: PawSeat) {
-        val (w, h) = face(s) ?: return
-        if (copied) r.paste(w, h, 1f)
-        else {
-            val world = r.world; val t = world.zoom
-            r.camera.set(pawMix(CoverPose[0], FullPose[0], t), pawMix(CoverPose[1], FullPose[1], t), pawMix(CoverPose[2], FullPose[2], t),
-                1f, w / h.toFloat(), 0.5f, (pawMix(coverTop + COVER_HEIGHT_FRACTION / 2f, 0.5f, t) - coverTop) / coverTall)
-            r.frame(r.fullGround, w, h, world.from, world.to, r.waveRadius(world), governor.layers(q.catLayers))
-        }
-        show(s)
-    }
-
-    /** [over]: how much of the copied full picture still lies on top. */
-    private fun cover(r: PawRenderer, s: PawSeat, over: Float = 0f) {
+    private fun cover(r: PawRenderer, s: PawSeat) {
         val (w, h) = face(s) ?: return
         val k = min(1f, q.coverWidth / s.width); if (!r.ready(r.coverGround, (s.width * k).roundToInt(), (s.height * k).roundToInt(), 1f)) return
         r.camera.set(CoverPose[0], CoverPose[1], CoverPose[2], 1f, w / h.toFloat(), 0.5f, 0.5f)
         r.frame(r.coverGround, w, h, 0, 0, 99f, governor.layers(q.catLayers))
-        if (over > 0f) r.paste(w, h, over)
         show(s)
     }
 
@@ -422,7 +401,7 @@ private object PawStage {
         for (tone in intArrayOf(world.from, world.to)) if (tone != 0 && ground.slot(tone) < 0) {
             r.bake(ground, (1..2).first { ground.tone[it] != world.from && ground.tone[it] != world.to }, tone); bake = null
         }
-        val wanted = if (world.leaving) 0 else s.view.tone
+        val wanted = s.view.tone
         if (wanted != 0 && ground.slot(wanted) < 0) {
             val free = (1..2).firstOrNull { it != ground.slot(world.from) && it != ground.slot(world.to) }
             run {
@@ -445,16 +424,10 @@ private object PawStage {
             pawMix(rect, 1f, t), w / h.toFloat(), pawMix(cx, 0.5f, t), pawMix(cy, 0.5f, t))
         while (true) {
             val touch = touches.poll() ?: break
-            if (world.leaving) continue
             val hit = world.touch(r.camera, touch)
             if (touch[4] > 0.5f) s.view.post { s.view.performHapticFeedback(if (hit) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.KEYBOARD_TAP); if (hit) s.view.onCat?.invoke(world.cats.tapped) }
         }
         r.frame(ground, w, h, world.from, world.to, r.waveRadius(world), governor.layers(q.catLayers))
-        copied = false
-        if (world.leaving) {
-            if (at != null) { coverTop = (at[1] - s.view.atY).coerceAtLeast(0f) / s.height; coverTall = at[3] / s.height } else { coverTop = 0f; coverTall = COVER_HEIGHT_FRACTION }
-            copied = r.copy(w, h, coverTop, coverTall)
-        }
         show(s)
     }
 }
@@ -466,7 +439,6 @@ private val CoverPose = floatArrayOf(-0.06f, 1.30f, 0.93f)
 private val FullPose = floatArrayOf(-0.22f, 1.46f, 0.96f)
 private val PawLens = 1f / tan(0.20f)
 /** The full ground is baked this much taller than the screen, so the cover framing at the start of the intro has leaves below it. */
-private const val OUTRO = 0.85f       // seconds from the full page back to the cover
 private const val BAKE_TALL = 1.18f
 
 /** Cats, leaves, the colour wave and the full screen's timeline. [aspect] is the screen's width over height. */
@@ -476,10 +448,8 @@ private class PawWorld(aspect: Float) {
     var from = 0; var to = 0; var progress = 0f
     private var dir = 1f; private var length = 1.4f
     var zoom = 0f
-    private var clock = -1f; private var out = -1f; private var zoomAtExit = 0f
-    val leaving get() = out >= 0f
-    /** Back at the cover's framing. The cats keep walking; both pictures show the same moment. */
-    val home get() = out >= OUTRO && from == to && to == 0
+    private var clock = -1f
+    var leaving = false; private set
     private val at = FloatArray(2); private val was = FloatArray(2)
 
     init {
@@ -495,18 +465,17 @@ private class PawWorld(aspect: Float) {
     }
 
     /** A new full screen: hold the cover's framing in gold until it is on screen. */
-    fun enter() { from = 0; to = 0; progress = 0f; dir = 1f; zoom = 0f; clock = -1f; out = -1f }
+    fun enter() { from = 0; to = 0; progress = 0f; dir = 1f; zoom = 0f; clock = -1f; leaving = false }
     fun begin() { if (clock < 0f) clock = 0f }
     fun leave() {
-        if (leaving) return
-        out = 0f; zoomAtExit = zoom
-        if (from != to) { if (from == 0) { dir = -1f; length = 0.55f } else length = 0.15f }
+        leaving = true
+        from = 0; to = 0; progress = 0f; dir = 1f
     }
     fun end() = enter()
 
     fun advance(dt: Float, wanted: Int, ready: (Int) -> Boolean) {
-        if (out >= 0f) { out += dt; zoom = zoomAtExit * (1f - pawEase(0f, OUTRO, out)) }
-        else if (clock >= 0f) { clock += dt; zoom = pawEase(0.12f, 1.9f, clock) }
+        if (leaving) return
+        if (clock >= 0f) { clock += dt; zoom = pawEase(0.12f, 1.9f, clock) }
         if (from != to) {
             progress += dt / length * dir
             if (progress >= 1f) from = to else if (progress <= 0f && dir < 0f) to = from
@@ -685,8 +654,8 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     val close = { if (!closed) { closed = true; done() } }
     // hidden until the first frame is there, so the cover stays in view; on the way out it fades last
     val scene by animateFloatAsState(if (ready && !home) 1f else 0f, tween(200), label = "scene")
-    // on the way back this page melts away while the camera still moves; the cover behind shows the same picture, with the page's black, words and buttons on it
-    val melt by animateFloatAsState(if (leaving && ready) 1f else 0f, tween((OUTRO * 1000).toInt()), label = "melt")
+    // on the way out the last picture grows a little and fades, like the sheep's; behind it the cover is already alive
+    val melt by animateFloatAsState(if (home && ready) 1f else 0f, tween(600, easing = FastOutSlowInEasing), label = "melt")
     val words by animateFloatAsState(if ((settled || failed) && !leaving) 1f else 0f, tween(if (leaving) 200 else 420), label = "words")
     val song = remember { PawMusic(context.applicationContext) }
     val voices = remember { PawVoices(context.applicationContext) }
@@ -695,7 +664,7 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
 
     LaunchedEffect(back) { if (back > 0) leaving = true }
     LaunchedEffect(Unit) { delay(8000); if (!ready) { failed = true; leaving = true } }
-    LaunchedEffect(leaving) { if (leaving) { PawStage.leave(); if (ready) withTimeoutOrNull(2500) { snapshotFlow { home }.first { it } }; home = true; delay(270); close() } }
+    LaunchedEffect(leaving) { if (leaving) { PawStage.leave(); if (ready) withTimeoutOrNull(2500) { snapshotFlow { home }.first { it } }; home = true; delay(if (ready) 640 else 220); close() } }
     LaunchedEffect(ready) { if (ready) { PawStage.begin(); delay(1200); settled = true } }
     LaunchedEffect(Unit) { while (true) { left = max(0L, (end - SystemClock.elapsedRealtime()) / 1000); delay(500) } }
     LaunchedEffect(ready, music, leaving) { song.music(ready && music && !leaving) }
@@ -748,8 +717,8 @@ private fun PetsPage(minutes: Int, back: Int, onClose: () -> Unit) {
     }) {
         val u = maxWidth / 392f
         Box(Modifier.fillMaxSize().graphicsLayer {
-            // never quite zero: a picture nobody draws would hold up the render thread
-            alpha = if (leaving && ready) (1f - melt).coerceAtLeast(0.004f) else scene
+            alpha = if (leaving && ready) 1f - melt else scene
+            scaleX = 1f + 0.08f * melt; scaleY = scaleX
         }) {
             AndroidView(
                 factory = { c -> PawView(c, true, { ready = true; failed = false }, { failed = true }).also { it.tone = tone; it.onHome = { home = true }; it.onCat = { cat -> if (sound && !leaving) voices.tapped(cat) }; view = it } },
@@ -1662,7 +1631,6 @@ void main() {
   o = vec4(film(c * (SUN * max(dot(N, uSun), 0.0) * sun + SKY * 0.85)), 0.5);
 }"""
 
-private const val CopyF = "#version 300 es\nprecision highp float; in vec2 v; out vec4 o; uniform sampler2D uPicture; uniform vec3 uPart; void main() { vec2 t = v * 0.5 + 0.5; o = vec4(texture(uPicture, vec2(t.x, uPart.x + t.y * uPart.y)).rgb, uPart.z); }"
 private const val ScreenV = "#version 300 es\nlayout(location = 0) in vec2 aPos; out vec2 v; void main() { v = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }"
 /** The carpet, painted once in sun and once in shade; the cats' shadows choose between the two. */
 private val FloorF = PAW_LIGHT + """
@@ -2122,28 +2090,6 @@ private class PawRenderer(private val parts: PawParts, private val q: SceneQuali
             draw(c, shells, w, pawMix(PawTones[from][3], PawTones[to][3], m), pawMix(PawTones[from][4], PawTones[to][4], m), pawMix(PawTones[from][5], PawTones[to][5], m))
         }
         GL.glDisable(GL.GL_CULL_FACE); GL.glDisable(GL.GL_BLEND); GL.glDepthMask(true)
-    }
-    private var copyP: PawProgram? = null; private var copyTex = 0; private var copyFrom = 0f; private var copyPart = 1f
-    /** Keeps a strip of the picture which was just drawn, [top] and [tall] in 0..1 of its height. False if this phone cannot. */
-    fun copy(w: Int, h: Int, top: Float, tall: Float): Boolean {
-        while (GL.glGetError() != GL.GL_NO_ERROR) { /* not ours */ }
-        val low = ((1f - top - tall) * h).coerceIn(0f, h - 2f); val y = low.toInt(); val rows = min(h - y, kotlin.math.ceil(tall * h).toInt() + 1)
-        if (copyTex == 0) copyTex = gen(GL::glGenTextures)
-        GL.glActiveTexture(GL.GL_TEXTURE0 + 7); GL.glBindTexture(GL.GL_TEXTURE_2D, copyTex)
-        GL.glCopyTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGB, 0, y, w, rows, 0)
-        for (d in intArrayOf(GL.GL_TEXTURE_MIN_FILTER, GL.GL_TEXTURE_MAG_FILTER)) GL.glTexParameteri(GL.GL_TEXTURE_2D, d, GL.GL_LINEAR)
-        for (d in intArrayOf(GL.GL_TEXTURE_WRAP_S, GL.GL_TEXTURE_WRAP_T)) GL.glTexParameteri(GL.GL_TEXTURE_2D, d, GL.GL_CLAMP_TO_EDGE)
-        copyFrom = (low - y) / rows; copyPart = tall * h / rows
-        return GL.glGetError() == GL.GL_NO_ERROR
-    }
-    /** Lays that strip over the whole of the current picture. */
-    fun paste(w: Int, h: Int, alpha: Float) {
-        val p = copyP ?: PawProgram(ScreenV, CopyF).also { copyP = it }
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target); GL.glViewport(0, 0, w, h); GL.glDisable(GL.GL_DEPTH_TEST); GL.glDisable(GL.GL_CULL_FACE)
-        if (alpha < 1f) { GL.glEnable(GL.GL_BLEND); GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA) } else GL.glDisable(GL.GL_BLEND)
-        GL.glUseProgram(p.id); GL.glActiveTexture(GL.GL_TEXTURE0 + 7); GL.glBindTexture(GL.GL_TEXTURE_2D, copyTex)
-        GL.glUniform1i(p["uPicture"], 7); GL.glUniform3f(p["uPart"], copyFrom, copyPart, alpha)
-        GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4); GL.glBindVertexArray(0); GL.glDisable(GL.GL_BLEND); GL.glEnable(GL.GL_DEPTH_TEST)
     }
     private fun fit(p: PawProgram, c: PawCat) { GL.glUniform4fv(p["uBones"], BONES * 3, c.bones, 0); GL.glUniform1f(p["uFur"], PawFur[c.coat] * (if (c.kitten) 1.45f else 1f) * (1f + 1.5f * c.puff)); GL.glUniform1f(p["uSize"], c.size); GL.glUniform1f(p["uMouth"], c.mouth) }
     private fun draw(c: PawCat, layers: Int, w: Int, red: Float, green: Float, blue: Float) {

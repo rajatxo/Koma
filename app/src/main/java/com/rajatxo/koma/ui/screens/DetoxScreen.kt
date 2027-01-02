@@ -3397,6 +3397,129 @@ private class MeadowCamera {
     }
 }
 
+// ---------------------------------------------------------------- pegs and ropes
+
+/** On the cover each of the three sheep is tied to a wooden peg, by a loop of rope around its neck. Full screen sets them free. */
+private class MeadowTether(private val flock: MeadowFlock) {
+    private val pegX = floatArrayOf(-0.38f, 1.16f, -1.12f); private val pegZ = floatArrayOf(-1.62f, 0.52f, -0.22f)
+    private val ropes = Array(3) { FloatArray(LINKS * 3) }; private val before = Array(3) { FloatArray(LINKS * 3) }
+    private val neck = FloatArray(3); private val loop = FloatArray(12); private val line = FloatArray(41 * 3)
+    private val data = FloatArray(3 * (STILL + MOVING) * 9); private var at = 0
+    val bytes: ByteBuffer = direct(data.size * 4); private val floats = bytes.asFloatBuffer()
+    val count: Int; val indices: ByteBuffer
+
+    init {
+        val list = ArrayList<Int>(); var base = 0
+        fun tube(rings: Int, sides: Int) {
+            for (i in 0 until rings - 1) for (k in 0 until sides) { val a = base + i * (sides + 1) + k; val b = a + sides + 1; list.add(a); list.add(b); list.add(a + 1); list.add(a + 1); list.add(b); list.add(b + 1) }
+            base += rings * (sides + 1)
+        }
+        for (i in 0..2) { tube(6, 12); for (k in 1..12) { list.add(base); list.add(base + k); list.add(base + k + 1) }; base += 14; tube(41, SIDES) }
+        for (i in 0..2) { tube(LINKS, SIDES); tube(33, SIDES) }
+        count = list.size; indices = direct(count * 2); for (v in list) indices.putShort(v.toShort()); indices.at(0)
+        for (i in 0..2) peg(i)
+        for (i in 0..2) {
+            hold(i); val p = ropes[i]
+            for (n in 0 until LINKS) { val t = n / (LINKS - 1f); val side = 0.22f * sin(t * PI.toFloat()); p[n * 3] = mMix(pegX[i], neck[0], t) + side; p[n * 3 + 1] = mMix(0.22f, neck[1], t); p[n * 3 + 2] = mMix(pegZ[i], neck[2], t) + side }
+            p.copyInto(before[i])
+        }
+        repeat(700) { for (i in 0..2) swing(i, 1f / 240f) }
+    }
+
+    /** Where the rope meets the loop. */
+    private fun hold(i: Int) { val b = flock.all[i].bones; val o = B_NECK * 12; for (r in 0..2) neck[r] = b[o + r * 4] * (NECK_X + 0.6f * NECK_R) + b[o + r * 4 + 1] * (NECK_Y - 0.8f * NECK_R) + b[o + r * 4 + 3] }
+
+    /** Points that keep their distance and fall onto the grass. */
+    private fun swing(i: Int, dt: Float) {
+        val p = ropes[i]; val old = before[i]; val gap = 1.25f / (LINKS - 1)
+        for (n in 0 until LINKS) for (k in 0..2) {
+            val q = n * 3 + k; val v = (p[q] - old[q]) * (if (p[n * 3 + 1] < 0.105f && k != 1) 0.80f else 0.985f)
+            old[q] = p[q]; p[q] += v - (if (k == 1) 9.8f * dt * dt else 0f)
+        }
+        hold(i)
+        repeat(16) {
+            p[0] = pegX[i]; p[1] = 0.225f; p[2] = pegZ[i]; for (k in 0..2) p[(LINKS - 1) * 3 + k] = neck[k]
+            for (n in 0 until LINKS - 1) {
+                val a = n * 3; val b = a + 3
+                val dx = p[b] - p[a]; val dy = p[b + 1] - p[a + 1]; val dz = p[b + 2] - p[a + 2]; val d = sqrt(dx * dx + dy * dy + dz * dz) + 1e-6f; val f = (d - gap) / d * 0.5f
+                p[a] += dx * f; p[a + 1] += dy * f; p[a + 2] += dz * f; p[b] -= dx * f; p[b + 1] -= dy * f; p[b + 2] -= dz * f
+            }
+            for (n in 1 until LINKS) if (p[n * 3 + 1] < 0.10f) p[n * 3 + 1] = 0.10f
+        }
+    }
+
+    private fun put(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, kind: Float, a: Float, b: Float) { val d = data; d[at] = x; d[at + 1] = y; d[at + 2] = z; d[at + 3] = nx; d[at + 4] = ny; d[at + 5] = nz; d[at + 6] = kind; d[at + 7] = a; d[at + 8] = b; at += 9 }
+
+    /** A tube along the first [n] points of [c]. */
+    private fun tube(c: FloatArray, n: Int, sides: Int, kind: Float, radius: Float, radii: FloatArray? = null) {
+        var along = 0f
+        for (i in 0 until n) {
+            val a = max(0, i - 1) * 3; val b = min(n - 1, i + 1) * 3; val o = i * 3
+            var tx = c[b] - c[a]; var ty = c[b + 1] - c[a + 1]; var tz = c[b + 2] - c[a + 2]; val l = 1f / (sqrt(tx * tx + ty * ty + tz * tz) + 1e-6f); tx *= l; ty *= l; tz *= l
+            val up = abs(ty) > 0.9f; var ux = if (up) 1f else tz; var uy = 0f; var uz = if (up) 0f else -tx
+            val q = ux * tx + uz * tz; ux -= q * tx; uy -= q * ty; uz -= q * tz
+            val m = 1f / (sqrt(ux * ux + uy * uy + uz * uz) + 1e-6f); ux *= m; uy *= m; uz *= m
+            val wx = ty * uz - tz * uy; val wy = tz * ux - tx * uz; val wz = tx * uy - ty * ux
+            if (i > 0) { val x = c[o] - c[a]; val y = c[o + 1] - c[a + 1]; val z = c[o + 2] - c[a + 2]; along += sqrt(x * x + y * y + z * z) }
+            val r = radii?.get(i) ?: radius
+            for (k in 0..sides) { val w = k * TAU / sides; val s = sin(w); val e = cos(w); val nx = ux * e + wx * s; val ny = uy * e + wy * s; val nz = uz * e + wz * s; put(c[o] + nx * r, c[o + 1] + ny * r, c[o + 2] + nz * r, nx, ny, nz, kind, k / sides.toFloat(), along) }
+        }
+    }
+
+    /** The stake, its cut top, and two turns of rope around it. They never move. */
+    private fun peg(i: Int) {
+        val h = 0.30f + 0.02f * i; val lx = 0.035f * (i - 1); val lz = 0.03f; val y = floatArrayOf(-0.02f, 0.10f, 0.20f, h - 0.025f, h - 0.008f, h)
+        for (k in 0..5) { line[k * 3] = pegX[i] + lx * y[k] / h; line[k * 3 + 1] = y[k]; line[k * 3 + 2] = pegZ[i] + lz * y[k] / h }
+        tube(line, 6, 12, 0f, 0f, floatArrayOf(0.040f, 0.041f, 0.040f, 0.039f, 0.036f, 0.030f))
+        put(pegX[i] + lx, h, pegZ[i] + lz, 0f, 1f, 0f, 1f, 0f, 0f)
+        for (k in 0..12) { val w = k * TAU / 12; put(pegX[i] + lx + cos(w) * 0.030f, h, pegZ[i] + lz + sin(w) * 0.030f, 0f, 1f, 0f, 1f, 1f, 0f) }
+        for (k in 0..40) { val w = k * TAU / 20f; line[k * 3] = pegX[i] + lx * 0.7f + cos(w) * 0.047f; line[k * 3 + 1] = 0.205f + 0.022f * k / 20f; line[k * 3 + 2] = pegZ[i] + lz * 0.7f + sin(w) * 0.047f }
+        tube(line, 41, SIDES, 2f, 0.0105f)
+    }
+
+    /** Moves the ropes on and writes the mesh. */
+    fun step(dt: Float) {
+        val n = (dt * 240f).roundToInt().coerceIn(1, 12)
+        at = 3 * STILL * 9
+        for (i in 0..2) {
+            repeat(n) { swing(i, 1f / 240f) }
+            tube(ropes[i], LINKS, SIDES, 2f, 0.0105f)
+            val b = flock.all[i].bones; val o = B_NECK * 12
+            for (r in 0..2) { val fx = b[o + r * 4]; val fy = b[o + r * 4 + 1]; loop[r * 4] = (fx * -0.6f + fy * 0.8f) * NECK_R; loop[r * 4 + 1] = b[o + r * 4 + 2] * NECK_R * 0.95f; loop[r * 4 + 3] = fx * NECK_X + fy * NECK_Y + b[o + r * 4 + 3] }
+            for (k in 0..32) { val w = k * TAU / 32f; for (j in 0..2) line[k * 3 + j] = loop[j * 4] * cos(w) + loop[j * 4 + 1] * sin(w) + loop[j * 4 + 3] }
+            tube(line, 33, SIDES, 2f, 0.0115f)
+        }
+        (floats as java.nio.Buffer).position(0); floats.put(data)
+    }
+
+    private companion object {
+        const val LINKS = 30; const val SIDES = 6
+        const val STILL = 6 * 13 + 14 + 41 * 7; const val MOVING = (LINKS + 33) * 7
+        const val NECK_X = 0.372f; const val NECK_Y = 0.694f; const val NECK_R = 0.128f       // the loop on the neck
+    }
+}
+
+private val TetherV = LIGHT + """
+layout(location = 0) in vec3 aPos; layout(location = 1) in vec3 aNor; layout(location = 2) in vec3 aKind;
+uniform mat4 uVP; out vec3 vP, vN, vK;
+void main() { vP = aPos; vN = aNor; vK = aKind; gl_Position = uVP * vec4(aPos, 1.0); }
+"""
+private val TetherShadeV = LIGHT + "layout(location = 0) in vec3 aPos; void main() { gl_Position = uSunVP * vec4(aPos, 1.0); }"
+private val TetherF = LIGHT + """
+in vec3 vP, vN, vK; uniform float uThere; out vec4 o;
+void main() {
+  vec3 N = normalize(vN), V = normalize(uEye - vP); vec3 a; float bump = 1.0;
+  if (vK.x < 0.5) { float g = vnoise(vec2(vK.y * 38.0, vK.z * 9.0)) * 0.6 + vnoise(vec2(vK.y * 90.0, vK.z * 22.0)) * 0.4; a = mix(vec3(0.115, 0.062, 0.030), vec3(0.36, 0.225, 0.125), g); bump = 0.75 + 0.35 * g; }
+  else if (vK.x < 1.5) { float r = vK.y; a = mix(vec3(0.62, 0.44, 0.26), vec3(0.40, 0.26, 0.14), 0.5 + 0.5 * sin(r * 34.0 + vnoise(vP.xz * 90.0) * 2.0)); a *= mix(1.0, 0.6, smoothstep(0.85, 1.0, r)); }
+  else { float s = fract(vK.y * 3.0 + vK.z * 26.0); float ridge = 1.0 - abs(s * 2.0 - 1.0); a = mix(vec3(0.26, 0.17, 0.085), vec3(0.70, 0.53, 0.32), smoothstep(0.0, 0.7, ridge)); bump = 0.6 + 0.5 * ridge; }
+  vec3 q = inSun(vP + N * 0.006);
+  float sh = soft(uFlockShade, q, 1.2, 0.0010) * mix(0.35, 1.0, soft(uGrassShade, q, 1.2, 0.0016));
+  float low = mix(0.35, 1.0, smoothstep(0.0, 0.20, vP.y));
+  vec3 c = a * bump * (SUN * sh * max(dot(N, uSun), 0.0) + (SKY * (0.55 + 0.45 * N.y) + LAWN * 0.4) * low);
+  o = vec4(film(c), uThere);
+}
+"""
+
 // ---------------------------------------------------------------- drawing it
 
 /** Draws the meadow. All calls come from one GL thread. [full] = the full-screen version, where they play. */
@@ -3416,6 +3539,9 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
     private var w = 1; private var h = 1; private var time = 0f; private var arrive = 0f
     private lateinit var grass: MeadowProgram; private lateinit var ground: MeadowProgram; private lateinit var sheep: MeadowProgram; private lateinit var air: MeadowProgram
     private lateinit var sheepShade: MeadowProgram; private lateinit var grassShade: MeadowProgram
+    // the ropes: always on the cover; in full screen they are there at the start and fade as the flock is set free
+    private var tether: MeadowTether? = null; private lateinit var rope: MeadowProgram; private lateinit var ropeShade: MeadowProgram; private var ropeVao = 0; private var ropeVbo = 0
+    private val tied get() = if (full) 1f - mStep(0.15f, 0.95f, arrive) else 1f
     private var quad = 0; private var sheepVao = 0; private val lawnVao = IntArray(FIELD_X * FIELD_Z)
     private var wool = 0; private var flockMap = 0; private var flockFbo = 0; private var grassMap = 0; private var grassFbo = 0
     private val map = if (q == SceneQuality.MAX) 2048 else 1024
@@ -3449,6 +3575,15 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             GL.glEnableVertexAttribArray(0); GL.glEnableVertexAttribArray(1)
             GL.glVertexAttribPointer(0, 4, GL.GL_SHORT, true, GRASS_STRIDE, c * l.chunkBytes); GL.glVertexAttribPointer(1, 4, GL.GL_BYTE, true, GRASS_STRIDE, c * l.chunkBytes + 8)
         }
+        GL.glBindVertexArray(0)
+
+        rope = MeadowProgram(TetherV, TetherF); ropeShade = MeadowProgram(TetherShadeV, ShadeF)
+        flock.step(0.001f)
+        val t = MeadowTether(flock); tether = t
+        ropeVao = gen(GL::glGenVertexArrays); ropeVbo = gen(GL::glGenBuffers); GL.glBindVertexArray(ropeVao); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, ropeVbo)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, t.bytes.capacity(), null, GL.GL_DYNAMIC_DRAW)
+        GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, gen(GL::glGenBuffers)); GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, t.indices.capacity(), t.indices, GL.GL_STATIC_DRAW)
+        for (i in 0..2) { GL.glEnableVertexAttribArray(i); GL.glVertexAttribPointer(i, 3, GL.GL_FLOAT, false, 36, i * 12) }
         GL.glBindVertexArray(0)
 
         wool = gen(GL::glGenTextures); GL.glActiveTexture(GL.GL_TEXTURE0 + 2); GL.glBindTexture(GL.GL_TEXTURE_3D, wool)
@@ -3527,6 +3662,11 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             camera.ground(t[0], t[1], 0.35f, spot); onTouch?.invoke(flock.touch(spot[0], spot[1]))
         }
         flock.step(dt)
+        val there = tied; val ties = tether
+        if (ties != null) {
+            if (there <= 0f) tether = null
+            else { ties.step(dt); GL.glBindBuffer(GL.GL_ARRAY_BUFFER, ropeVbo); GL.glBufferData(GL.GL_ARRAY_BUFFER, ties.bytes.capacity(), ties.bytes.at(0), GL.GL_DYNAMIC_DRAW) }
+        }
 
         // shadows of the flock
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, flockFbo); GL.glViewport(0, 0, map, map)
@@ -3535,6 +3675,7 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
         GL.glUseProgram(sheepShade.id); GL.glUniformMatrix4fv(sheepShade["uSunVP"], 1, false, sunVP, 0)
         GL.glBindVertexArray(sheepVao)
         for (i in 0 until flock.seen) { GL.glUniform4fv(sheepShade["uBones"], BONES * 3, flock.all[i].bones, 0); GL.glDrawElements(GL.GL_TRIANGLES, parts.sheep.count, GL.GL_UNSIGNED_SHORT, 0) }
+        if (ties != null && there > 0.5f) { GL.glUseProgram(ropeShade.id); GL.glUniformMatrix4fv(ropeShade["uSunVP"], 1, false, sunVP, 0); GL.glBindVertexArray(ropeVao); GL.glDrawElements(GL.GL_TRIANGLES, ties.count, GL.GL_UNSIGNED_SHORT, 0) }
 
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target); GL.glViewport(0, 0, w, h)
         GL.glColorMask(true, true, true, true); GL.glClearColor(0.05f, 0.12f, 0.03f, 1f); GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
@@ -3571,6 +3712,12 @@ private class MeadowRenderer(private val parts: MeadowParts, private val full: B
             GL.glBindVertexArray(lawnVao[c]); GL.glDrawElements(GL.GL_TRIANGLES, blades, GL.GL_UNSIGNED_SHORT, 0)
         }
         light(ground); GL.glBindVertexArray(quad); GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+
+        if (ties != null && there > 0f) {
+            light(rope); GL.glUniform1f(rope["uThere"], there); GL.glBindVertexArray(ropeVao)
+            if (there < 1f) { GL.glEnable(GL.GL_BLEND); GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ZERO, GL.GL_ONE) }
+            GL.glDrawElements(GL.GL_TRIANGLES, ties.count, GL.GL_UNSIGNED_SHORT, 0); GL.glDisable(GL.GL_BLEND)
+        }
 
         // wool: the same skin again and again, a little further out each time
         GL.glColorMask(true, true, true, false); GL.glEnable(GL.GL_CULL_FACE); GL.glEnable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
