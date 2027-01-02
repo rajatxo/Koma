@@ -416,34 +416,23 @@ fun TimerScreen() {
             constraints.maxHeight * if (landscape) 0.50f else CenterY,
         )
 
-        val chains by rememberChainScene(r)
-        // The watch, fog and chains appear as one picture. If any part is still loading,
-        // hold the fog back rather than showing fog first and the clock arriving later.
-        val ready = chains != null && watch != null
+        // Hold the fog back until the watch is ready, so the clock arrives in one piece.
+        val ready = watch != null
         TimerBackground(animated = !reduceMotion, visible = ready)
-        var goldChains by remember(chains) { mutableStateOf<ChainScene?>(null) }
-        LaunchedEffect(chains) {
-            val scene = chains ?: return@LaunchedEffect
-            if (goldChains == null) {
-                goldChains = withContext(Dispatchers.Default) { scene.withGold() }
-            }
-        }
-        val shownChains = goldChains ?: chains
         val sceneIn = remember { Animatable(if (ready) 1f else 0f) }
         LaunchedEffect(ready) {
             if (ready && sceneIn.value < 1f) sceneIn.animateTo(1f, tween(260))
         }
         // A session restored mid-run skips the opening camera move: re-entering the full screen
         // should not look like the watch is still settling.
-        val chainTime = rememberChainTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
+        val watchTime = rememberWatchTime(ready, if (startedAt > 0L) 3f else 0f, motion = !reduceMotion)
 
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sceneIn.value }) {
             if (sceneIn.value <= 0.001f) return@Canvas
             val watchBitmap = watch ?: return@Canvas
-            val t = chainTime.floatValue
+            val t = watchTime.floatValue
             val m = progress.value
             val gold = goldAmount(session.value)
-            chainsBehind(shownChains, t, c, r, m, gold)
             fullMotion(c, m) { watchMotion(t, c) {
                 goldReveal(
                     watchBitmap, watchGold, gold,
@@ -475,10 +464,6 @@ fun TimerScreen() {
                 crescent(c, r * 0.972f, 294f, 46f, r * 0.014f, 0.65f)
                 crescent(c, r * 0.972f, 118f, 36f, r * 0.011f, 0.35f)
             } }
-            chainsFront(shownChains, t, c, r, m, gold)
-            goldDust(t, session.value, r, m)
-            // after 95% the metal is pure gold and a few places catch the light
-            goldShine(t, ((session.value - PureGoldAt) / 0.03f).coerceIn(0f, 1f), c, r, m)
         }
 
         // Fixed black fade at the bottom: by the red-line height (55% down) the
@@ -625,7 +610,7 @@ fun TimerScreen() {
                         ) { breakOpen = false },
                 )
             }
-            // a soft shade behind the words, so they read over the chains
+            // a soft shade behind the words, so they read over the clock
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
